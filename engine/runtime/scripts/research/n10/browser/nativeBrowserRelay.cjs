@@ -14,6 +14,7 @@ const { registerSignalingRelayHandlers, createSignalingPeerRegistry } = require(
 const { registerEngineErrorHandlers } = require("../../../../dist/src/signaling/engineErrorHandlers.js");
 const { joinSession } = require("../../../../dist/src/signaling/sessionRooms.js");
 const {supportsRawObservation} = require('../shared/rawObservationModes.cjs');
+const {parseAcceptanceLine} = require('./acceptanceOutput.cjs');
 const rawObservationEnabled = supportsRawObservation(process.env.N10_BROWSER_ACCEPTANCE_MODE);
 const files = new Map(["index.html", "collector.js", "engine-errors.js", "local-ice.js", "quality.js", "continuity.js",
   ...(rawObservationEnabled ? ["raw-stats.js", "raw-stream.js", "raw-artifact.js"] : []),
@@ -72,10 +73,15 @@ server.listen(8080, "0.0.0.0", () => {
   diagnosticTimer.unref();
   const lines = readline.createInterface({ input: camera.stdout });
   lines.on("line", (line) => {
-    if (line.length > 65536) { camera.kill(); return; }
-    if (rawTelemetry && line.startsWith("N10_ACCEPTANCE ")) {
+    let event;
+    try { event = parseAcceptanceLine(line, process.env.N10_BROWSER_ACCEPTANCE_MODE); }
+    catch {
+      process.stdout.write('N10_ACCEPTANCE '+JSON.stringify({kind:'camera_line_rejected',
+        reason:'bounded_acceptance_line_required',characters:line.length,bytes:Buffer.byteLength(line,'utf8')})+'\n');
+      rawTelemetry?.stop(); camera.kill(); return;
+    }
+    if (rawTelemetry && event) {
       try {
-        const event = JSON.parse(line.slice(15));
         if (event.kind === "n11_raw_identity") {
           rawTelemetry.initialize(event);
           process.stdout.write('N10_ACCEPTANCE {"kind":"n11_raw_ready"}\n');
@@ -86,9 +92,8 @@ server.listen(8080, "0.0.0.0", () => {
     process.stdout.write(line + "\n");
     // Only the directly owned CLI host can inject this diagnostic event.
     // There is deliberately no socket handler accepting an injection request.
-    if (line.startsWith("N10_ACCEPTANCE ")) {
+    if (event) {
       try {
-        const event = JSON.parse(line.slice(15));
         if (process.env.N10_BROWSER_ACCEPTANCE_MODE === "observer-static-diagnostic" && event.kind === "diagnostic_observer_stop") io.to("session:native_acceptance").emit("acceptance-observer-stop");
         if (wholeCamera && event.kind === "camera_death_armed") death.start();
         if (shouldForwardReconnect(process.env.N10_BROWSER_ACCEPTANCE_MODE, event)) io.to("session:native_acceptance").emit("acceptance-peer-reconnect");

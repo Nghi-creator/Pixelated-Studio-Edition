@@ -10,7 +10,6 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import readline from "node:readline";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
@@ -21,6 +20,7 @@ import { findAcceptanceFailure, requireAcceptanceCleanup } from "../lifecycle/na
 import { publishCompletionMarker } from "../shared/publishCompletionMarker.mjs";
 
 const require = createRequire(import.meta.url);
+const {readAcceptanceOutput} = require('./acceptanceOutput.cjs');
 const ts = require("typescript");
 const { faultMode } = require("../lifecycle/nativeFaultModes.cjs");
 const runtime = fileURLToPath(new URL("../../../../", import.meta.url));
@@ -139,12 +139,8 @@ export async function runNativeBrowserAcceptance(image, mode = "production-admis
     });
     child.stderr.on("data", append);
     child.stdout.on("data", (data) => { stdoutBytes += data.length; append(data); if (stdoutBytes > 1024 * 1024) child.kill(); });
-    reading = (async () => {
-      for await (const line of readline.createInterface({ input: child.stdout })) {
-        if (line.length > 65536) throw new Error("acceptance output line budget");
-        if (line.startsWith("N10_ACCEPTANCE ")) events.push(JSON.parse(line.slice(15)));
-      }
-    })().catch((error) => { processFailure = error; });
+    reading = readAcceptanceOutput(child.stdout, mode, event => events.push(event))
+      .catch((error) => { processFailure = error; });
     async function deadline(predicate, seconds = 8) {
       const end = Date.now() + seconds * 1000;
       while (Date.now() < end) {

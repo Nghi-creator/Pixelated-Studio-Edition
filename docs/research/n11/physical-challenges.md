@@ -166,6 +166,20 @@ challenge/control variant must enable both; ordinary/unknown modes do not gain
 the private route. Relay handler regressions exercise these HTTP responses with
 in-memory process/network ports.
 
+The relay and host reader share `browser/acceptanceOutput.cjs` and retain their
+65,536-character ordinary-line limit. Only a selected
+physical challenge's `n11_challenge_command_transcript` envelope may use up to
+256 KiB of UTF-8 bytes, because cumulative raw ACK strings include pressure-start
+custody. The envelope must bind the selected recipe, declared transcript schema,
+false live-authority flag and at most 32 records. This is a transport bound;
+original-byte, lifecycle, ownership and timing validation still run in the
+consumer. The relay forwards accepted lines unchanged. Oversized unrelated,
+malformed, foreign-recipe or over-budget lines emit a bounded rejection diagnostic
+and stop the owned camera. The host rejects the same invalid envelopes; its
+existing 1 MiB total output budgets remain unchanged. Stream regressions pass
+actual relay output through the host reader in split chunks and retain the raw
+ACK strings. Transport fixtures do not establish native success.
+
 Research script mounts cover both import roots: Python's
 `/opt/repo/engine/runtime` and the Node relay's `/app/engine/runtime`. In particular,
 relative N11 imports from the relay must read current checkout helpers under the
