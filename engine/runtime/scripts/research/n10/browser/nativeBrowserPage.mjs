@@ -1,4 +1,5 @@
 import {pairedObservationPageScript} from "../../n11/browser/pairedObservationPage.mjs";
+import {quiesceReceiverObservation} from "../../n11/browser/receiverQuiescence.mjs";
 import { rawObservationPageScript } from "../../n11/browser/rawObservationPage.mjs";
 /** Fresh owned receiver page; imports actual app observation and error handlers. */
 export function markFirstPresentation(scope, item, mark) {
@@ -99,7 +100,7 @@ socket.on('webrtc-receiver-bind',async challenge=>{try{const scope=active;if(!sc
  onStop:reason=>{if(reason!=='disposed'&&window.observationStops.length<16)window.observationStops.push({peerId:scope.peerId,reason,at_ms:performance.now()});},
  emit:sample=>{mark(scope,'first_report',{decoded:sample.framesDecoded,presented:sample.presentedFrames});window.counts[scope.peerId]=sample;
  if(delivery){if(delivery.length===128)delivery.shift();delivery.push({sequence:sample.sequence,elapsed_ns:sample.elapsedNs,emitted_ms:performance.now(),frames_decoded:sample.framesDecoded,presented_frames:sample.presentedFrames});}
- return emitReceiverObservation(socket,sample);}});}catch(e){window.problem=String(e);}});
+ scope.pendingReceipt=emitReceiverObservation(socket,sample);return scope.pendingReceipt;}});}catch(e){window.problem=String(e);}});
 socket.on('webrtc-receiver-unbind',message=>{if(active&&message.peerId===active.peerId&&message.bindingId===active.bindingId){active.stop();window.unbound++;if(message.reason)window.problem='receiver observation revoked: '+message.reason;}});
 socket.on('acceptance-peer-reconnect',()=>{if(active?.peerId!=='first')return;socket.emit('webrtc-peer-disconnect',{peerId:'first',sessionId:'native_acceptance'});start('replacement').catch(e=>window.problem=String(e));});
 socket.on('acceptance-observer-stop',()=>{if(active)active.stop();});
@@ -111,6 +112,7 @@ let stopContinuity=null;
 window.startControlTrace=()=>{if(stopContinuity)throw Error('trace already started');stopContinuity=startControlContinuity(active.pc,video);};
 window.stopControlTrace=()=>{if(!stopContinuity)throw Error('trace not started');return stopContinuity();};
 window.stopObservations=()=>{if(active)active.stop();return video.getVideoPlaybackQuality().totalVideoFrames;};
+${receiverDelivery ? quiesceReceiverObservation.toString()+'\nwindow.quiesceReceiverObservation=()=>{const scope=active;return quiesceReceiverObservation(scope,()=>active===scope?window.counts[scope.peerId]:null);};' : ''}
 window.videoFrames=()=>video.getVideoPlaybackQuality().totalVideoFrames;
 window.cleanup=()=>{stop();socket.disconnect();};
 ${pairedObservation ? pairedObservationPageScript().replaceAll("RAW_TOKEN", JSON.stringify(token)) : ""}

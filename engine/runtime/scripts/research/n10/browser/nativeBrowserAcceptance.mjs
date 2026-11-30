@@ -1,4 +1,5 @@
 import {collectChallengePhase} from "../../n11/browser/challengePhaseCustody.mjs";
+import {publishReceiverQuiescence} from "../../n11/browser/receiverQuiescence.mjs";
 import {physicalChallengeSelection, PHYSICAL_METHOD, PHYSICAL_ROLE} from "../../n11/protocols/physicalChallengeProtocol.mjs";
 import {RESOURCE_METHOD,RESOURCE_ROLE} from '../../n11/protocols/resourceProtocol.mjs';
 import { stageRawObservationAssets } from "../../n11/browser/rawObservationAssets.mjs";
@@ -193,7 +194,13 @@ export async function runNativeBrowserAcceptance(image, mode = "production-admis
       (async () => {
         let stopped = false;
         let measured = false;
+        let receiverQuiesced = false;
         await deadline(async () => {
+          if(physicalRecipe&&!receiverQuiesced&&events.some(e=>e.kind==='n11_challenge_receiver_quiescence_requested')){
+            const receipt=await first.evaluate(()=>globalThis.quiesceReceiverObservation());
+            await publishReceiverQuiescence(directory,receipt);
+            receiverQuiesced=true;
+          }
           if(pairedMode){
             const target=events.filter(e=>e.kind==='n11_pair_target')[primedPhases.length];
             if(target){

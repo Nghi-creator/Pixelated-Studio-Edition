@@ -287,6 +287,23 @@ def main():
                             controller_namespace=os.readlink("/proc/self/ns/time"),
                         )
                         emit("n11_encoded_event_trace", **report)
+                    if physical_recipe:
+                        from research.physical_challenges.receiver_quiescence import ReceiverQuiescence
+
+                        state["receiver_quiescence"] = ReceiverQuiescence("/acceptance")
+                        state["phase"] = "receiver-quiescing"
+                        emit("n11_challenge_receiver_quiescence_requested", live_authority=False)
+                        return True
+                    state["slots"] = list(service.active.values())
+                    state["phase"] = "disconnected"
+                    state["disconnect_thread"] = threading.Thread(target=captured["client"].disconnect, daemon=True)
+                    state["disconnect_thread"].start()
+                    return True
+                if state["phase"] == "receiver-quiescing":
+                    receipt = state["receiver_quiescence"].poll(bridge)
+                    if receipt is None:
+                        return True
+                    emit("n11_challenge_receiver_quiesced", receipt=receipt, live_authority=False)
                     state["slots"] = list(service.active.values())
                     state["phase"] = "disconnected"
                     state["disconnect_thread"] = threading.Thread(target=captured["client"].disconnect, daemon=True)

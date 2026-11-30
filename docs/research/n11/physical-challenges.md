@@ -186,6 +186,19 @@ relative N11 imports from the relay must read current checkout helpers under the
 Node root, rather than cached image copies. The shared mount builder supplies
 unique targets for both script trees; the compiled `dist` mount stays explicit.
 
+Terminal physical-challenge shutdown uses a separate receiver-quiescence handshake
+after all measurement windows and encoded-trace collection. The host stops receiver
+sampling, awaits its last existing bounded relay receipt, and atomically publishes
+the binding/last-sequence marker in the owned fixture directory. The camera polls
+without sleeping on GLib until every report through that sequence is accepted and
+retained, then starts disconnect. A foreign binding, gap, rejected/extra report,
+clock regression or missing tail fails; no trace is trimmed to a common prefix.
+The terminal drain has a 750 ms cap and remains inside the original 26-second
+observer and 42-second container budgets. Existing measurement, freshness, condition
+and cadence-action limits remain unchanged. Other acquisition branches do not use
+this handshake. A new source still requires native verification and fresh matched
+calibration; old failed cases and fits cannot be promoted or transferred.
+
 A case retains `plan.json`, `exclusions.json`, `sources/`, `acquisition.json`,
 `command-transcript.json`, `degraded.raw.json`, `relief.raw.json`,
 `recovery.raw.json` and `raw-export.json`. Captures are reserialized from the
