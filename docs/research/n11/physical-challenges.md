@@ -1,4 +1,4 @@
-# Physical challenge source requirements
+# Physical challenge source and acquisition
 
 The core's `n11-physical-condition-challenge-recipe-v1` declares three recipes:
 simultaneous 34,000 µs owned identity delay plus two pressure workers; delay in
@@ -25,6 +25,8 @@ injection state, transition establishment or new-source compatibility.
 
 The separate opt-in acquisition path below is now implemented. Its software
 checks do not constitute native qualification or a collection decision.
+Recorded qualification and experiment outcomes are indexed in the
+[N11 guide](README.md); they apply only to their exact recorded source identities.
 
 ## Implemented lifecycle primitive
 

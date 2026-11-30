@@ -14,6 +14,8 @@ receipts belong in ignored `local/`.
 procedures. [N11 producer results and contracts](n11/README.md) include the
 [interim fixture evaluation](n11/results/interim-fixture-study.md), with its
 single-session and abstention limits.
+The N11 index also identifies the canonical mixed/changing result in the core
+and the implemented [physical-challenge collector](n11/physical-challenges.md).
 
 Slice numbers follow the sibling Python core's roadmap. N6–N9 contracts are
 owned by that core and do not require duplicate producer guides here.
