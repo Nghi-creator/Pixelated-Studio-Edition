@@ -8,8 +8,11 @@ The core also retains the completed same-session mixed/changing experiment in
 `experiments/n11/mixed-changing-mxs3/` in the
 [latency_fingerprinting repository](https://github.com/Nghi-creator/latency_fingerprinting).
 All 30 captures verified; the bundle retains all decisions, the mixture abstention,
-structural transition rejections and earlier failed cohorts. Cross-session
-validation remains open. Maintain the canonical result there rather than copying
+structural transition rejections and earlier failed cohorts. Its frozen-fit
+later-session transfer is retained at `experiments/n11/physical-transfer-pxt1/`:
+all 18 queries verified, 13 correct / 5 abstentions / 0 incorrect across three
+same-host/boot sleep/wake resumptions. Independent support and broader N11
+acceptance remain open. Maintain canonical results there rather than copying
 its data into the producer.
 
 | Guide | Scope |

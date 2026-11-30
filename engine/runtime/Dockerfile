@@ -132,6 +132,9 @@ FROM ${UBUNTU_IMAGE} AS runtime
 
 ENV DEBIAN_FRONTEND=noninteractive
 
+# CI changes this value so cached builds still retrieve current OS security fixes.
+ARG SECURITY_REFRESH=manual
+
 RUN apt-get update \
     && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends \

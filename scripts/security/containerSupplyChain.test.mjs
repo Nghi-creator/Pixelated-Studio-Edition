@@ -36,6 +36,11 @@ test("security CI rebuilds and scans both final engine images", () => {
     securityWorkflow,
     /anchore\/scan-action@[0-9a-f]{40}[\s\S]*fail-build: true[\s\S]*only-fixed: true[\s\S]*severity-cutoff: high/,
   );
+  assert.match(securityWorkflow, /SECURITY_REFRESH: \$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}/);
+  assert.match(securityWorkflow, /--build-arg "SECURITY_REFRESH=\$SECURITY_REFRESH"/);
+  for (const dockerfile of [engineDockerfile, nativeEngineDockerfile]) {
+    assert.match(dockerfile, /AS runtime[\s\S]*ARG SECURITY_REFRESH=manual[\s\S]*apt-get update[\s\S]*apt-get upgrade -y/);
+  }
 });
 
 test("native emulator source refs are immutable", () => {

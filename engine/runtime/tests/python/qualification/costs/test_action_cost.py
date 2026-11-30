@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "scripts" / "research" / "n10"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 from scripts.research.n10.cost.action_cost import GameActionCost
 from research.live_probe_control.control.contracts import Generation, Request, Result
 

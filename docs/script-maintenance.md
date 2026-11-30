@@ -15,6 +15,28 @@ Run `npm run lint`, `npm test` and `npm run build` for full local verification.
 helpers/tests; API verification and predeploy also include this check. Imports of
 helper modules do not start live smoke or upload work.
 
+## Security maintenance
+
+`node scripts/security/scanTrackedSecrets.mjs` scans tracked text and reports
+filenames only. A scan error fails the check; credential contents are never
+forwarded from Git into CI logs. Focused tests are included in `npm run test:smoke`.
+
+Keep the root and standalone workspace security overrides synchronized.
+`npm run check:lockfiles` checks these overrides alongside direct dependency
+resolutions. Audit both the full workspace graph and each standalone lockfile
+after changing dependencies, and verify the Electron packaging chain when its
+transitive dependencies change.
+The root's explicit `typescript-eslint` parent rule keeps transitive overrides
+active across npm workspace links; retain it alongside the shared selectors.
+Repository Quality also runs `npm ls --all` after installation to reject invalid
+transitive resolutions that an advisory audit alone would miss.
+
+Security CI passes a unique `SECURITY_REFRESH` build argument to both runtime
+Dockerfiles, forcing the OS upgrade layer to refresh even when other layers are
+cached. For a local security rebuild, pass a new value with
+`--build-arg SECURITY_REFRESH=YOUR_UNIQUE_BUILD_ID`. Use a separate image tag when
+historical experiments depend on an existing image identity.
+
 Artwork downloads are capped at 64 MiB with a 30-second request deadline. Image
 files are capped at 8 MiB; PNG dimensions, CRC, scanline/filter shape and inflation
 are checked before RGB/RGBA brightness analysis. Palette/interlaced PNG and

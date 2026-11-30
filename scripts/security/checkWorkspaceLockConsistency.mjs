@@ -30,9 +30,26 @@ function resolvedVersion(lock, packagePathCandidates) {
 
 const failures = [];
 
+// npm forwards override rules across workspace links only when a rule names a
+// direct dependency. Keep this parent rule so the transitive rules reach all
+// four workspaces, which each directly depend on typescript-eslint.
+const minimatchSelector = "minimatch@>=7.0.0 <11.0.1";
+if (!rootPackage.overrides?.[minimatchSelector] ||
+    rootPackage.overrides?.["typescript-eslint"]?.[minimatchSelector] !==
+      rootPackage.overrides[minimatchSelector]) {
+  failures.push("root: explicit typescript-eslint security override must match minimatch");
+}
+
 for (const workspace of rootPackage.workspaces || []) {
   const workspacePackage = readJson(`${workspace}/package.json`);
   const workspaceLock = readJson(`${workspace}/package-lock.json`);
+
+  for (const selector of ["minimatch@>=7.0.0 <11.0.1", "glob@>=9.0.0 <=14.0.1"]) {
+    const expected = rootPackage.overrides?.[selector];
+    if (!expected || workspacePackage.overrides?.[selector] !== expected) {
+      failures.push(`${workspace}: security override ${selector} must match the root package`);
+    }
+  }
 
   for (const dependency of declaredDependencies(workspacePackage)) {
     const rootVersion = resolvedVersion(rootLock, [

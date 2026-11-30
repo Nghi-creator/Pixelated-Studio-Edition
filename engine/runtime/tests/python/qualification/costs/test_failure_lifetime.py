@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "scripts" / "research" / "n10"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 from scripts.research.n10.cost.failure_lifetime import journal_read, process_hash, process_read
 from research.live_probe_control.control.contracts import Policy, digest
 from research.live_probe_control.control.journal import CadenceJournal

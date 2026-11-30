@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "scripts" / "research" / "n10"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 from scripts.research.n10.cost.game_failure_acceptance import GameFailureAcceptance, SourceSocketSwap
 
 

@@ -28,6 +28,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 FROM ${DEBIAN_IMAGE} AS runtime
 
 ARG TARGETARCH
+ARG SECURITY_REFRESH=manual
 ARG NATIVE_RUNTIME_ID=debian-native-v1
 ARG NATIVE_RUNTIME_LOCK_SHA256=unknown
 ENV DEBIAN_FRONTEND=noninteractive

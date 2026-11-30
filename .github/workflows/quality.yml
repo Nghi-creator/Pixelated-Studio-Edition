@@ -42,6 +42,8 @@ jobs:
           python-version: "3.13"
       - name: Install workspace dependencies
         run: npm ci
+      - name: Reject invalid installed dependency resolutions
+        run: npm ls --all > /dev/null
       - name: Lint, typecheck tooling and verify lockfiles
         run: npm run lint
       - name: Test every workspace and smoke helpers
