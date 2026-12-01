@@ -22,6 +22,27 @@ def private_environment(directory):
     return values
 
 
+def private_audio(directory):
+    """Use exactly one named sink instead of the default auto-null plus a second one."""
+    runtime = Path(directory) / "pulse"
+    runtime.mkdir(mode=0o700)
+    socket = runtime / "native"
+    return ["pulseaudio", "-n", "--daemonize=no", "--use-pid-file=no",
+            "--exit-idle-time=-1", "--disable-shm",
+            f"--load=module-native-protocol-unix socket={socket} auth-anonymous=0",
+            "--load=module-null-sink sink_name=auto_null"], {"PULSE_SERVER": "unix:" + str(socket)}
+
+
+def monitor_ready(environment):
+    result = subprocess.run(["pactl", "--server", environment["PULSE_SERVER"],
+                             "list", "short", "sources"], capture_output=True,
+                            text=True, timeout=2, check=False)
+    return result.returncode == 0 and any(
+        len(fields) >= 2 and fields[1] == "auto_null.monitor"
+        for fields in (line.split("\t") for line in result.stdout.splitlines())
+    )
+
+
 def adapter_preflights(camera):
     from research.scenario_harness.camera_runtime import LinuxCameraRuntime
     from research.scenario_harness.pacing_runtime import PacingCameraRuntime
@@ -82,12 +103,17 @@ def main():
         signal.signal(signal.SIGTERM, interrupted)
         try:
             start(["Xvfb", ":99", "-screen", "0", f"{WIDTH}x{HEIGHT}x24", "-nolisten", "tcp", "-ac"])
-            start(["pulseaudio", "--daemonize=no", "--use-pid-file=no", "--exit-idle-time=-1", "--disable-shm", "--load=module-null-sink sink_name=auto_null"])
+            audio_args, audio_environment = private_audio(temporary)
+            os.environ.update(audio_environment)
+            start(audio_args)
             deadline = time.monotonic() + 5
             while not Path("/tmp/.X11-unix/X99").is_socket() or not (Path(temporary) / "pulse/native").is_socket():
                 if time.monotonic() >= deadline or any(c.poll() is not None for c in children):
                     raise ValueError("display_or_audio_unavailable")
                 time.sleep(0.05)
+            if not monitor_ready(os.environ):
+                raise ValueError("private_audio_monitor_unavailable")
+            result.update(private_audio_server_pinned=True, private_audio_monitor_verified=True)
             start([sys.executable, "-m", "research.scenario_harness.fixture.scene"])
             camera_path = Path(__file__).resolve().parents[3] / "camera.py"
             spec = importlib.util.spec_from_file_location("n5_fixture_camera", camera_path)

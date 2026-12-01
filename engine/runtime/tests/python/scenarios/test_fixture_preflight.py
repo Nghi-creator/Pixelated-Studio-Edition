@@ -28,6 +28,25 @@ class SceneTests(unittest.TestCase):
 
 
 class PreflightTests(unittest.TestCase):
+    def test_audio_server_is_explicit_and_cannot_autoload_a_conflicting_sink(self):
+        from research.scenario_harness.fixture import preflight
+        with tempfile.TemporaryDirectory() as directory:
+            preflight.private_environment(directory)
+            args, environment = preflight.private_audio(directory)
+            self.assertIn("-n", args)
+            socket = Path(directory) / "pulse/native"
+            self.assertEqual(environment["PULSE_SERVER"], "unix:" + str(socket))
+            self.assertIn(f"--load=module-native-protocol-unix socket={socket} auth-anonymous=0", args)
+            self.assertEqual(args.count("--load=module-null-sink sink_name=auto_null"), 1)
+
+    def test_monitor_readiness_rejects_the_observed_renamed_source(self):
+        from research.scenario_harness.fixture import preflight
+        for source, expected in [("auto_null.2.monitor", False), ("auto_null.monitor", True)]:
+            with patch.object(preflight.subprocess, "run", return_value=SimpleNamespace(
+                returncode=0, stdout=f"1\t{source}\tmodule-null-sink.c\ts16le 2ch 44100Hz\tIDLE\n"
+            )):
+                self.assertEqual(preflight.monitor_ready({"PULSE_SERVER": "unix:/private/native"}), expected)
+
     def test_audio_configuration_is_private_without_writing_the_user_home(self):
         with tempfile.TemporaryDirectory() as directory:
             environment = private_environment(Path(directory))
