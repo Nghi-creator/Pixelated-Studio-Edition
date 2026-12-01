@@ -66,7 +66,10 @@ io.on("connection", socket => {
     if (socket.id !== receiverId || Date.now() - last < 100 || !Number.isInteger(payload?.video_frames) ||
         payload.video_frames < prior || payload.video_frames > 4096) return;
     last = Date.now(); prior = payload.video_frames;
-    socket.to(getSessionRoom("n11_n5_fixture")).emit("fixture-progress", { video_frames: prior });
+    const status = payload.receiver_status;
+    const boundedStatus = status && typeof status === "object" && !Array.isArray(status) &&
+      JSON.stringify(status).length <= 2048 ? status : {};
+    socket.to(getSessionRoom("n11_n5_fixture")).emit("fixture-progress", { video_frames: prior, receiver_status: boundedStatus });
   });
 });
 server.listen(8080, "127.0.0.1", () => {

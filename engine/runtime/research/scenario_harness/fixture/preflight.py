@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 
+from research.scenario_harness.fixture.readiness import readiness_snapshot, sanitize_receiver
 
 def private_environment(directory):
     """Keep PulseAudio configuration/cache off the read-only home filesystem."""
@@ -120,17 +121,25 @@ def main():
             camera = importlib.util.module_from_spec(spec)
             sys.modules[spec.name] = camera
             progress = dict(video_frames=0, received=0)
+            snapshots = []
+            last_snapshot = 0
             listening = False
             deadline = time.monotonic() + 30
             def poll():
-                nonlocal listening
+                nonlocal listening, last_snapshot
                 if hasattr(camera, "sio") and not listening:
                     def received(body):
                         if type(body) is dict and type(body.get("video_frames")) is int and 0 <= body["video_frames"] <= 4096:
                             progress.update(video_frames=body["video_frames"], received=time.monotonic())
+                            progress["receiver_status"] = sanitize_receiver(body.get("receiver_status"))
                     camera.sio.on("fixture-progress", received)
                     listening = True
+                now = time.monotonic()
+                if len(snapshots) < 12 and now - last_snapshot >= 3:
+                    snapshots.append(readiness_snapshot(camera, progress, children, now))
+                    last_snapshot = now
                 if time.monotonic() > deadline or any(c.poll() is not None for c in children):
+                    result["terminal_readiness"] = readiness_snapshot(camera, progress, children, time.monotonic())
                     camera.loop.quit()
                     return False
                 peers = getattr(camera, "peers", {})
@@ -138,6 +147,7 @@ def main():
                     peer = next(iter(peers.values()))
                     transport = peer.get("webrtcbin")
                     if transport is not None and transport.get_property("connection-state").value_nick == "connected" and peer.get("frames_out_total", 0) >= 10:
+                        result["terminal_readiness"] = readiness_snapshot(camera, progress, children, time.monotonic())
                         try:
                             rows = adapter_preflights(camera)
                         except Exception as error:
@@ -151,6 +161,7 @@ def main():
                 return True
             GLib.timeout_add(100, poll)
             spec.loader.exec_module(camera)
+            result["readiness_snapshots"] = snapshots
         except (Exception, KeyboardInterrupt) as error:
             result.update(state="unavailable", reason=type(error).__name__)
         finally:

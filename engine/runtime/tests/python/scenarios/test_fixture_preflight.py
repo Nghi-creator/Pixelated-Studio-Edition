@@ -28,6 +28,53 @@ class SceneTests(unittest.TestCase):
 
 
 class PreflightTests(unittest.TestCase):
+    def test_offer_copy_keeps_native_reply_alive_until_copy_finishes(self):
+        from research.scenario_harness.fixture.receiver import copy_offer
+        alive = set()
+        class BorrowedOffer:
+            def copy(self):
+                if not alive:
+                    raise ValueError("native reply storage released")
+                return "owned-offer"
+        class Reply:
+            def __init__(self):
+                alive.add("reply")
+            def __del__(self):
+                alive.clear()
+            def get_value(self, key):
+                if key != "offer":
+                    raise ValueError("unexpected field")
+                return BorrowedOffer()
+        promise = SimpleNamespace(get_reply=Reply)
+        self.assertEqual(copy_offer(promise), "owned-offer")
+        self.assertFalse(alive)
+
+    def test_snapshot_isolates_decode_stall_without_exposing_private_payload(self):
+        from research.scenario_harness.fixture.preflight import readiness_snapshot
+        class Transport:
+            def get_property(self, key):
+                return SimpleNamespace(value_nick="connected")
+        camera = SimpleNamespace(peers={"private-peer-id": dict(
+            webrtcbin=Transport(), frames_out_total=42,
+            pipeline=SimpleNamespace(get_state=lambda _: (None, SimpleNamespace(value_nick="playing"), None)),
+        )})
+        progress = dict(video_frames=0, received=9.9, receiver_status={
+            "connection_state": "connected", "answer_received": True, "sdp": "private-payload",
+        })
+        snapshot = readiness_snapshot(camera, progress, [], 10)
+        self.assertEqual(snapshot["failed_checks"], ["decoded_receiver_progress"])
+        self.assertEqual(snapshot["encoder_frames"], 42)
+        self.assertNotIn("sdp", snapshot["receiver"])
+        self.assertNotIn("private-peer-id", str(snapshot))
+        self.assertNotIn("private-payload", str(snapshot))
+
+    def test_snapshot_handles_missing_peer_and_stale_receiver_without_claiming_ready(self):
+        from research.scenario_harness.fixture.preflight import readiness_snapshot
+        result = readiness_snapshot(SimpleNamespace(), dict(video_frames=0, received=0), [], 10)
+        self.assertIn("one_camera_peer", result["failed_checks"])
+        self.assertIn("fresh_receiver_report", result["failed_checks"])
+        self.assertIsNone(result["receiver_report_age_ms"])
+
     def test_audio_server_is_explicit_and_cannot_autoload_a_conflicting_sink(self):
         from research.scenario_harness.fixture import preflight
         with tempfile.TemporaryDirectory() as directory:

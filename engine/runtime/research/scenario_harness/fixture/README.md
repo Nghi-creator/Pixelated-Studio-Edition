@@ -34,6 +34,14 @@ directory. A media error, timeout, nonzero exit or unconfirmed cleanup cannot pa
 The helper stops only its directly owned processes/container/network; no existing
 research container is restarted or removed. Importing these modules starts nothing.
 
+Startup receipts contain a bounded series of readiness snapshots and a terminal
+snapshot before cleanup. They distinguish encoder progress, transport connection,
+fresh decoded receiver progress and owned process status without recording SDP,
+ICE candidate addresses, credentials or media. These observations do not change
+the existing readiness gates. Keep GStreamer promise replies alive while copying
+their borrowed session descriptions; copying from a temporary reply can silently
+produce an invalid offer.
+
 Before another setup attempt, review its bounded scope and inspect the previous
 receipt. Source or recipe changes need a new identity before any research use.
 Successful setup alone would not demonstrate an actual fault, an N6 label, an
