@@ -5,6 +5,10 @@ Linux container runtime. See [export](n5-experiment-export.md),
 [reproduction](n5-experiment-reproduction.md) and [supported adapters](n5-adapters.md).
 Confirm `docker version` reports a server before preflight.
 
+The separate [experimental setup fixture](../../../engine/runtime/research/scenario_harness/fixture/README.md)
+prepares a replacement seeded workload and runs only read-only adapter preflight.
+It is not a qualified substitute for this acquisition procedure and submits no trials.
+
 ## Prepare the runtime
 
 1. Install/start Docker Desktop. Its Linux VM can run this engine on macOS; record
