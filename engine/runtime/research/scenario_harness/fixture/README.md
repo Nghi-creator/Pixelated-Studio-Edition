@@ -101,3 +101,18 @@ further interrupts are recorded without skipping output copying, removal or the
 result receipt. Interrupted runs cannot report overall success; outputs whose
 integrity is unverified keep their recovery volume. Original signal handlers
 are restored when the operator returns.
+
+## Separately reviewed single-core profile
+
+The original two-CPU/two-worker profile remains the default. A one-CPU/one-worker
+pilot requires review profile `one_cpu_one_worker_v1` and `runtime_cpus: 1`.
+The host binds that CPU quota, and the in-container entrypoint verifies actual
+allocation matches the plan. The existing worker-count/allocation guard is intact.
+All three cases share the chosen resource context; do not pool profiles or label
+the original two-worker negative as a media fault.
+
+The separate setup command accepts `--single-core` for a read-only availability
+check with one worker in the contention preflight; it never starts a worker.
+Passing that short check does not demonstrate a sustained 27 FPS baseline or a
+CPU-driven media effect. New collection requires an exact source/schedule decision
+with the same phases, thresholds, three-case cap and no-retry rules.

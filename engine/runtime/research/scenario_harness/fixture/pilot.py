@@ -16,7 +16,7 @@ def decode_pilot(data, digest):
     if "sha256:" + hashlib.sha256(data).hexdigest() != digest:
         raise ValueError("reviewed plan bytes changed")
     value = decode(data)
-    if (value["workload_id"], value["seed"], value["host_workers"]) != ("workload-1201", 7, 2):
+    if (value["workload_id"], value["seed"]) != ("workload-1201", 7) or value["host_workers"] not in (1, 2):
         raise ValueError("exact fixture source and dose required")
     if tuple(t["scenario"] for t in value["trials"]) != SCENARIOS or any(
         t["assignment"] != "engineering" or t["repeat_index"] != 1 for t in value["trials"]
@@ -123,6 +123,9 @@ def main():
     if path.is_symlink() or path.stat().st_size > 65536:
         raise ValueError("bounded reviewed plan required")
     plan = decode_pilot(path.read_bytes(), os.environ.get("N11_N5_PLAN_SHA256"))
+    from research.scenario_harness.camera_runtime import cpu_allocation
+    if cpu_allocation() != plan["host_workers"]:
+        raise ValueError("reviewed CPU allocation changed")
     from research.scenario_harness.fixture.preflight import run_fixture
     return run_fixture(PilotExecution(plan, "/n5/control", path))
 

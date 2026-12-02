@@ -38,12 +38,22 @@ def check_sources(review):
             raise ValueError("reviewed source changed")
 
 
+def reviewed_cpus(plan, review):
+    cpus = review.get("runtime_cpus", 2)
+    if type(cpus) is not int or cpus not in (1, 2) or cpus != plan["host_workers"]:
+        raise ValueError("reviewed allocation and worker count must match")
+    if cpus == 1 and review.get("profile") != "one_cpu_one_worker_v1":
+        raise ValueError("single-core profile needs explicit review")
+    return cpus
+
+
 def load_review(plan_path, review_path, execute):
     review = json.loads(read_bounded(review_path, 1024 * 1024))
     if type(review) is not dict or review.get("maximum_acquisitions") != 3:
         raise ValueError("bounded three-case review required")
     data = read_bounded(plan_path, 65536)
     plan = decode_pilot(data, review.get("plan_sha256"))
+    reviewed_cpus(plan, review)
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", review.get("runtime_image", "")):
         raise ValueError("immutable reviewed image required")
     check_sources(review)
@@ -102,7 +112,7 @@ def run(plan, review, data, output):
         command(["network", "create", "--internal", network], check=True)
         network_created = True
         invocation = [docker, "run", "--name", name, "--init", "--network", network,
-            "--user", "10001:10001", "--cpus", "2", "--memory", "768m", "--pids-limit", "256",
+            "--user", "10001:10001", "--cpus", str(reviewed_cpus(plan, review)), "--memory", "768m", "--pids-limit", "256",
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only",
             "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",
             "--tmpfs", "/tmp/.X11-unix:rw,noexec,nosuid,mode=1777,size=1m",

@@ -23,6 +23,19 @@ def plan():
 
 
 class PilotTests(unittest.TestCase):
+    def test_single_core_profile_requires_explicit_review_and_matching_workers(self):
+        from research.scenario_harness.fixture.pilot import decode_pilot
+        module = self.operator_module()
+        value = dict(plan(), host_workers=1)
+        payload = json.dumps(value).encode()
+        self.assertEqual(decode_pilot(payload, "sha256:" + hashlib.sha256(payload).hexdigest()), value)
+        self.assertEqual(module.reviewed_cpus(value, dict(runtime_cpus=1, profile="one_cpu_one_worker_v1")), 1)
+        for review in [dict(runtime_cpus=1), dict(runtime_cpus=2), dict(runtime_cpus=4)]:
+            with self.assertRaises(ValueError):
+                module.reviewed_cpus(value, review)
+        with self.assertRaises(ValueError):
+            module.reviewed_cpus(plan(), dict(runtime_cpus=1, profile="one_cpu_one_worker_v1"))
+
     def test_admission_rejects_changed_bytes_extra_trials_and_wrong_source(self):
         from research.scenario_harness.fixture.pilot import decode_pilot
         value = plan()

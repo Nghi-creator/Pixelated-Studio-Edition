@@ -214,5 +214,9 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual([x[1] for x in observed], [0, 2, 0])
         self.assertEqual([r["scenario"] for r in rows], ["healthy", "host_contention", "render_capture_slowdown"])
         self.assertTrue(all(x[2] == tuple(t * 10**9 for t in (10,30,30,30,30,10)) for x in observed))
+        observed.clear()
+        with patch("research.scenario_harness.camera_runtime.LinuxCameraRuntime", Runtime), patch("research.scenario_harness.pacing_runtime.PacingCameraRuntime", Runtime):
+            adapter_preflights(camera, pressure_workers=1)
+        self.assertEqual([x[1] for x in observed], [0, 1, 0])
         with self.assertRaises(ValueError):
             adapter_preflights(SimpleNamespace(peers={}))

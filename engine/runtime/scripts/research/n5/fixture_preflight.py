@@ -15,6 +15,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--single-core", action="store_true", help="read-only one-CPU/one-worker availability check")
     args = parser.parse_args()
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", args.image):
         parser.error("explicit immutable image ID required")
@@ -34,7 +35,7 @@ def main():
         command(["network", "create", "--internal", network])
         network_created = True
         invocation = [docker, "run", "--name", name, "--init", "--network", network,
-            "--user", "10001:10001", "--cpus", "2", "--memory", "768m", "--pids-limit", "256",
+            "--user", "10001:10001", "--cpus", "1" if args.single_core else "2", "--memory", "768m", "--pids-limit", "256",
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only",
             "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",
             "--tmpfs", "/tmp/.X11-unix:rw,noexec,nosuid,mode=1777,size=1m",
@@ -42,7 +43,7 @@ def main():
             "--tmpfs", "/run/pixelated:rw,noexec,nosuid,uid=10001,gid=10001,mode=0700,size=16m",
             "--mount", f"type=bind,source={producer},target=/opt/repo,readonly",
             "--workdir", "/opt/repo/engine/runtime", "--env", "PIXELATED_ENGINE_TOKEN",
-            "--env", "N11_N5_FIXTURE_PREFLIGHT=1", "--entrypoint", "node", args.image,
+            "--env", "N11_N5_FIXTURE_PREFLIGHT=1", "--env", "N11_N5_FIXTURE_SINGLE_CORE=" + ("1" if args.single_core else "0"), "--entrypoint", "node", args.image,
             "/opt/repo/engine/runtime/research/scenario_harness/fixture/relay.cjs"]
         # Environment keys, not credential values, appear in the recorded invocation.
         (args.output / "invocation.json").write_text(json.dumps(invocation, indent=2) + "\n")

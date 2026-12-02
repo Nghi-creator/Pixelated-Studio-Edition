@@ -44,7 +44,7 @@ def monitor_ready(environment):
     )
 
 
-def adapter_preflights(camera):
+def adapter_preflights(camera, pressure_workers=2):
     from research.scenario_harness.camera_runtime import LinuxCameraRuntime
     from research.scenario_harness.pacing_runtime import PacingCameraRuntime
     from research.scenario_harness.contracts import Budget, RunPlan, SECOND, Timeline
@@ -53,7 +53,7 @@ def adapter_preflights(camera):
         raise ValueError("one owned camera peer required")
     rows = []
     for i, (name, factory, workers) in enumerate([
-        ("healthy", LinuxCameraRuntime, 0), ("host_contention", LinuxCameraRuntime, 2),
+        ("healthy", LinuxCameraRuntime, 0), ("host_contention", LinuxCameraRuntime, pressure_workers),
         ("render_capture_slowdown", PacingCameraRuntime, 0),
     ], 1):
         runtime = factory(camera, next(iter(camera.peers)), None, camera.N5_WORKLOAD_DECLARATION)
@@ -169,7 +169,8 @@ def run_fixture(pilot=None):
                     if transport is not None and transport.get_property("connection-state").value_nick == "connected" and peer.get("frames_out_total", 0) >= 10:
                         result["terminal_readiness"] = readiness_snapshot(camera, progress, children, time.monotonic())
                         try:
-                            rows = adapter_preflights(camera)
+                            workers = pilot.plan["host_workers"] if pilot else (1 if os.environ.get("N11_N5_FIXTURE_SINGLE_CORE") == "1" else 2)
+                            rows = adapter_preflights(camera, workers)
                         except Exception as error:
                             result.update(state="unavailable", reason="adapter_preflight_" + type(error).__name__)
                             camera.loop.quit()
