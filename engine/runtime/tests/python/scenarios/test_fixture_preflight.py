@@ -28,6 +28,95 @@ class SceneTests(unittest.TestCase):
 
 
 class PreflightTests(unittest.TestCase):
+    def test_native_receiver_offer_keeps_audio_with_normal_camera_bundle_default(self):
+        import os
+        if os.environ.get("N5_NATIVE_FIXTURE_TESTS") != "1":
+            self.skipTest("explicit native SDP fixture check required")
+        import gi
+        gi.require_version("Gst", "1.0")
+        gi.require_version("GstWebRTC", "1.0")
+        from gi.repository import Gst, GstWebRTC
+        from research.scenario_harness.fixture.receiver import (
+            RECEIVE_CODECS, RECEIVER_BUNDLE_POLICY, copy_offer)
+        Gst.init(None)
+        pipelines = []
+        peers = []
+        def action(peer, name, *args):
+            promise = Gst.Promise.new()
+            peer.emit(name, *args, promise)
+            self.assertEqual(promise.wait(), Gst.PromiseResult.REPLIED)
+            reply = promise.get_reply()
+            if reply is not None and reply.has_field("error"):
+                self.assertIsNone(reply.get_value("error"))
+            return promise
+        try:
+            for receiver in [True, False]:
+                pipeline = Gst.Pipeline.new(None)
+                pipelines.append(pipeline)
+                peer = Gst.ElementFactory.make("webrtcbin")
+                pipeline.add(peer)
+                if receiver:
+                    peer.set_property("bundle-policy", RECEIVER_BUNDLE_POLICY)
+                else:
+                    self.assertEqual(peer.get_property("bundle-policy").value_nick, "none")
+                for media, codec, payload, rate in RECEIVE_CODECS:
+                    extra = ",encoding-params=(string)2" if media == "audio" and not receiver else ""
+                    caps = Gst.Caps.from_string(f"application/x-rtp,media={media},encoding-name={codec},payload={payload},clock-rate={rate}{extra}")
+                    direction = (GstWebRTC.WebRTCRTPTransceiverDirection.RECVONLY if receiver
+                                 else GstWebRTC.WebRTCRTPTransceiverDirection.SENDONLY)
+                    peer.emit("add-transceiver", direction, caps)
+                pipeline.set_state(Gst.State.PLAYING)
+                peers.append(peer)
+            promise = action(peers[0], "create-offer", None)
+            offer = copy_offer(promise)
+            action(peers[0], "set-local-description", offer)
+            action(peers[1], "set-remote-description", offer)
+            promise = action(peers[1], "create-answer", None)
+            reply = promise.get_reply()
+            answer = reply.get_value("answer").copy()
+            # SDP text avoids unsafe borrowed GstSDPMedia wrapper access.
+            sections = [line.split() for line in answer.sdp.as_text().splitlines()
+                        if line.startswith("m=")]
+            self.assertEqual([s[0] for s in sections], ["m=video", "m=audio"])
+            self.assertTrue(all(section[1] != "0" for section in sections),
+                            "both negotiated media sections must stay enabled")
+        finally:
+            for pipeline in pipelines:
+                pipeline.set_state(Gst.State.NULL)
+
+    def test_receive_payloads_match_the_normal_camera_fixed_rtp_contract(self):
+        import re
+        from research.scenario_harness.fixture.receiver import RECEIVE_CODECS
+        camera = (Path(__file__).resolve().parents[3] / "camera.py").read_text()
+        for media, codec, payload, _rate in RECEIVE_CODECS:
+            matches = re.findall(
+                rf"application/x-rtp,media={media},encoding-name={codec},payload=(\d+)", camera)
+            self.assertEqual(matches, [str(payload)], (media, codec))
+        self.assertEqual(len(RECEIVE_CODECS), 2)
+
+    def test_native_receiver_caps_match_only_fixed_supported_rtp_media(self):
+        from research.scenario_harness.fixture.receiver import receiver_media
+        try:
+            import gi
+            gi.require_version("Gst", "1.0")
+        except (ImportError, ValueError):
+            self.skipTest("GStreamer introspection unavailable")
+        from gi.repository import Gst
+        Gst.init(None)
+        for text, expected in [
+            ("application/x-rtp,media=video,encoding-name=VP8,payload=96,clock-rate=90000", "video"),
+            ("application/x-rtp,media=audio,encoding-name=OPUS,payload=97,clock-rate=48000", "audio"),
+            ("application/x-rtp,media=video,encoding-name=H264", None),
+            ("application/x-rtp,media=audio,encoding-name=VP8", None),
+            ("application/x-rtp,media=video", None),
+            ("video/x-raw,format=I420", None),
+            ("application/x-rtp,media={video,audio},encoding-name=VP8", None),
+            ("ANY", None), ("EMPTY", None),
+        ]:
+            with self.subTest(caps=text):
+                self.assertEqual(receiver_media(Gst.Caps.from_string(text), Gst), expected)
+        self.assertIsNone(receiver_media(None, Gst))
+
     def test_offer_copy_keeps_native_reply_alive_until_copy_finishes(self):
         from research.scenario_harness.fixture.receiver import copy_offer
         alive = set()

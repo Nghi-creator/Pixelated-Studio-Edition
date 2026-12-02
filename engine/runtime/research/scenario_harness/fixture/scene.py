@@ -14,8 +14,8 @@ def shapes():
                   rng.randrange(0x1000000)) for _ in range(COUNT))
 
 
-def positions(frame):
-    if type(frame) is not int or not 0 <= frame <= 1800:
+def positions(frame, *, pilot=False):
+    if type(pilot) is not bool or type(frame) is not int or not 0 <= frame <= (16200 if pilot else 1800):
         raise ValueError("bounded nonnegative scene frame required")
     return tuple(((x + dx * frame) % (WIDTH - SIZE),
                   (y + dy * frame) % (HEIGHT - SIZE), color)
@@ -23,6 +23,8 @@ def positions(frame):
 
 
 def main():
+    import os
+    pilot = os.environ.get("N11_N5_FIXTURE_PILOT") == "1"
     x = ctypes.CDLL("libX11.so.6")
     pointer, number, unsigned = ctypes.c_void_p, ctypes.c_int, ctypes.c_ulong
     signatures = {
@@ -53,10 +55,10 @@ def main():
             raise ValueError("scene allocation unavailable")
         x.XMapWindow(display, window)
         origin = time.monotonic()
-        for frame in range(1801):
+        for frame in range(16201 if pilot else 1801):
             x.XSetForeground(display, gc, 0)
             x.XFillRectangle(display, window, gc, 0, 0, WIDTH, HEIGHT)
-            for left, top, color in positions(frame):
+            for left, top, color in positions(frame, pilot=pilot):
                 x.XSetForeground(display, gc, color)
                 x.XFillRectangle(display, window, gc, left, top, SIZE, SIZE)
             x.XFlush(display)

@@ -1,4 +1,4 @@
-"""Fixture bootstrap: existing adapters' read-only preflight, never a campaign."""
+"""Shared fixture bootstrap; the default entrypoint performs read-only preflight."""
 
 import importlib.util
 import json
@@ -69,8 +69,13 @@ def adapter_preflights(camera):
 
 
 def main():
-    if sys.argv[1:] != ["--preflight-only"] or os.environ.get("N11_N5_FIXTURE_PREFLIGHT") != "1":
+    if (sys.argv[1:] != ["--preflight-only"] or os.environ.get("N11_N5_FIXTURE_PREFLIGHT") != "1"
+        or os.environ.get("N11_N5_FIXTURE_PILOT") == "1"):
         raise ValueError("explicit preflight-only fixture invocation required")
+    return run_fixture()
+
+
+def run_fixture(pilot=None):
     sys.dont_write_bytecode = True
     import gi
     gi.require_version("Gst", "1.0")
@@ -129,7 +134,7 @@ def main():
                 nonlocal listening, last_snapshot
                 if hasattr(camera, "sio") and not listening:
                     def received(body):
-                        if type(body) is dict and type(body.get("video_frames")) is int and 0 <= body["video_frames"] <= 4096:
+                        if type(body) is dict and type(body.get("video_frames")) is int and 0 <= body["video_frames"] <= (16384 if pilot else 4096):
                             progress.update(video_frames=body["video_frames"], received=time.monotonic())
                             progress["receiver_status"] = sanitize_receiver(body.get("receiver_status"))
                     camera.sio.on("fixture-progress", received)
@@ -138,6 +143,21 @@ def main():
                 if len(snapshots) < 12 and now - last_snapshot >= 3:
                     snapshots.append(readiness_snapshot(camera, progress, children, now))
                     last_snapshot = now
+                if pilot is not None and pilot.started:
+                    snapshot = readiness_snapshot(camera, progress, children, now)
+                    try:
+                        if snapshot["failed_checks"]:
+                            pilot.cancel(now, "source_readiness_lost")
+                        status = pilot.poll(now)
+                    except (OSError, ValueError, KeyError, TypeError):
+                        status = dict(state="unavailable", reason="pilot_supervision_failed",
+                                      acquisition_outcome_uncertain=True)
+                    if status is not None:
+                        result.update(status)
+                        result["terminal_readiness"] = snapshot
+                        camera.loop.quit()
+                        return False
+                    return True
                 if time.monotonic() > deadline or any(c.poll() is not None for c in children):
                     result["terminal_readiness"] = readiness_snapshot(camera, progress, children, time.monotonic())
                     camera.loop.quit()
@@ -156,6 +176,14 @@ def main():
                             return False
                         result.update(state="available" if all(r["state"] == "available" for r in rows) else "unavailable",
                                       reason=None, adapters=rows, receiver_video_frames=progress["video_frames"])
+                        if pilot is not None and result["state"] == "available":
+                            try:
+                                pilot.submit(now)
+                            except (OSError, ValueError):
+                                result.update(state="unavailable", reason="pilot_submission_failed")
+                            else:
+                                result.update(state="running", reason=None, acquisitions=None)
+                                return True
                         camera.loop.quit()
                         return False
                 return True
@@ -165,6 +193,13 @@ def main():
         except (Exception, KeyboardInterrupt) as error:
             result.update(state="unavailable", reason=type(error).__name__)
         finally:
+            if pilot is not None and pilot.started:
+                try:
+                    pilot.cancel(time.monotonic(), "fixture_closed")
+                except (OSError, ValueError):
+                    result.update(state="unavailable", reason="pilot_cancel_unconfirmed",
+                                  acquisition_outcome_uncertain=True)
+                result["campaign_submitted"] = True
             for child in reversed(children):
                 if child.poll() is None:
                     child.terminate()
@@ -174,7 +209,8 @@ def main():
                     child.kill()
                     child.wait(timeout=2)
             result["owned_setup_children_exited"] = all(c.poll() is not None for c in children)
-    print("N11_FIXTURE_PREFLIGHT " + json.dumps(result), flush=True)
+    prefix = "N11_FIXTURE_PILOT " if pilot is not None else "N11_FIXTURE_PREFLIGHT "
+    print(prefix + json.dumps(result), flush=True)
     return 0 if result["state"] == "available" and result["owned_setup_children_exited"] else 1
 
 

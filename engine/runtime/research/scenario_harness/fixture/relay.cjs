@@ -3,7 +3,9 @@ const http = require("node:http");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { createRequire } = require("node:module");
-if (process.env.N11_N5_FIXTURE_PREFLIGHT !== "1" || !/^[a-f0-9]{48}$/.test(process.env.PIXELATED_ENGINE_TOKEN || "")) {
+const pilot = process.env.N11_N5_FIXTURE_PILOT === "1";
+const preflight = process.env.N11_N5_FIXTURE_PREFLIGHT === "1";
+if (pilot === preflight || !/^[a-f0-9]{48}$/.test(process.env.PIXELATED_ENGINE_TOKEN || "")) {
   throw new Error("Explicit private preflight fixture required");
 }
 const { Server } = createRequire("/app/package.json")("socket.io");
@@ -40,7 +42,7 @@ async function close(code) {
   server.close();
   process.exitCode = code;
 }
-const watchdog = setTimeout(() => close(1), 45000);
+const watchdog = setTimeout(() => close(1), pilot ? 540000 : 45000);
 io.on("connection", socket => {
   socket.on("join-session", payload => {
     if (socket.data.sessionId || payload?.sessionId !== "n11_n5_fixture") return;
@@ -64,7 +66,7 @@ io.on("connection", socket => {
   let prior = -1, last = 0;
   socket.on("fixture-progress", payload => {
     if (socket.id !== receiverId || Date.now() - last < 100 || !Number.isInteger(payload?.video_frames) ||
-        payload.video_frames < prior || payload.video_frames > 4096) return;
+        payload.video_frames < prior || payload.video_frames > (pilot ? 16384 : 4096)) return;
     last = Date.now(); prior = payload.video_frames;
     const status = payload.receiver_status;
     const boundedStatus = status && typeof status === "object" && !Array.isArray(status) &&
@@ -73,7 +75,8 @@ io.on("connection", socket => {
   });
 });
 server.listen(8080, "127.0.0.1", () => {
-  const camera = launch("research.scenario_harness.fixture.preflight", ["--preflight-only"]);
+  const camera = launch(pilot ? "research.scenario_harness.fixture.pilot" : "research.scenario_harness.fixture.preflight",
+    [pilot ? "--execute-reviewed-pilot" : "--preflight-only"]);
   camera.on("exit", code => close(code === 0 ? 0 : 1));
 });
 process.on("SIGTERM", () => close(1));

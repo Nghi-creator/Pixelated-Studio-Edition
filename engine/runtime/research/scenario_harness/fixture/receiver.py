@@ -1,11 +1,29 @@
 """Local GStreamer receiver for setup readiness only; no browser timing claim."""
 
+# The normal camera's RTP payloader/caps pin these payload types.
+RECEIVE_CODECS = (("video", "VP8", 96, 90000), ("audio", "OPUS", 111, 48000))
+# camera.py uses webrtcbin's unbundled default. A bundle-only audio offer is
+# rejected by that answerer.
+RECEIVER_BUNDLE_POLICY = "none"
+
 
 def copy_offer(promise):
     # GI's offer value borrows storage from the reply. Keep the structure alive
     # until the boxed session description has been copied into owned storage.
     reply = promise.get_reply()
     return reply.get_value("offer").copy()
+
+
+def receiver_media(caps, gst):
+    """Match owned caps directly; some GI StructureWrappers lack get_string."""
+    if caps is None or not caps.is_fixed():
+        return None
+    for media, codec in [("video", "VP8"), ("audio", "OPUS")]:
+        supported = gst.Caps.from_string(
+            f"application/x-rtp,media={media},encoding-name={codec}")
+        if caps.is_subset(supported):
+            return media
+    return None
 
 
 def main():
@@ -21,7 +39,7 @@ def main():
     loop = GLib.MainLoop()
     pipeline = Gst.Pipeline.new("fixture-draining-receiver")
     peer = Gst.ElementFactory.make("webrtcbin", "receiver")
-    peer.set_property("bundle-policy", "max-bundle")
+    peer.set_property("bundle-policy", RECEIVER_BUNDLE_POLICY)
     pipeline.add(peer)
     sio = socketio.Client()
     counts = dict(video_frames=0, audio_buffers=0)
@@ -39,7 +57,7 @@ def main():
             return
         flags["pad_callbacks"] += 1
         caps = pad.get_current_caps() or pad.query_caps(None)
-        media = caps.get_structure(0).get_string("media")
+        media = receiver_media(caps, Gst)
         if media not in ("video", "audio") or media in decoded:
             return
         decoded.add(media)
@@ -67,7 +85,7 @@ def main():
     @sio.on("fixture-joined")
     def joined(_payload):
         def negotiate():
-            for kind, codec, payload, rate in [("video", "VP8", 96, 90000), ("audio", "OPUS", 97, 48000)]:
+            for kind, codec, payload, rate in RECEIVE_CODECS:
                 caps = Gst.Caps.from_string(f"application/x-rtp,media={kind},encoding-name={codec},payload={payload},clock-rate={rate}")
                 peer.emit("add-transceiver", GstWebRTC.WebRTCRTPTransceiverDirection.RECVONLY, caps)
             peer.emit("create-offer", None, Gst.Promise.new_with_change_func(offer_ready, None))
@@ -128,7 +146,8 @@ def main():
             sio.emit("fixture-progress", {**counts, "receiver_status": sanitize_receiver(status)})
         return True
     GLib.timeout_add(200, progress)
-    GLib.timeout_add_seconds(45, lambda: (loop.quit(), False)[1])
+    GLib.timeout_add_seconds(540 if os.environ.get("N11_N5_FIXTURE_PILOT") == "1" else 45,
+                             lambda: (loop.quit(), False)[1])
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (loop.quit(), False)[1])
     try:
         pipeline.set_state(Gst.State.PLAYING)

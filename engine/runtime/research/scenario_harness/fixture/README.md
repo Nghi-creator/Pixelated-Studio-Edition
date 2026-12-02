@@ -41,8 +41,58 @@ ICE candidate addresses, credentials or media. These observations do not change
 the existing readiness gates. Keep GStreamer promise replies alive while copying
 their borrowed session descriptions; copying from a temporary reply can silently
 produce an invalid offer.
+Receiver pad routing matches fixed RTP caps against the supported VP8/video and
+Opus/audio templates directly, avoiding GI StructureWrapper accessor differences.
+The offer uses the normal camera's unbundled transport policy and fixed RTP
+payloads (VP8 96, Opus 111); bundle-only audio is disabled by that answerer.
 
 Before another setup attempt, review its bounded scope and inspect the previous
 receipt. Source or recipe changes need a new identity before any research use.
 Successful setup alone would not demonstrate an actual fault, an N6 label, an
 independent group, diagnostic utility or N11 acceptance.
+
+## Explicit engineering pilot mode
+
+`engine/runtime/scripts/research/n5/fixture_pilot.py` is a separate operator for
+one reviewed schedule: healthy, two-worker contention and 50,000us stage pacing,
+engineering assignment only, seed 7 and workload-1201. It reuses the ordinary
+campaign service, runner, action watchdogs, export and restoration checks. It
+accepts exactly three cases with fresh plan identities; no retries or resume.
+
+First validate the plan and current source pins without Docker or acquisition:
+
+```sh
+python3 engine/runtime/scripts/research/n5/fixture_pilot.py --validate-only \
+  --plan /absolute/path/to/campaign-plan.pending.json \
+  --review /absolute/path/to/review.json
+```
+
+Execution requires the separate `--execute-reviewed-pilot` mode, a new `--output`
+directory, and an exact review with `state: reviewed_for_execution` and
+`acquisition_authority: true`. The plan hash, immutable image and all required
+execution source hashes must match. A pending draft cannot launch. Never mark
+authority merely to bypass a pending research-scope decision.
+
+Pilot-only bounds are 480 seconds after submission plus 12 seconds cancellation
+grace, a 540-second scene/receiver/relay lifetime and a 600-second host execution
+cap. The unchanged phases total 420 nominal seconds for three cases. Scene
+positions use the same deterministic motion beyond the short setup window;
+that longer lifetime is a new source context requiring review. The setup-only
+60-second scene, 45-second relay and 60-second host limits remain unchanged.
+Source readiness loss or deadline requests existing cooperative cancellation;
+remaining slots stop under the existing campaign runner's rules.
+
+The host stops only its owned container, attempts to copy all campaign control
+outputs **before** removal, and retains partial results even after errors. It
+uses a private Docker volume so outputs survive container stop. A bounded
+non-root check verifies the image-seeded UID 10001 ownership, private mode and
+empty contents; all capabilities remain dropped. Failed or uncertain runs retain
+the named volume for evidence recovery; successful verified exports remove it.
+The volume has no imposed tmpfs byte cap; per-export byte bounds still apply.
+The host
+checks three exact plan-bound export names, byte counts and hashes before
+reporting `exported`. Missing terminal evidence stays unresolved. Failed cleanup
+cannot pass. Export integrity is distinct from fault validity: inspect retained
+bundles with the consumer's existing validators/effect criteria before reporting
+any effect, restoration or scientific acceptance. The operator does not extract
+archives, assess perceptual/audio quality or infer independent support groups.
