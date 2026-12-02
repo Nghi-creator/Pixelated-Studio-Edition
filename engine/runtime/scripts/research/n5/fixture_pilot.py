@@ -79,14 +79,21 @@ def run(plan, review, data, output):
     network_created = False
     volume_created = False
     attempted = False
-    previous_signal = signal.getsignal(signal.SIGTERM)
+    previous_signals = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT)}
+    cleaning_up = False
+    interruption_raised = False
     def interrupted(*_):
-        raise KeyboardInterrupt
-    signal.signal(signal.SIGTERM, interrupted)
+        nonlocal interruption_raised
+        result["interrupted"] = True
+        if not cleaning_up and not interruption_raised:
+            interruption_raised = True
+            raise KeyboardInterrupt
     environment = dict(os.environ, PIXELATED_ENGINE_TOKEN=secrets.token_hex(24),
                        N11_N5_PLAN_SHA256=review["plan_sha256"])
     def command(args, **kwargs):
         return subprocess.run([docker, *args], capture_output=True, timeout=20, **kwargs)
+    for number in previous_signals:
+        signal.signal(number, interrupted)
     try:
         command(["image", "inspect", review["runtime_image"]], check=True)
         command(["volume", "create", volume], check=True)
@@ -117,6 +124,7 @@ def run(plan, review, data, output):
     except (KeyboardInterrupt, OSError, ValueError, subprocess.SubprocessError) as error:
         result["reason"] = type(error).__name__
     finally:
+        cleaning_up = True
         if attempted:
             try:
                 stopped = subprocess.run([docker, "stop", "--time", "15", name],
@@ -137,6 +145,7 @@ def run(plan, review, data, output):
                     result["fixture"] = reports[0]
                     result["campaign_submitted"] = reports[0].get("campaign_submitted", False)
                 if (result.get("container_exit_code") == 0 and result.get("stop_confirmed") and
+                    not result.get("interrupted") and
                     result.get("outputs_retained") and len(reports) == 1 and
                     reports[0].get("state") == "available" and
                     reports[0].get("owned_setup_children_exited") is True):
@@ -171,8 +180,13 @@ def run(plan, review, data, output):
             result["state"] = "unavailable"
         if result["state"] == "exported" and not result["volume_removed"]:
             result["state"] = "unavailable"
-        (output / "result.json").write_text(json.dumps(result, indent=2) + "\n")
-        signal.signal(signal.SIGTERM, previous_signal)
+        if result.get("interrupted"):
+            result["state"] = "unavailable"
+        try:
+            (output / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+        finally:
+            for number, handler in previous_signals.items():
+                signal.signal(number, handler)
     return result
 
 

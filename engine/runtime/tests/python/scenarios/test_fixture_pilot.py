@@ -118,6 +118,37 @@ class PilotTests(unittest.TestCase):
             self.assertIn("retained_volume", result)
             self.assertTrue((out / "result.json").exists())
 
+    def test_interrupts_during_cleanup_do_not_skip_export_or_removal(self):
+        import signal
+        module = self.operator_module()
+        calls = []
+        original_handlers = {s: signal.getsignal(s) for s in [signal.SIGTERM, signal.SIGINT]}
+        def command(args, **kwargs):
+            calls.append(args[1])
+            if args[1] == "stop":
+                signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+                signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
+            return SimpleNamespace(returncode=1 if args[1] == "run" and "--rm" not in args else 0)
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory) / "fresh"
+            try:
+                with patch.object(module.subprocess, "run", side_effect=command):
+                    result = module.run(plan(), dict(runtime_image="sha256:" + "a" * 64,
+                                                    plan_sha256="sha256:" + "b" * 64), b"{}", out)
+                observed_handlers = {s: signal.getsignal(s) for s in original_handlers}
+            except KeyboardInterrupt:
+                self.fail("interrupt escaped cleanup before evidence retention")
+            finally:
+                for number, handler in original_handlers.items():
+                    signal.signal(number, handler)
+            self.assertIn("cp", calls)
+            self.assertIn("rm", calls)
+            self.assertTrue(result["interrupted"])
+            self.assertEqual(result["state"], "unavailable")
+            self.assertIn("retained_volume", result)
+            self.assertTrue((out / "result.json").exists())
+            self.assertEqual(observed_handlers, original_handlers)
+
     def test_success_requires_export_integrity_and_volume_removal(self):
         from research.scenario_harness.manifest_export import json_bytes
         module = self.operator_module()

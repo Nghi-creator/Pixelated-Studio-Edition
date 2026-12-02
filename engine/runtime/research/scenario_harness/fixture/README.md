@@ -89,10 +89,15 @@ non-root check verifies the image-seeded UID 10001 ownership, private mode and
 empty contents; all capabilities remain dropped. Failed or uncertain runs retain
 the named volume for evidence recovery; successful verified exports remove it.
 The volume has no imposed tmpfs byte cap; per-export byte bounds still apply.
-The host
-checks three exact plan-bound export names, byte counts and hashes before
+The host checks three exact plan-bound export names, byte counts and hashes before
 reporting `exported`. Missing terminal evidence stays unresolved. Failed cleanup
 cannot pass. Export integrity is distinct from fault validity: inspect retained
 bundles with the consumer's existing validators/effect criteria before reporting
 any effect, restoration or scientific acceptance. The operator does not extract
 archives, assess perceptual/audio quality or infer independent support groups.
+
+SIGINT and SIGTERM cancel active host execution once. During bounded cleanup,
+further interrupts are recorded without skipping output copying, removal or the
+result receipt. Interrupted runs cannot report overall success; outputs whose
+integrity is unverified keep their recovery volume. Original signal handlers
+are restored when the operator returns.
