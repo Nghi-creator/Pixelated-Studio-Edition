@@ -28,6 +28,19 @@ class SceneTests(unittest.TestCase):
 
 
 class PreflightTests(unittest.TestCase):
+    def test_cpu_context_unavailable_or_changed_cannot_match(self):
+        from research.scenario_harness.fixture.readiness import same_cpu_budget, cpu_budget_snapshot
+        observed = dict(state="observed", cpu_allocation=1, affinity_cpu_count=8,
+                        limits=[dict(ancestor_depth=0, quota_us=100000, period_us=100000)])
+        self.assertTrue(same_cpu_budget(observed, dict(observed)))
+        self.assertFalse(same_cpu_budget(observed, dict(observed, limits=[dict(
+            ancestor_depth=0, quota_us=1000000, period_us=1000000)])))
+        self.assertFalse(same_cpu_budget({}, {}))
+        with patch("research.scenario_harness.camera_runtime.cpu_budget_context", side_effect=OSError("private-path")):
+            unavailable = cpu_budget_snapshot()
+        self.assertEqual(unavailable, dict(state="unavailable", reason="cpu_budget_unavailable"))
+        self.assertFalse(same_cpu_budget(unavailable, unavailable))
+
     def test_native_receiver_offer_keeps_audio_with_normal_camera_bundle_default(self):
         import os
         if os.environ.get("N5_NATIVE_FIXTURE_TESTS") != "1":

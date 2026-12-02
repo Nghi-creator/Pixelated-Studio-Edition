@@ -14,6 +14,19 @@ ENUMS = ("connection_state", "ice_connection_state", "ice_gathering_state", "sig
 COUNTERS = ("video_frames", "audio_buffers", "pad_callbacks", "ice_in", "ice_out")
 
 
+def cpu_budget_snapshot():
+    from research.scenario_harness.camera_runtime import cpu_budget_context
+    try:
+        return cpu_budget_context()
+    except (OSError, ValueError, AttributeError):
+        return dict(state="unavailable", reason="cpu_budget_unavailable")
+
+
+def same_cpu_budget(start, end):
+    return (type(start) is dict and type(end) is dict and
+            start.get("state") == end.get("state") == "observed" and start == end)
+
+
 def state(value):
     name = getattr(value, "value_nick", None)
     return name if name in STATES else "unavailable"

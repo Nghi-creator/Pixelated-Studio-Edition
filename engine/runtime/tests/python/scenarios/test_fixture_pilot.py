@@ -166,12 +166,16 @@ class PilotTests(unittest.TestCase):
         from research.scenario_harness.manifest_export import json_bytes
         module = self.operator_module()
         value = plan()
-        for volume_removal_fails in [False, True]:
-            with self.subTest(volume_removal_fails=volume_removal_fails), tempfile.TemporaryDirectory() as directory:
+        for volume_removal_fails, missing_context in [(False, False), (True, False), (False, True)]:
+            with self.subTest(volume_removal_fails=volume_removal_fails, missing_context=missing_context), tempfile.TemporaryDirectory() as directory:
                 def command(args, **kwargs):
                     if args[1] == "run" and "--rm" not in args:
                         report = dict(state="available", owned_setup_children_exited=True,
                                       campaign_submitted=True)
+                        if not missing_context:
+                            context = dict(state="observed", cpu_allocation=2, affinity_cpu_count=8,
+                                           limits=[dict(ancestor_depth=0, quota_us=200000, period_us=100000)])
+                            report.update(cpu_budget_start=context, cpu_budget_end=context)
                         kwargs["stdout"].write(("N11_FIXTURE_PILOT " + json.dumps(report) + "\n").encode())
                     if args[1] == "cp":
                         destination = Path(args[-1]) / value["campaign_id"]
@@ -192,8 +196,8 @@ class PilotTests(unittest.TestCase):
                     result = module.run(value, dict(runtime_image="sha256:" + "a" * 64,
                                                     plan_sha256="sha256:" + "b" * 64), b"{}",
                                         Path(directory) / "fresh")
-                self.assertEqual(result["state"], "unavailable" if volume_removal_fails else "exported")
-                self.assertEqual(result["volume_removed"], not volume_removal_fails)
+                self.assertEqual(result["state"], "unavailable" if volume_removal_fails or missing_context else "exported")
+                self.assertEqual(result["volume_removed"], not (volume_removal_fails or missing_context))
 
     def test_setup_scene_bound_stays_short_and_pilot_bound_is_explicit(self):
         from research.scenario_harness.fixture.scene import positions

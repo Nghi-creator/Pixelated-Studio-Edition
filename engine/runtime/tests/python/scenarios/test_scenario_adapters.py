@@ -18,6 +18,26 @@ from research.scenario_harness.contracts import PHASES, SECOND
 
 
 class AdapterTests(unittest.TestCase):
+    def test_cpu_context_distinguishes_periods_with_equal_allocation(self):
+        from research.scenario_harness.camera_runtime import cpu_budget_context
+        files = {"/proc/self/cgroup": "0::/private-parent/private-child\n",
+                 "/sys/fs/cgroup/cpu.max": "max 100000",
+                 "/sys/fs/cgroup/private-parent/cpu.max": "200000 100000",
+                 "/sys/fs/cgroup/private-parent/private-child/cpu.max": "100000 100000"}
+        with patch("os.sched_getaffinity", return_value=set(range(8)), create=True), \
+             patch.object(Path, "exists", return_value=True), \
+             patch.object(Path, "read_text", lambda path: files[str(path)]):
+            short = cpu_budget_context()
+            files["/sys/fs/cgroup/private-parent/private-child/cpu.max"] = "1000000 1000000"
+            long = cpu_budget_context()
+            self.assertEqual(cpu_allocation(), 1)
+        self.assertEqual(short["cpu_allocation"], long["cpu_allocation"])
+        self.assertNotEqual(short, long)
+        self.assertEqual(short["limits"][-1], dict(ancestor_depth=2, quota_us=100000, period_us=100000))
+        self.assertIsNone(short["limits"][0]["quota_us"])
+        self.assertNotIn("private-parent", str(short))
+        self.assertNotIn("private-child", str(short))
+
     def test_current_non_linux_host_is_explicitly_unavailable(self):
         runtime = LinuxCameraRuntime(
             SimpleNamespace(), "private-peer", None, WorkloadDeclaration("workload-1", 7, "24.0.0")

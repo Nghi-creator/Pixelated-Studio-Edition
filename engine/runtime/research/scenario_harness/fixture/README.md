@@ -116,3 +116,21 @@ check with one worker in the contention preflight; it never starts a worker.
 Passing that short check does not demonstrate a sustained 27 FPS baseline or a
 CPU-driven media effect. New collection requires an exact source/schedule decision
 with the same phases, thresholds, three-case cap and no-retry rules.
+
+## Observed CPU budget context
+
+New receipts include `cpu_budget_start`, `cpu_budget_end` and
+`cpu_budget_endpoints_match`. Each observed snapshot records the admission CPU
+allocation, affinity CPU count and every visible cgroup-v2 ancestor quota/period
+in microseconds. Unlimited quota is null; ancestor depth replaces private cgroup
+paths. Equal CPU counts with different periods remain distinguishable.
+
+Unavailable startup context prevents setup/collection. Missing, changed or
+unavailable endpoint context prevents a successful fixture/export result and
+keeps unverified pilot evidence for recovery. Endpoint agreement is not a
+continuous history or proof that policy never changed between observations;
+hidden host policies, scheduler weights and physical CPU identities are outside
+this receipt. Existing allocation admission, worker guards and effect rules are
+unchanged. This observes scheduling configuration and does not change it.
+Closed receipts lacking these fields remain unchanged and cannot be backfilled
+from today's defaults.

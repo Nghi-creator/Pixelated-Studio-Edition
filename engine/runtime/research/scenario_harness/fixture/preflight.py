@@ -10,7 +10,8 @@ import sys
 import tempfile
 import time
 
-from research.scenario_harness.fixture.readiness import readiness_snapshot, sanitize_receiver
+from research.scenario_harness.fixture.readiness import (
+    readiness_snapshot, sanitize_receiver, cpu_budget_snapshot, same_cpu_budget)
 
 def private_environment(directory):
     """Keep PulseAudio configuration/cache off the read-only home filesystem."""
@@ -108,6 +109,9 @@ def run_fixture(pilot=None):
             raise KeyboardInterrupt
         signal.signal(signal.SIGTERM, interrupted)
         try:
+            result["cpu_budget_start"] = cpu_budget_snapshot()
+            if result["cpu_budget_start"]["state"] != "observed":
+                raise ValueError("CPU budget context unavailable")
             start(["Xvfb", ":99", "-screen", "0", f"{WIDTH}x{HEIGHT}x24", "-nolisten", "tcp", "-ac"])
             audio_args, audio_environment = private_audio(temporary)
             os.environ.update(audio_environment)
@@ -194,6 +198,11 @@ def run_fixture(pilot=None):
         except (Exception, KeyboardInterrupt) as error:
             result.update(state="unavailable", reason=type(error).__name__)
         finally:
+            result["cpu_budget_end"] = cpu_budget_snapshot()
+            result["cpu_budget_endpoints_match"] = same_cpu_budget(
+                result.get("cpu_budget_start"), result["cpu_budget_end"])
+            if not result["cpu_budget_endpoints_match"]:
+                result.update(state="unavailable", reason="cpu_budget_unavailable_or_changed")
             if pilot is not None and pilot.started:
                 try:
                     pilot.cancel(time.monotonic(), "fixture_closed")

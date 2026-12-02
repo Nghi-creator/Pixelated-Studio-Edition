@@ -14,6 +14,7 @@ import sys
 PRODUCER = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PRODUCER / "engine/runtime"))
 from research.scenario_harness.fixture.pilot import decode_pilot, verify_exports
+from research.scenario_harness.fixture.readiness import same_cpu_budget
 
 
 def read_bounded(path, maximum):
@@ -158,6 +159,7 @@ def run(plan, review, data, output):
                     not result.get("interrupted") and
                     result.get("outputs_retained") and len(reports) == 1 and
                     reports[0].get("state") == "available" and
+                    same_cpu_budget(reports[0].get("cpu_budget_start"), reports[0].get("cpu_budget_end")) and
                     reports[0].get("owned_setup_children_exited") is True):
                     verify_exports(destination / plan["campaign_id"], plan)
                     check_sources(review)

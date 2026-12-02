@@ -54,7 +54,12 @@ def cpu_allocation():
 
     A hidden/unsupported hierarchy fails closed rather than guessing host CPUs.
     """
-    affinity = len(os.sched_getaffinity(0))
+    return _cpu_budget()[0]
+
+
+def _cpu_budget():
+    affinity = affinity_count = len(os.sched_getaffinity(0))
+    limits = []
     rows = Path("/proc/self/cgroup").read_text().splitlines()
     unified = [row[3:] for row in rows if row.startswith("0::")]
     if len(unified) != 1 or not unified[0].startswith("/"):
@@ -71,12 +76,24 @@ def cpu_allocation():
                 raise ValueError("cgroup v2 mount unavailable")
             continue
         quota, period = path.read_text().split()
+        limits.append((count, quota, period))
         if quota != "max":
             amount, width = int(quota), int(period)
             if amount <= 0 or width <= 0:
                 raise ValueError("invalid CPU quota")
             affinity = min(affinity, amount // width)
-    return integer(affinity, 1, 64)
+    return integer(affinity, 1, 64), affinity_count, limits
+
+
+def cpu_budget_context():
+    """Observed visible cgroup policy, without private cgroup paths or CPU IDs."""
+    allocation, affinity, raw = _cpu_budget()
+    limits = [dict(ancestor_depth=depth, quota_us=None if quota == "max" else int(quota),
+                   period_us=int(period)) for depth, quota, period in raw]
+    if any(row["period_us"] <= 0 for row in limits):
+        raise ValueError("invalid CPU period")
+    return dict(state="observed", cpu_allocation=allocation, affinity_cpu_count=affinity,
+                limits=limits)
 
 
 class LinuxCameraRuntime:
