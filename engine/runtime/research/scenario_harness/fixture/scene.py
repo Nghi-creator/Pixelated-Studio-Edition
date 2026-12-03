@@ -55,7 +55,8 @@ def main():
             raise ValueError("scene allocation unavailable")
         x.XMapWindow(display, window)
         origin = time.monotonic()
-        for frame in range(16201 if pilot else 1801):
+        frames = 7201 if os.environ.get("N11_N5_WITNESS_CASE") == "1" and pilot else 16201 if pilot else 1801
+        for frame in range(frames):
             x.XSetForeground(display, gc, 0)
             x.XFillRectangle(display, window, gc, 0, 0, WIDTH, HEIGHT)
             for left, top, color in positions(frame, pilot=pilot):

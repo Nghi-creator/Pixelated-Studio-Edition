@@ -146,7 +146,7 @@ def main():
             sio.emit("fixture-progress", {**counts, "receiver_status": sanitize_receiver(status)})
         return True
     GLib.timeout_add(200, progress)
-    GLib.timeout_add_seconds(540 if os.environ.get("N11_N5_FIXTURE_PILOT") == "1" else 45,
+    GLib.timeout_add_seconds(240 if os.environ.get("N11_N5_WITNESS_CASE") == "1" else 540 if os.environ.get("N11_N5_FIXTURE_PILOT") == "1" else 45,
                              lambda: (loop.quit(), False)[1])
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (loop.quit(), False)[1])
     try:

@@ -5,6 +5,7 @@ const { spawn } = require("node:child_process");
 const { createRequire } = require("node:module");
 const pilot = process.env.N11_N5_FIXTURE_PILOT === "1";
 const preflight = process.env.N11_N5_FIXTURE_PREFLIGHT === "1";
+const witnessCase = pilot && process.env.N11_N5_WITNESS_CASE === "1";
 if (pilot === preflight || !/^[a-f0-9]{48}$/.test(process.env.PIXELATED_ENGINE_TOKEN || "")) {
   throw new Error("Explicit private preflight fixture required");
 }
@@ -42,7 +43,7 @@ async function close(code) {
   server.close();
   process.exitCode = code;
 }
-const watchdog = setTimeout(() => close(1), pilot ? 540000 : 45000);
+const watchdog = setTimeout(() => close(1), witnessCase ? 240000 : pilot ? 540000 : 45000);
 io.on("connection", socket => {
   socket.on("join-session", payload => {
     if (socket.data.sessionId || payload?.sessionId !== "n11_n5_fixture") return;

@@ -134,3 +134,34 @@ this receipt. Existing allocation admission, worker guards and effect rules are
 unchanged. This observes scheduling configuration and does not change it.
 Closed receipts lacking these fields remain unchanged and cannot be backfilled
 from today's defaults.
+
+## Separate matched-control witness study
+
+`scripts/research/n5/fixture_contention_study.py` is the bounded four-slot operator
+for `n11-owned-contention-witness-1.0.0`. It validates one frozen control/load,
+load/control schedule with fresh single-case campaigns, prior-source/archive
+exclusions, one CPU/one load worker and explicit100000us quota/period.
+
+`--validate-only --plan STUDY --review REVIEW` starts nothing. The separate
+`--execute-reviewed-study ... --output NEW_DIRECTORY` requires the exact four-
+acquisition execution review and current source pins, including the study operator.
+This is not enabled by the older three-case review. Child reviews bind the parent
+study hash, exact slot/role, single plan hash and one-case limit. Ordinary pilot
+admission still requires all three original cases. Single-case mode checks actual
+CPU quota/period again before submission and never accepts stage-pacing cases.
+
+Each slot uses a new owned container and renderer process, retaining startup
+timing rather than assuming pixel/frame alignment. Single-case budgets are180s
+after submission plus12s cancellation grace,240s scene/receiver/relay and300s host
+execution, with bounded setup/copy/removal calls. The group admits no new case
+with less than500s remaining in its2400s outer budget. Original three-case and
+short preflight budgets remain unchanged; action watchdogs stay70s.
+
+The four-case ledger is written atomically before/after every attempt. Native
+execution/export/cleanup failure or interruption stops the suffix without retry;
+unresolved attempts remain uncertain and recovery volumes remain retained. A
+valid negative N5 effect does not adapt the schedule or dose. Detached semantic
+validation can make the final study unavailable; it never authorizes replacement.
+No fault case runs on import or from a pending review. The core's separate
+`inspect-contention-witness` command validates retained campaigns and evaluates
+the new witness without changing any N5 effect or scientific acceptance gate.

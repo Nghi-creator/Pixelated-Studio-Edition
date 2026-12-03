@@ -50,10 +50,19 @@ def reviewed_cpus(plan, review):
 
 def load_review(plan_path, review_path, execute):
     review = json.loads(read_bounded(review_path, 1024 * 1024))
-    if type(review) is not dict or review.get("maximum_acquisitions") != 3:
+    witness_case = isinstance(review, dict) and review.get("execution_mode") == "contention_witness_case_v1"
+    if type(review) is not dict or review.get("maximum_acquisitions") != (1 if witness_case else 3):
         raise ValueError("bounded three-case review required")
     data = read_bounded(plan_path, 65536)
-    plan = decode_pilot(data, review.get("plan_sha256"))
+    plan = decode_pilot(data, review.get("plan_sha256"), witness_case=witness_case)
+    if witness_case and (review.get("cpu_quota_us"), review.get("cpu_period_us")) != (100000, 100000):
+        raise ValueError("explicit witness budget required")
+    if witness_case:
+        expected = {"slot-1": "control", "slot-2": "load", "slot-3": "load", "slot-4": "control"}
+        if (not re.fullmatch(r"sha256:[0-9a-f]{64}", review.get("parent_study_sha256", "")) or
+            review.get("slot_id") not in expected or review.get("condition") != expected[review["slot_id"]] or
+            (plan["trials"][0]["scenario"] == "healthy") != (review["condition"] == "control")):
+            raise ValueError("exact parent study slot required")
     reviewed_cpus(plan, review)
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", review.get("runtime_image", "")):
         raise ValueError("immutable reviewed image required")
@@ -76,6 +85,7 @@ def initialize_volume(command, volume, image):
 
 
 def run(plan, review, data, output):
+    witness_case = review.get("execution_mode") == "contention_witness_case_v1"
     output.mkdir(mode=0o700)
     plan_copy = output / "reviewed-plan.json"
     plan_copy.write_bytes(data)
@@ -112,8 +122,10 @@ def run(plan, review, data, output):
         initialize_volume(command, volume, review["runtime_image"])
         command(["network", "create", "--internal", network], check=True)
         network_created = True
+        cpu_args = (["--cpu-period", "100000", "--cpu-quota", "100000"] if witness_case
+                    else ["--cpus", str(reviewed_cpus(plan, review))])
         invocation = [docker, "run", "--name", name, "--init", "--network", network,
-            "--user", "10001:10001", "--cpus", str(reviewed_cpus(plan, review)), "--memory", "768m", "--pids-limit", "256",
+            "--user", "10001:10001", *cpu_args, "--memory", "768m", "--pids-limit", "256",
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only",
             "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",
             "--tmpfs", "/tmp/.X11-unix:rw,noexec,nosuid,mode=1777,size=1m",
@@ -123,6 +135,7 @@ def run(plan, review, data, output):
             "--mount", f"type=bind,source={plan_copy.resolve()},target=/n5/input/plan.json,readonly",
             "--workdir", "/opt/repo/engine/runtime", "--env", "PIXELATED_ENGINE_TOKEN",
             "--env", "N11_N5_PLAN_SHA256", "--env", "N11_N5_FIXTURE_PILOT=1",
+            "--env", "N11_N5_WITNESS_CASE=" + ("1" if witness_case else "0"),
             "--entrypoint", "node", review["runtime_image"],
             "/opt/repo/engine/runtime/research/scenario_harness/fixture/relay.cjs"]
         (output / "invocation.json").write_text(json.dumps(invocation, indent=2) + "\n")
@@ -130,7 +143,7 @@ def run(plan, review, data, output):
         result.update(campaign_submitted=None, acquisition_outcome="unresolved")
         with (output / "runtime.log").open("xb") as log:
             completed = subprocess.run(invocation, env=environment, stdout=log,
-                                       stderr=subprocess.STDOUT, timeout=600)
+                                       stderr=subprocess.STDOUT, timeout=300 if witness_case else 600)
         result["container_exit_code"] = completed.returncode
     except (KeyboardInterrupt, OSError, ValueError, subprocess.SubprocessError) as error:
         result["reason"] = type(error).__name__
@@ -163,7 +176,7 @@ def run(plan, review, data, output):
                     reports[0].get("owned_setup_children_exited") is True):
                     verify_exports(destination / plan["campaign_id"], plan)
                     check_sources(review)
-                    result.update(state="exported", acquisition_outcome="three_exports_verified")
+                    result.update(state="exported", acquisition_outcome="single_export_verified" if witness_case else "three_exports_verified")
             except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
                 result["reason"] = type(error).__name__
         try:
@@ -214,7 +227,7 @@ def main(argv=None):
     try:
         plan, review, data = load_review(args.plan, args.review, args.execute_reviewed_pilot)
         if args.validate_only:
-            print(json.dumps(dict(state="validated", trials=3, acquisitions_started=0,
+            print(json.dumps(dict(state="validated", trials=len(plan["trials"]), acquisitions_started=0,
                                   execution_authorized=review.get("acquisition_authority") is True)))
             return 0
         if args.output is None:

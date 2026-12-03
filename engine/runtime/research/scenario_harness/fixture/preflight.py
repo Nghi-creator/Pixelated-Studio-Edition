@@ -86,6 +86,7 @@ def run_fixture(pilot=None):
     result = dict(state="unavailable", reason="setup_deadline", acquisitions=0,
                   pressure_activations=0, pacing_activations=0,
                   receiver="local_gstreamer_not_browser", replacement_recipe=True)
+    result["fixture_started_ns"] = time.monotonic_ns()
     with tempfile.TemporaryDirectory(prefix="n5-fixture-") as temporary:
         os.chmod(temporary, 0o700)
         os.environ.update(private_environment(temporary))
@@ -124,6 +125,7 @@ def run_fixture(pilot=None):
             if not monitor_ready(os.environ):
                 raise ValueError("private_audio_monitor_unavailable")
             result.update(private_audio_server_pinned=True, private_audio_monitor_verified=True)
+            result["scene_launch_ns"] = time.monotonic_ns()
             start([sys.executable, "-m", "research.scenario_harness.fixture.scene"])
             camera_path = Path(__file__).resolve().parents[3] / "camera.py"
             spec = importlib.util.spec_from_file_location("n5_fixture_camera", camera_path)
@@ -182,6 +184,7 @@ def run_fixture(pilot=None):
                         result.update(state="available" if all(r["state"] == "available" for r in rows) else "unavailable",
                                       reason=None, adapters=rows, receiver_video_frames=progress["video_frames"])
                         if pilot is not None and result["state"] == "available":
+                            result["readiness_observed_ns"] = time.monotonic_ns()
                             try:
                                 pilot.submit(now)
                             except (OSError, ValueError):
