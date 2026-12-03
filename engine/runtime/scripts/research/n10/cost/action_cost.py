@@ -67,7 +67,7 @@ class GameActionCost(GameControlDisturbance):
         if not 0 <= age - self.schedule[phase] <= LATE_NS:
             raise ValueError("action-cost fixed window missed")
         self.phase = phase
-        self.sampler = NativeScreen(
+        self.sampler = getattr(self, "sampler_factory", NativeScreen)(
             self.service,
             self.scene,
             record_phase=True,

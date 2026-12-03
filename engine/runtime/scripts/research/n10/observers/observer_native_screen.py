@@ -1,13 +1,16 @@
 """Contained read-only observer-cost sampling; clocks/PIDs never become live authority."""
 
 import os
+import copy
+from dataclasses import asdict
 import time
 from pathlib import Path
 
 
 class NativeScreen:
-    def __init__(self, service, scene, *, record_phase=False, control_phase=None, during_fps=24):
+    def __init__(self, service, scene, *, record_phase=False, control_phase=None, during_fps=24, raw_observations=False):
         self.service, self.scene = service, scene
+        self.raw_observations = raw_observations
         if control_phase not in (None, "baseline", "during", "restored"):
             raise ValueError("closed control measurement phase required")
         if type(during_fps) is not int or during_fps not in (24, 30):
@@ -52,6 +55,9 @@ class NativeScreen:
             workers[peer_id] = {**self.process(peer_id, slot.owner.child), "capture_buffers": body["capture_buffers"], "encoded_buffers": body["encoded_buffers"]}
             workers[peer_id]["settings"] = {key: body[key] for key in (
                 "configured_fps", "negotiated_fps", "width", "height", "target_bitrate", "cpu_used", "max_quantizer")}
+            if self.raw_observations:
+                workers[peer_id]["native_observation"] = dict(sequence=observation[2], received_ns=observation[1], body=copy.deepcopy(body))
+                workers[peer_id]["native_generation"] = asdict(slot.owner.generation)
         parent, relay, game = self.process("parent"), self.process("relay", parent=True), self.scene.resources()
         self.samples.append({"read_start_ns": start, "read_end_ns": time.monotonic_ns(), "parent": parent, "relay": relay, "workers": workers, "game": game, **({"game_phase": self.scene.phase()} if self.record_phase else {})})
         if len(self.samples) > 24:

@@ -1,4 +1,5 @@
 import {collectChallengePhase} from "../../n11/browser/challengePhaseCustody.mjs";
+import {compatibilityOptions, METHOD as COMPATIBILITY_METHOD} from "../../n11/protocols/cadenceCompatibility.mjs";
 import {publishReceiverQuiescence} from "../../n11/browser/receiverQuiescence.mjs";
 import {physicalChallengeSelection, PHYSICAL_METHOD, PHYSICAL_ROLE} from "../../n11/protocols/physicalChallengeProtocol.mjs";
 import {RESOURCE_METHOD,RESOURCE_ROLE} from '../../n11/protocols/resourceProtocol.mjs';
@@ -27,6 +28,7 @@ const { faultMode } = require("../lifecycle/nativeFaultModes.cjs");
 const runtime = fileURLToPath(new URL("../../../../", import.meta.url));
 
 export async function runNativeBrowserAcceptance(image, mode = "production-admission", options = {}) {
+  const cadenceCompatibility = compatibilityOptions(options.cadenceCompatibility, mode);
   if (!/^sha256:[a-f0-9]{64}$/.test(image || "")) throw new Error("explicit cached image digest required");
   const physicalRecipe=physicalChallengeSelection(mode);
   const conditionMatch=/^engineering-n11-(?:resource-)?condition-(no_injected_fault|owned_identity_delay|owned_cpu_pressure)$/.exec(mode);
@@ -125,6 +127,7 @@ export async function runNativeBrowserAcceptance(image, mode = "production-admis
       "--mount", `type=bind,src=${directory},dst=/acceptance,readonly`,
     ];
     if(receiverDeliveryDiagnostics)args.push('--env','N11_RECEIVER_DELIVERY_DIAGNOSTICS=1');
+    if(cadenceCompatibility)args.push('--env','N11_CADENCE_COMPATIBILITY=1','--env',`N11_CADENCE_PRODUCER_REVISION=${cadenceCompatibility.producerRevision}`);
     if(encodedEventControl)args.push('--env','N11_ENCODED_EVENT_CONTROL=1');
     if(encodedEventDiagnostics)args.push('--env','N11_ENCODED_EVENT_DIAGNOSTICS=1');
     if(resourceTimingDiagnostics)args.push('--env','N11_RESOURCE_TIMING_DIAGNOSTICS=1');
@@ -324,6 +327,7 @@ export async function runNativeBrowserAcceptance(image, mode = "production-admis
       ...(diagnosticMode ? {role: "exploratory_static_scene_not_qualification", diagnostic_windows: diagnosticWindows} : {}), startup: snapshots.map((snapshot) => ({ basis: snapshot.timeline_basis, timelines: snapshot.timelines })), browser: browser.version(),
       ...(receiverDeliveryDiagnostics ? {receiver_delivery_browser: snapshots[0].receiver_delivery} : {}),
       viewers: snapshots.map((snapshot) => ({ failures: snapshot.failures.length, epochs: Object.keys(snapshot.counts), unbound: snapshot.unbound, bindings: snapshot.bindings.length })) };
+    if(cadenceCompatibility)acquisition.cadence_compatibility = {method: COMPATIBILITY_METHOD, producer_revision: cadenceCompatibility.producerRevision, fault_activations: 0, container_exit_code: exitCode};
     return acquisition;
   } catch (error) {
     if(pairedMode&&pages[0]){
@@ -365,6 +369,10 @@ export async function runNativeBrowserAcceptance(image, mode = "production-admis
       browser?.close(), fs.rm(directory, { recursive: true, force: true }),
     ]);
     requireAcceptanceCleanup(failure, acquisition, cleanup, released);
+    if(cadenceCompatibility && acquisition?.cadence_compatibility)acquisition.cadence_compatibility.cleanup = {
+      container_removed: cleanup.status === 0 || /No such container/.test(cleanup.stderr || ""),
+      browser_and_assets_released: released.every(item => item.status === "fulfilled"),
+    };
   }
 }
 

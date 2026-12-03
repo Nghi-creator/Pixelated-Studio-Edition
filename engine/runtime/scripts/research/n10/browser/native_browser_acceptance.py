@@ -31,6 +31,8 @@ def main():
 
     import re
     mode = os.environ.get("N10_BROWSER_ACCEPTANCE_MODE", "production-admission")
+    from scripts.research.n11.native.cadence_compatibility import compatibility_enabled
+    cadence_compatibility = compatibility_enabled(os.environ, mode)
     from research.resource_observation.modes import condition_mode, condition_observer_class
     from research.physical_challenges.modes import physical_challenge_mode
     physical_recipe = physical_challenge_mode(mode)
@@ -171,6 +173,9 @@ def main():
             return original_connect(instance, *args, **kwargs)
 
         ledger = cleanup.enter_context(tempfile.TemporaryDirectory())
+        if cadence_compatibility:
+            from scripts.research.n11.native.cadence_compatibility import peer_subprocess_proxy
+            cleanup.enter_context(patch("research.live_probe_control.peers.peer_supervisor.subprocess", peer_subprocess_proxy()))
         if mode in ("engineering-game-controller-thread-exit-cost", "engineering-game-controller-thread-block-cost"):
             from scripts.research.n10.cost.game_thread_fault import peer_subprocess_proxy
             kind = "block" if mode == "engineering-game-controller-thread-block-cost" else "exit"
@@ -379,6 +384,9 @@ def main():
                                 state["control_screen"] = GameActionCost(service, scene, bridge, local, capability, emit,
                                                                       condition=ACTION_COST_MODES[mode],
                                                                       version="v2" if mode in MODES_V2 else "v1")
+                            if cadence_compatibility:
+                                from scripts.research.n11.native.cadence_compatibility import CompatibilityNativeScreen
+                                state["control_screen"].sampler_factory = CompatibilityNativeScreen
                         else:
                             screen_class = GameControlDisturbance if game_control else ControlDisturbance
                             state["control_screen"] = screen_class(service, scene, bridge, local, capability, emit)
@@ -571,6 +579,9 @@ def main():
                     if not screen_mode and (not state["old"].done.is_set() or not state["old"].cleanup_ok):
                         raise ValueError("failed worker not reaped")
                     state["phase"] = "complete"
+                    if cadence_compatibility:
+                        from scripts.research.n11.native.cadence_compatibility import emit_receipts
+                        emit_receipts(ledger, state["slots"], emit, state["control_screen"].origin)
                     emit("complete", live_authority=False, worker_cleanup=True, game_alive=scene.game.poll() is None)
                     state["timer_finished"] = True
                     os.kill(os.getpid(), signal.SIGTERM)
