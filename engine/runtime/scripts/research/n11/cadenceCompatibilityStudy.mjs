@@ -28,9 +28,15 @@ export function decodePlan(raw) {
 
 export async function validateReview(raw, review, execute=false, identity=()=>nativeSoftwareIdentity(runtime)) {
   const plan = decodePlan(raw);
-  if (review.method !== METHOD || review.maximum_acquisitions !== 2 || review.plan_sha256 !== sha(raw) ||
-      review.operator_sha256 !== sha(await fs.readFile(own)) || !/^[a-f0-9]{64}$/.test(review.software_sha256 || "") ||
-      review.software_sha256 !== await identity()) throw Error("reviewed source/plan changed");
+  if (review.method !== METHOD || review.maximum_acquisitions !== 2 || review.plan_sha256 !== sha(raw)) throw Error("reviewed source/plan changed");
+  await checkSourcePins(review,{identity,operator:own});
+  if (execute && (review.acquisition_authority !== true || review.state !== "reviewed_for_execution")) throw Error("collection review pending");
+  return plan;
+}
+
+export async function checkSourcePins(review,{identity=()=>nativeSoftwareIdentity(runtime),operator=own}={}) {
+  if(review.operator_sha256!==sha(await fs.readFile(operator)) || !/^[a-f0-9]{64}$/.test(review.software_sha256||"") ||
+     review.software_sha256!==await identity())throw Error("reviewed source changed");
   const pins = Object.entries(review.core_source_sha256 || {});
   const sourceRoot=path.join(core,"src/latency_fingerprinting");
   const required=(await fs.readdir(sourceRoot,{recursive:true})).filter(p=>p.endsWith(".py")).map(p=>path.join(sourceRoot,p));
@@ -38,8 +44,6 @@ export async function validateReview(raw, review, execute=false, identity=()=>na
   for (const [p,h] of pins) {
     if (!path.isAbsolute(p) || !/^[a-f0-9]{64}$/.test(h) || sha(await fs.readFile(p)) !== h) throw Error("consumer source changed");
   }
-  if (execute && (review.acquisition_authority !== true || review.state !== "reviewed_for_execution")) throw Error("collection review pending");
-  return plan;
 }
 
 async function inspect(report, output) {

@@ -97,15 +97,14 @@ class StageBinding:
         self.recording = HostTraceRecording(TraceConfig(budget_ns=50_000_000))
         self.binding = None
         self.closed = False
-        if pipeline.set_state(gst.State.NULL) == gst.StateChangeReturn.FAILURE:
-            raise ValueError("fixture NULL transition failed")
-        result, state, pending = pipeline.get_state(gst.SECOND)
-        if result == gst.StateChangeReturn.FAILURE or state != gst.State.NULL or pending != gst.State.VOID_PENDING:
-            raise ValueError("fixture not NULL")
+        self.installed_stage_probes = 0
+        prepare_null(pipeline, gst)
         try:
             self.binding = install_host_trace(pipeline, self.recording, gst)
-            if self.binding is None or pipeline.set_state(gst.State.READY) == gst.StateChangeReturn.FAILURE:
+            if self.binding is None:
                 raise ValueError("fixture stage binding unavailable")
+            self.installed_stage_probes = len(self.binding.probes)
+            prepare_ready(pipeline, gst)
         except BaseException:
             self.close()
             raise
@@ -128,6 +127,39 @@ class StageBinding:
                     live_authority=False, fault_activations=0)
 
 
+def prepare_null(pipeline, gst):
+    if pipeline.set_state(gst.State.NULL) == gst.StateChangeReturn.FAILURE:
+        raise ValueError("fixture NULL transition failed")
+    result, state, pending = pipeline.get_state(gst.SECOND)
+    if result == gst.StateChangeReturn.FAILURE or state != gst.State.NULL or pending != gst.State.VOID_PENDING:
+        raise ValueError("fixture not NULL")
+
+
+def prepare_ready(pipeline, gst):
+    if pipeline.set_state(gst.State.READY) == gst.StateChangeReturn.FAILURE:
+        raise ValueError("fixture stage binding unavailable")
+
+
+class DisabledStageBinding:
+    """Same state preparation and private closure receipt, with no stage callbacks."""
+    installed_stage_probes = 0
+
+    def __init__(self, pipeline, gst):
+        self.closed = False
+        prepare_null(pipeline, gst)
+        prepare_ready(pipeline, gst)
+
+    def close(self):
+        self.closed = True
+
+    def receipt(self, media, revision):
+        if not self.closed:
+            raise ValueError("close disabled observer before receipt")
+        return dict(generation=media.bootstrap["generation"], worker_origin_ns=media.origin,
+                    time_namespace=namespace(), stream_origins_ns=[], trace=None,
+                    closed=True, live_authority=False, fault_activations=0)
+
+
 def bind_stage(media, bootstrap, *, factory=StageBinding):
     """The dedicated child reuses pins already verified against its real parent."""
     from research.live_probe_control.control.probe_transport import EngineeringControl
@@ -145,18 +177,23 @@ def bind_stage(media, bootstrap, *, factory=StageBinding):
     media._compat_stage = factory(media.pipeline, media.gst)
 
 
-def child_main():
+def child_main(*, stage_observer=None):
     if sys.argv[1:] != ["--dedicated-peer-worker"]:
         raise ValueError("explicit disposable worker required")
     from research.live_probe_control.peers import peer_worker
     revision = os.environ.get("N11_CADENCE_PRODUCER_REVISION", "")
-    if not compatibility_enabled(os.environ, os.environ.get("N10_BROWSER_ACCEPTANCE_MODE")):
-        raise ValueError("explicit compatibility fixture required")
+    if stage_observer is None:
+        if not compatibility_enabled(os.environ, os.environ.get("N10_BROWSER_ACCEPTANCE_MODE")):
+            raise ValueError("explicit compatibility fixture required")
+    else:
+        from scripts.research.n11.native.stage_observer_protocol import contrast_arm
+        if stage_observer not in ("off", "on") or contrast_arm(os.environ, os.environ.get("N10_BROWSER_ACCEPTANCE_MODE")) != stage_observer:
+            raise ValueError("explicit stage-observer fixture required")
     original_init, original_close = peer_worker.PeerMedia.__init__, peer_worker.PeerMedia.close
 
     def initialize(media, bootstrap, emit):
         original_init(media, bootstrap, emit)
-        bind_stage(media, bootstrap)
+        bind_stage(media, bootstrap, factory=DisabledStageBinding if stage_observer == "off" else StageBinding)
 
     def close(media):
         if hasattr(media, "_compat_close_ok"):
@@ -166,8 +203,13 @@ def child_main():
         try:
             if hasattr(media, "_compat_stage"):
                 media._compat_stage.close()
-                publish_trace(media._compat_directory, media.bootstrap["generation"],
-                              media._compat_stage.receipt(media, revision),
+                receipt = media._compat_stage.receipt(media, revision)
+                if stage_observer is not None:
+                    from scripts.research.n11.native.stage_observer_protocol import METHOD as contrast_method
+                    receipt.update(method=contrast_method, arm=stage_observer, producer_revision=revision,
+                                   installed_stage_probes=media._compat_stage.installed_stage_probes,
+                                   preparation=["NULL", "READY"])
+                publish_trace(media._compat_directory, media.bootstrap["generation"], receipt,
                               directory_identity=media._compat_directory_identity)
             ok = True
         finally:
@@ -179,34 +221,49 @@ def child_main():
         return peer_worker.main()
 
 
-def peer_subprocess_proxy():
+def peer_subprocess_proxy(*, stage_observer=None):
     mode = os.environ.get("N10_BROWSER_ACCEPTANCE_MODE")
-    if not compatibility_enabled(os.environ, mode):
-        raise ValueError("explicit compatibility launcher required")
+    if stage_observer is None:
+        if not compatibility_enabled(os.environ, mode):
+            raise ValueError("explicit compatibility launcher required")
+    else:
+        from scripts.research.n11.native.stage_observer_protocol import contrast_arm
+        if stage_observer not in ("off", "on") or contrast_arm(os.environ, mode) != stage_observer:
+            raise ValueError("explicit stage-observer launcher required")
     revision = os.environ["N11_CADENCE_PRODUCER_REVISION"]
     original = subprocess.Popen
     def launch(argv, **kwargs):
         if argv != [sys.executable, "-u", "-m", "research.live_probe_control.peers.peer_worker", "--dedicated-peer-worker"]:
             raise ValueError("exact fixture worker command required")
         code = "from scripts.research.n11.native.cadence_compatibility import child_main; raise SystemExit(child_main())"
-        kwargs["env"] = dict(kwargs.get("env", {}), N11_CADENCE_COMPATIBILITY="1",
-                             N11_CADENCE_PRODUCER_REVISION=revision, N10_BROWSER_ACCEPTANCE_MODE=mode)
+        environment = dict(kwargs.get("env", {}), N11_CADENCE_PRODUCER_REVISION=revision,
+                           N10_BROWSER_ACCEPTANCE_MODE=mode)
+        if stage_observer is None:
+            environment["N11_CADENCE_COMPATIBILITY"] = "1"
+        else:
+            code = "from scripts.research.n11.native.cadence_compatibility import child_main; raise SystemExit(child_main(stage_observer=" + repr(stage_observer) + "))"
+            environment["N11_STAGE_OBSERVER_CONTRAST"] = stage_observer
+        kwargs["env"] = environment
         return original([sys.executable, "-u", "-c", code, "--dedicated-peer-worker"], **kwargs)
     return SimpleNamespace(Popen=launch, PIPE=subprocess.PIPE, TimeoutExpired=subprocess.TimeoutExpired)
 
 
-def emit_receipts(directory, slots, emit, origin_ns):
-    emit("n11_cadence_binding_context", method=METHOD, native_origin_ns=origin_ns,
+def emit_receipts(directory, slots, emit, origin_ns, *, stage_observer=None):
+    from scripts.research.n11.native.stage_observer_protocol import METHOD as contrast_method
+    method = METHOD if stage_observer is None else contrast_method
+    emit("n11_cadence_binding_context" if stage_observer is None else "n11_stage_observer_context", method=method, native_origin_ns=origin_ns,
          time_namespace=namespace(), fault_activations=0, live_authority=False)
     for slot in slots:
         generation = vars(slot.owner.generation)
         value = read_trace(directory, generation)
+        if value.get("method") != method or stage_observer is not None and value.get("arm") != stage_observer:
+            raise ValueError("actual observer receipt mismatch")
         if value.get("time_namespace") != namespace():
             raise ValueError("different native time namespace")
         raw = json.dumps(value, separators=(",", ":"), allow_nan=False).encode()
         chunks = [raw[i:i+12000] for i in range(0, len(raw), 12000)]
         for number, chunk in enumerate(chunks):
-            emit("n11_cadence_stage_chunk", method=METHOD, peer=slot.peer_id,
+            emit("n11_cadence_stage_chunk" if stage_observer is None else "n11_stage_observer_chunk", method=method, peer=slot.peer_id,
                  index=number, count=len(chunks), sha256=hashlib.sha256(raw).hexdigest(),
                  payload=base64.b64encode(chunk).decode(), live_authority=False)
 
