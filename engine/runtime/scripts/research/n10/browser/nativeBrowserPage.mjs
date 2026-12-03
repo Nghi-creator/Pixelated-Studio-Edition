@@ -106,7 +106,9 @@ socket.on('acceptance-peer-reconnect',()=>{if(active?.peerId!=='first')return;so
 socket.on('acceptance-observer-stop',()=>{if(active)active.stop();});
 socket.on('disconnect',()=>{if(active)active.stop();});
 window.snapshot=()=>({...(delivery?{receiver_delivery:delivery}:{}),observationStops:window.observationStops,problem:window.problem,failures:window.failures,counts:window.counts,bindings:window.bindings,unbound:window.unbound,state:active?.pc.connectionState,ice_state:active?.pc.iceConnectionState,signaling_state:active?.pc.signalingState,local_candidates:active?.localIce.snapshot(),remote_candidates:active?.remoteCandidates,timelines:window.timelines,timeline_basis:'page_performance_ms_no_native_alignment'});
-${receiverDelivery ? collectIceStartup.toString() + '\nwindow.iceStartup = () => active ? collectIceStartup(active.pc) : null;' : ''}
+// Read only by the host's bounded failure handler; no successful-path polling.
+${collectIceStartup.toString()}
+window.iceStartup = () => active ? collectIceStartup(active.pc) : null;
 window.collectQuality=(duration=4000)=>collectBrowserQuality(active.pc,video,duration);
 let stopContinuity=null;
 window.startControlTrace=()=>{if(stopContinuity)throw Error('trace already started');stopContinuity=startControlContinuity(active.pc,video);};
