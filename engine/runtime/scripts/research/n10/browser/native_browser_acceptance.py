@@ -37,7 +37,9 @@ def main():
     observer_arm = contrast_arm(os.environ, mode)
     from scripts.research.n11.native.fault_cadence_fixture import selection as fault_selection
     fault_condition = fault_selection(os.environ, mode)
-    observer_fixture = cadence_compatibility or observer_arm is not None or fault_condition is not None
+    from scripts.research.n11.native.short_effect_fixture import selection as short_selection
+    short_condition = short_selection(os.environ, mode)
+    observer_fixture = cadence_compatibility or observer_arm is not None or fault_condition is not None or short_condition is not None
     from research.resource_observation.modes import condition_mode, condition_observer_class
     from research.physical_challenges.modes import physical_challenge_mode
     physical_recipe = physical_challenge_mode(mode)
@@ -178,7 +180,10 @@ def main():
             return original_connect(instance, *args, **kwargs)
 
         ledger = cleanup.enter_context(tempfile.TemporaryDirectory())
-        if fault_condition is not None:
+        if short_condition is not None:
+            from scripts.research.n11.native.fault_cadence_fixture import peer_subprocess_proxy
+            cleanup.enter_context(patch("research.live_probe_control.peers.peer_supervisor.subprocess", peer_subprocess_proxy(short_effect=True)))
+        elif fault_condition is not None:
             from scripts.research.n11.native.fault_cadence_fixture import peer_subprocess_proxy
             cleanup.enter_context(patch("research.live_probe_control.peers.peer_supervisor.subprocess", peer_subprocess_proxy()))
         elif observer_fixture:
@@ -383,7 +388,12 @@ def main():
                         from scripts.research.n10.observers.control_disturbance import ControlDisturbance, GameControlDisturbance
                         if cost_mode:
                             from scripts.research.n10.cost.action_cost import GameActionCost
-                            if fault_condition is not None:
+                            if short_condition is not None:
+                                from scripts.research.n11.native.short_effect_fixture import ShortEffectSchedule
+                                state["control_screen"] = ShortEffectSchedule(service, scene, bridge, local, capability, emit,
+                                    condition="unchanged", effect_condition=short_condition)
+                                cleanup.callback(state["control_screen"].close)
+                            elif fault_condition is not None:
                                 from scripts.research.n11.native.fault_cadence_fixture import FaultCadenceSchedule
                                 state["control_screen"] = FaultCadenceSchedule(service, scene, bridge, local, capability, emit,
                                     condition=ACTION_COST_MODES[mode], fault_condition=fault_condition)
@@ -592,7 +602,10 @@ def main():
                     if not screen_mode and (not state["old"].done.is_set() or not state["old"].cleanup_ok):
                         raise ValueError("failed worker not reaped")
                     state["phase"] = "complete"
-                    if fault_condition is not None:
+                    if short_condition is not None:
+                        from scripts.research.n11.native.fault_cadence_fixture import emit_receipts
+                        emit_receipts(ledger, state["slots"], emit, state["control_screen"].origin, short_condition=short_condition)
+                    elif fault_condition is not None:
                         from scripts.research.n11.native.fault_cadence_fixture import emit_receipts
                         emit_receipts(ledger, state["slots"], emit, state["control_screen"].origin)
                     elif observer_fixture:

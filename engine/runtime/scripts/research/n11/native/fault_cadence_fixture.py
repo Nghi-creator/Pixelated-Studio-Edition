@@ -47,30 +47,50 @@ def selection(environment, mode):
         or any(c not in "0123456789abcdef" for c in revision)
         or any(
             k in environment
-            for k in ("N11_CADENCE_COMPATIBILITY", "N11_STAGE_OBSERVER_CONTRAST")
+            for k in (
+                "N11_CADENCE_COMPATIBILITY",
+                "N11_STAGE_OBSERVER_CONTRAST",
+                "N11_SHORT_EFFECT_FIXTURE",
+            )
         )
     ):
         raise ValueError("exclusive closed fault-cadence fixture required")
     return value
 
 
-def marker(directory, generation, suffix):
+def marker(directory, generation, suffix, *, short_effect=False):
     from research.live_probe_control.control.contracts import Generation
 
     generation = Generation(**generation)
     if suffix not in ("start", "stop", "state", *PHASES):
         raise ValueError("closed fixture marker required")
     return Path(directory) / (
-        "n11-fault-" + generation.pipeline + "-" + suffix + ".json"
+        ("n11-short-effect-" if short_effect else "n11-fault-")
+        + generation.pipeline
+        + "-"
+        + suffix
+        + ".json"
     )
 
 
-def intent(generation, action):
-    return {"method": METHOD, "generation": generation, "action": action}
+def intent(generation, action, *, short_effect=False):
+    from scripts.research.n11.native.short_effect_fixture import METHOD as SHORT_METHOD
+
+    return {
+        "method": SHORT_METHOD if short_effect else METHOD,
+        "generation": generation,
+        "action": action,
+    }
 
 
-def peer_subprocess_proxy():
-    condition = selection(os.environ, os.environ.get("N10_BROWSER_ACCEPTANCE_MODE"))
+def peer_subprocess_proxy(*, short_effect=False):
+    from scripts.research.n11.native.short_effect_fixture import (
+        selection as short_selection,
+    )
+
+    condition = (short_selection if short_effect else selection)(
+        os.environ, os.environ.get("N10_BROWSER_ACCEPTANCE_MODE")
+    )
     if condition is None:
         raise ValueError("explicit fixture launcher required")
     original = subprocess.Popen
@@ -86,13 +106,17 @@ def peer_subprocess_proxy():
             raise ValueError("exact dedicated fixture worker command required")
         environment = dict(kwargs.get("env", {}))
         for key in (
-            "N11_FAULT_CADENCE_FIXTURE",
+            "N11_SHORT_EFFECT_FIXTURE" if short_effect else "N11_FAULT_CADENCE_FIXTURE",
             "N11_CADENCE_PRODUCER_REVISION",
             "N10_BROWSER_ACCEPTANCE_MODE",
         ):
             environment[key] = os.environ[key]
         kwargs["env"] = environment
-        code = "from scripts.research.n11.native.fault_cadence_fixture import child_main; raise SystemExit(child_main())"
+        code = (
+            "from scripts.research.n11.native.fault_cadence_fixture import child_main; raise SystemExit(child_main(short_effect="
+            + repr(short_effect)
+            + "))"
+        )
         return original(
             [sys.executable, "-u", "-c", code, "--dedicated-peer-worker"], **kwargs
         )
@@ -102,10 +126,20 @@ def peer_subprocess_proxy():
     )
 
 
-def child_main():
+def child_main(*, short_effect=False):
     if sys.argv[1:] != ["--dedicated-peer-worker"]:
         raise ValueError("explicit disposable worker required")
-    condition = selection(os.environ, os.environ.get("N10_BROWSER_ACCEPTANCE_MODE"))
+    from scripts.research.n11.native.short_effect_fixture import (
+        METHOD as SHORT_METHOD,
+    )
+    from scripts.research.n11.native.short_effect_fixture import (
+        selection as short_selection,
+    )
+
+    condition = (short_selection if short_effect else selection)(
+        os.environ, os.environ.get("N10_BROWSER_ACCEPTANCE_MODE")
+    )
+    method = SHORT_METHOD if short_effect else METHOD
     if condition is None:
         raise ValueError("explicit fault fixture required")
     from research.live_probe_control.peers import peer_worker
@@ -122,7 +156,7 @@ def child_main():
         binding = media._compat_stage
         media._fault_sequence += 1
         value = {
-            "method": METHOD,
+            "method": method,
             "generation": media.bootstrap["generation"],
             "sequence": media._fault_sequence,
             "observed_at_ns": time.monotonic_ns(),
@@ -135,7 +169,12 @@ def child_main():
             "fault_restored": binding.fault_restored,
             "samples": binding.samples,
         }
-        target = marker(media._compat_directory, media.bootstrap["generation"], "state")
+        target = marker(
+            media._compat_directory,
+            media.bootstrap["generation"],
+            "state",
+            short_effect=short_effect,
+        )
         pending = target.with_suffix(".pending")
         with pending.open("x") as stream:
             os.chmod(pending, 0o600)
@@ -144,22 +183,28 @@ def child_main():
 
     def initialize(media, bootstrap, emit):
         original_init(media, bootstrap, emit)
-        (bind_pacing_stage if condition == "stage_pacing" else bind_stage)(
-            media, bootstrap
-        )
+        (
+            bind_pacing_stage
+            if short_effect or condition == "stage_pacing"
+            else bind_stage
+        )(media, bootstrap)
         media._fault_sequence, media._fault_next = 0, 0
 
     def poll(media):
         original_poll(media)
-        if condition != "stage_pacing":
+        if not short_effect and condition != "stage_pacing":
             return
         os.close(_directory(media._compat_directory, media._compat_directory_identity))
         binding, generation = media._compat_stage, media.bootstrap["generation"]
-        for action in ("start", *PHASES, "stop"):
-            path = marker(media._compat_directory, generation, action)
+        for action in ("start", "stop") if short_effect else ("start", *PHASES, "stop"):
+            path = marker(
+                media._compat_directory, generation, action, short_effect=short_effect
+            )
             if action in getattr(media, "_fault_seen", set()) or not path.exists():
                 continue
-            if read_marker(path) != intent(generation, action):
+            if read_marker(path) != intent(
+                generation, action, short_effect=short_effect
+            ):
                 raise ValueError("foreign fault fixture intent")
             if action == "start":
                 binding.start_fault()
@@ -194,19 +239,20 @@ def child_main():
             if hasattr(media, "_compat_stage"):
                 binding = media._compat_stage
                 binding.close()
-                if condition == "stage_pacing":
+                if short_effect or condition == "stage_pacing":
                     publish(media)
                 receipt = binding.receipt(media, revision)
+                applied = (
+                    bool(binding.pacer.started)
+                    if short_effect
+                    else bool(condition == "stage_pacing" and binding.pacer.started)
+                )
                 receipt.update(
-                    method=METHOD,
+                    method=method,
                     fault_condition=condition,
                     producer_revision=revision,
-                    worker_fault_applied=bool(
-                        condition == "stage_pacing" and binding.pacer.started
-                    ),
-                    fault_activations=int(
-                        condition == "stage_pacing" and binding.pacer.started
-                    ),
+                    worker_fault_applied=applied,
+                    fault_activations=int(applied),
                 )
                 publish_trace(
                     media._compat_directory,
@@ -228,9 +274,20 @@ def child_main():
 
 
 class RemotePacing:
-    def __init__(self, service):
+    def __init__(self, service, *, short_effect=False, peer="first"):
+        if peer not in ("first", "second"):
+            raise ValueError("closed fixture peer required")
+        from scripts.research.n11.native.short_effect_fixture import (
+            METHOD as SHORT_METHOD,
+        )
+
+        self.short_effect, self.peer, self.method = (
+            short_effect,
+            peer,
+            SHORT_METHOD if short_effect else METHOD,
+        )
         self.service = service
-        self.slot = service.active["first"]
+        self.slot = service.active[peer]
         self.owner = self.slot.owner
         self.child = self.owner.child
         self.generation = vars(self.owner.generation).copy()
@@ -243,36 +300,48 @@ class RemotePacing:
     def command(self, action):
         os.close(_directory(self.directory, self.directory_identity))
         write_marker(
-            marker(self.directory, self.generation, action),
-            intent(self.generation, action),
+            marker(
+                self.directory, self.generation, action, short_effect=self.short_effect
+            ),
+            intent(self.generation, action, short_effect=self.short_effect),
         )
 
     def start(self, budget):
         budget.check()
         self.command("start")
 
-    def observe(self, *, stopping=False):
+    def read_state(self):
         if (
-            self.service.active.get("first") is not self.slot
+            self.service.active.get(self.peer) is not self.slot
             or self.slot.owner is not self.owner
             or self.owner.child is not self.child
             or vars(self.owner.generation) != self.generation
+            or self.child.poll() is not None
         ):
             raise ValueError("pacing target replaced")
         os.close(_directory(self.directory, self.directory_identity))
-        value = read_marker(marker(self.directory, self.generation, "state"))
+        value = read_marker(
+            marker(
+                self.directory, self.generation, "state", short_effect=self.short_effect
+            )
+        )
         if (
-            value["method"] != METHOD
+            value["method"] != self.method
             or value["generation"] != self.generation
             or value["time_namespace"] != namespace()
             or type(value["sequence"]) is not int
             or value["sequence"] < self.last_sequence
+            or value["closed"]
             or value["failed"]
             or value["expired"]
             or not 0 <= time.monotonic_ns() - value["observed_at_ns"] <= 300_000_000
         ):
             raise ValueError("fresh exact pacing state required")
         self.last_sequence = value["sequence"]
+        return value
+
+    def observe(self, *, stopping=False):
+        value = self.read_state()
         expected = 0 if stopping else 50000
         if not value["started"] or value["sleep_time_us"] != expected:
             raise ValueError("pacing state not acknowledged")
@@ -431,25 +500,32 @@ class FaultCadenceSchedule(GameActionCost):
                 self.lease.__exit__()
 
 
-def emit_receipts(directory, slots, emit, origin_ns):
+def emit_receipts(directory, slots, emit, origin_ns, *, short_condition=None):
+    from scripts.research.n11.native.short_effect_fixture import METHOD as SHORT_METHOD
+
+    method = SHORT_METHOD if short_condition is not None else METHOD
     emit(
-        "n11_fault_cadence_context",
-        method=METHOD,
+        "n11_short_effect_context"
+        if short_condition is not None
+        else "n11_fault_cadence_context",
+        method=method,
         native_origin_ns=origin_ns,
         time_namespace=namespace(),
-        fault_activations=1,
+        fault_activations=int(short_condition != "control"),
         live_authority=False,
     )
     for slot in slots:
         value = read_trace(directory, vars(slot.owner.generation))
-        if value.get("method") != METHOD or value.get("time_namespace") != namespace():
+        if value.get("method") != method or value.get("time_namespace") != namespace():
             raise ValueError("fault trace context mismatch")
         raw = json.dumps(value, separators=(",", ":"), allow_nan=False).encode()
         chunks = [raw[i : i + 12000] for i in range(0, len(raw), 12000)]
         for i, chunk in enumerate(chunks):
             emit(
-                "n11_fault_cadence_stage_chunk",
-                method=METHOD,
+                "n11_short_effect_stage_chunk"
+                if short_condition is not None
+                else "n11_fault_cadence_stage_chunk",
+                method=method,
                 peer=slot.peer_id,
                 index=i,
                 count=len(chunks),

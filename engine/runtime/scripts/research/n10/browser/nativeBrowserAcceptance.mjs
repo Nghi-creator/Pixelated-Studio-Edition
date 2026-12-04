@@ -1,3 +1,4 @@
+import {shortEffectOptions, METHOD as SHORT_EFFECT_METHOD} from "../../n11/protocols/shortEffect.mjs";
 import {faultCadenceOptions, METHOD as FAULT_CADENCE_METHOD} from "../../n11/protocols/faultCadence.mjs";
 import {collectChallengePhase} from "../../n11/browser/challengePhaseCustody.mjs";
 import {compatibilityOptions, METHOD as COMPATIBILITY_METHOD} from "../../n11/protocols/cadenceCompatibility.mjs";
@@ -33,7 +34,8 @@ export async function runNativeBrowserAcceptance(image, mode = "production-admis
   const cadenceCompatibility = compatibilityOptions(options.cadenceCompatibility, mode);
   const observerContrast = observerContrastOptions(options.stageObserverContrast, mode);
   const faultCadence = faultCadenceOptions(options.faultCadence, mode);
-  if([cadenceCompatibility,observerContrast,faultCadence].filter(Boolean).length>1)throw Error("exclusive fixture protocol required");
+  const shortEffect = shortEffectOptions(options.shortEffect, mode);
+  if([cadenceCompatibility,observerContrast,faultCadence,shortEffect].filter(Boolean).length>1)throw Error("exclusive fixture protocol required");
   if (!/^sha256:[a-f0-9]{64}$/.test(image || "")) throw new Error("explicit cached image digest required");
   const physicalRecipe=physicalChallengeSelection(mode);
   const conditionMatch=/^engineering-n11-(?:resource-)?condition-(no_injected_fault|owned_identity_delay|owned_cpu_pressure)$/.exec(mode);
@@ -131,6 +133,7 @@ export async function runNativeBrowserAcceptance(image, mode = "production-admis
       "--env", "N10_BROWSER_ACCEPTANCE=1", "--env", `N10_BROWSER_ACCEPTANCE_MODE=${mode}`, "--env", `PIXELATED_ENGINE_TOKEN=${token}`, "--workdir", "/app",
       "--mount", `type=bind,src=${directory},dst=/acceptance,readonly`,
     ];
+    if(shortEffect)args.push('--env',`N11_SHORT_EFFECT_FIXTURE=${shortEffect.condition}`,'--env',`N11_CADENCE_PRODUCER_REVISION=${shortEffect.producerRevision}`);
     if(faultCadence)args.push('--env',`N11_FAULT_CADENCE_FIXTURE=${faultCadence.condition}`,'--env',`N11_CADENCE_PRODUCER_REVISION=${faultCadence.producerRevision}`);
     if(receiverDeliveryDiagnostics)args.push('--env','N11_RECEIVER_DELIVERY_DIAGNOSTICS=1');
     if(cadenceCompatibility)args.push('--env','N11_CADENCE_COMPATIBILITY=1','--env',`N11_CADENCE_PRODUCER_REVISION=${cadenceCompatibility.producerRevision}`);
@@ -334,6 +337,7 @@ export async function runNativeBrowserAcceptance(image, mode = "production-admis
       ...(diagnosticMode ? {role: "exploratory_static_scene_not_qualification", diagnostic_windows: diagnosticWindows} : {}), startup: snapshots.map((snapshot) => ({ basis: snapshot.timeline_basis, timelines: snapshot.timelines })), browser: browser.version(),
       ...(receiverDeliveryDiagnostics ? {receiver_delivery_browser: snapshots[0].receiver_delivery} : {}),
       viewers: snapshots.map((snapshot) => ({ failures: snapshot.failures.length, epochs: Object.keys(snapshot.counts), unbound: snapshot.unbound, bindings: snapshot.bindings.length })) };
+    if(shortEffect)acquisition.short_effect={method:SHORT_EFFECT_METHOD,effect_condition:shortEffect.condition,producer_revision:shortEffect.producerRevision,fault_activations:shortEffect.condition==="control"?0:1,container_exit_code:exitCode};
     if(faultCadence)acquisition.fault_cadence = {method:FAULT_CADENCE_METHOD,fault_condition:faultCadence.condition,producer_revision:faultCadence.producerRevision,fault_activations:1,container_exit_code:exitCode};
     if(cadenceCompatibility)acquisition.cadence_compatibility = {method: COMPATIBILITY_METHOD, producer_revision: cadenceCompatibility.producerRevision, fault_activations: 0, container_exit_code: exitCode};
     if(observerContrast)acquisition.stage_observer_contrast = {method: CONTRAST_METHOD, arm: observerContrast.arm, producer_revision: observerContrast.producerRevision, fault_activations: 0, container_exit_code: exitCode};
@@ -378,7 +382,7 @@ export async function runNativeBrowserAcceptance(image, mode = "production-admis
       browser?.close(), fs.rm(directory, { recursive: true, force: true }),
     ]);
     requireAcceptanceCleanup(failure, acquisition, cleanup, released);
-    const observerMetadata=acquisition?.cadence_compatibility||acquisition?.stage_observer_contrast||acquisition?.fault_cadence;
+    const observerMetadata=acquisition?.cadence_compatibility||acquisition?.stage_observer_contrast||acquisition?.fault_cadence||acquisition?.short_effect;
     if(observerMetadata)observerMetadata.cleanup = {
       container_removed: cleanup.status === 0 || /No such container/.test(cleanup.stderr || ""),
       browser_and_assets_released: released.every(item => item.status === "fulfilled"),
