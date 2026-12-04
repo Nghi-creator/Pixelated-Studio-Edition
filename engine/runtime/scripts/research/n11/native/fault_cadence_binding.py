@@ -66,20 +66,27 @@ class PressureFault:
             self.failed = True
             raise
 
-    def witness(self, phase):
+    def observe(self):
+        if not self.used or self.closed or self.failed or self.owns() is not True:
+            self.failed = True
+            raise ValueError("pressure fixture ownership lost")
         try:
-            next_phase(self.samples, phase)
-            if not self.used or self.closed or self.failed or self.owns() is not True:
-                raise ValueError("pressure fixture ownership lost")
             active, cpu = self.manager.counters()
             if active != 1:
                 raise ValueError("exact pressure child unavailable")
-            row = {
-                "phase": phase,
+            return {
                 "observed_at_ns": time.monotonic_ns(),
                 "active_workers": active,
                 "worker_cpu_ns": cpu,
             }
+        except BaseException:
+            self.failed = True
+            raise
+
+    def witness(self, phase):
+        try:
+            next_phase(self.samples, phase)
+            row = dict(phase=phase, **self.observe())
             self.samples.append(row)
             return dict(row)
         except BaseException:

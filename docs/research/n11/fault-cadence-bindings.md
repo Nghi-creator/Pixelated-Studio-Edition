@@ -3,7 +3,9 @@
 `engine/runtime/scripts/research/n11/native/fault_cadence_binding.py` provides
 explicit fixture building blocks for the dedicated N10 owned-game source. Importing
 it does not create processes, install probes, mutate a pipeline or start a study.
-These APIs are not registered with the browser acquisition CLI or production path.
+The production path is unchanged. The host acquisition API accepts a separate closed
+`faultCadence: {condition, producerRevision}` option only for the unchanged/action
+v2 owned-game modes; it is exclusive with healthy compatibility/observer contrast.
 
 `bind_pressure_fault(service, lease, run_id)` pins both existing game slots,
 supervisor/child identities and generations. It rechecks the existing host capture
@@ -16,8 +18,8 @@ fixture mechanism, not a dose search or transfer of prior fault qualification.
 Call `start(budget)` once, then `witness("baseline")`, `witness("during")` and
 `witness("restored")` at actual observation boundaries while pressure remains active.
 The three snapshots retain active-worker counts and owned CPU clocks; labels do
-not dispatch a cadence action or prove that one occurred. Match them to the existing
-action journal and native phase windows in the future host driver/inspector.
+not dispatch a cadence action or prove that one occurred. The host driver and detached inspector match them to the existing
+action journal, actual result timestamp and native phase windows.
 Missing phases remain missing. Capture/peer loss invalidates witnesses, but must
 not prevent cleanup of the independently owned pressure child.
 
@@ -47,8 +49,44 @@ correlation still require independent checks.
 Receipts use `n11-owned-fault-cadence-binding-v1`, with
 `scientific_acceptance=false`. They are not legacy cadence-compatibility receipts
 and must not be sent through its old receipt emitter or accepted by its inspector.
-A fixed host schedule, explicit fixture launcher/sidecar custody and detached
-fault-coexistence inspection are still required before any collection protocol.
+`fault_cadence_fixture.py` supplies the exact-command worker launcher and
+`FaultCadenceSchedule`. It preserves GameActionCost v2 windows at script ages
+3/8/14 seconds and the boundary at 6 seconds, with one unchanged or five-second
+30→24→30 action and the existing seven-second reservation. The selected fault
+starts in the existing warmup, stays active through all three windows, then stops
+before disconnect. Both workers have stage evidence; pacing affects only the first.
+Pressure uses one existing worker with a separate fault lease. No dose options.
+
+Mechanism reads occur on the slow host path at most every100ms, plus the final
+window endpoint, with at most192 retained rows and a60000-byte sidecar limit.
+Pacing state is published by the exact worker every100ms; phase markers and state
+are private, generation-bound and checked against the pinned directory. No new
+peer IPC command, callback filesystem I/O or source/receiver lease relaxation.
+A pending initial pacing acknowledgement has a500ms deadline inside the existing
+warmup; fault-stop acknowledgement has a1s deadline. Existing32/36s acquisition
+limits are unchanged. Missing acknowledgements stop the acquisition.
+
+The detached core command `inspect-fault-cadence --report RAW --output INSPECTION`
+validates raw trace, phase/action, sampled mechanism and independent cleanup
+receipts. Valid poor performance is reported separately from coexistence; it does
+not qualify an impairment. The original healthy inspector refuses this method.
+
+`faultCadenceStudy.mjs` is a separate reviewed four-slot operator:pressure
+unchanged/action, then pacing unchanged/action. It requires exact plan/source/
+review pins and a new output directory; it refuses an existing directory. Source,
+browser/context drift, generation reuse, invalid/unavailable mechanism or stage
+support, execution and cleanup errors stop the suffix. Valid performance negatives
+remain in the ledger. No retries, replacement, resumption or fifth case.
+
+```sh
+node engine/runtime/scripts/research/n11/faultCadenceStudy.mjs \
+  --validate-only /absolute/plan.json /absolute/review.json
+# Collection requires an exact separately reviewed plan and true authority.
+node engine/runtime/scripts/research/n11/faultCadenceStudy.mjs \
+  --execute-reviewed-study /absolute/plan.json /absolute/review.json /absolute/NEW_OUTPUT
+```
+
+Validation/import/inspection never grants collection authority or starts media.
 No game/browser fault acquisition, fault-effect qualification, N6 label or
 classifier support follows from these lifecycle APIs or finite native tests.
 
