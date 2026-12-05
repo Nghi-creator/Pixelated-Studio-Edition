@@ -1,4 +1,4 @@
-import {shortEffectOptions, METHOD as SHORT_EFFECT_METHOD} from "../../n11/protocols/shortEffect.mjs";
+import {shortEffectOptions, CPU_CONTRACT, METHOD as SHORT_EFFECT_METHOD} from "../../n11/protocols/shortEffect.mjs";
 import {faultCadenceOptions, METHOD as FAULT_CADENCE_METHOD} from "../../n11/protocols/faultCadence.mjs";
 import {collectChallengePhase} from "../../n11/browser/challengePhaseCustody.mjs";
 import {compatibilityOptions, METHOD as COMPATIBILITY_METHOD} from "../../n11/protocols/cadenceCompatibility.mjs";
@@ -337,7 +337,7 @@ export async function runNativeBrowserAcceptance(image, mode = "production-admis
       ...(diagnosticMode ? {role: "exploratory_static_scene_not_qualification", diagnostic_windows: diagnosticWindows} : {}), startup: snapshots.map((snapshot) => ({ basis: snapshot.timeline_basis, timelines: snapshot.timelines })), browser: browser.version(),
       ...(receiverDeliveryDiagnostics ? {receiver_delivery_browser: snapshots[0].receiver_delivery} : {}),
       viewers: snapshots.map((snapshot) => ({ failures: snapshot.failures.length, epochs: Object.keys(snapshot.counts), unbound: snapshot.unbound, bindings: snapshot.bindings.length })) };
-    if(shortEffect)acquisition.short_effect={method:SHORT_EFFECT_METHOD,effect_condition:shortEffect.condition,producer_revision:shortEffect.producerRevision,fault_activations:shortEffect.condition==="control"?0:1,container_exit_code:exitCode};
+    if(shortEffect)acquisition.short_effect={method:SHORT_EFFECT_METHOD,cpu_contract:CPU_CONTRACT,effect_condition:shortEffect.condition,producer_revision:shortEffect.producerRevision,fault_activations:shortEffect.condition==="control"?0:1,container_exit_code:exitCode};
     if(faultCadence)acquisition.fault_cadence = {method:FAULT_CADENCE_METHOD,fault_condition:faultCadence.condition,producer_revision:faultCadence.producerRevision,fault_activations:1,container_exit_code:exitCode};
     if(cadenceCompatibility)acquisition.cadence_compatibility = {method: COMPATIBILITY_METHOD, producer_revision: cadenceCompatibility.producerRevision, fault_activations: 0, container_exit_code: exitCode};
     if(observerContrast)acquisition.stage_observer_contrast = {method: CONTRAST_METHOD, arm: observerContrast.arm, producer_revision: observerContrast.producerRevision, fault_activations: 0, container_exit_code: exitCode};

@@ -17,7 +17,7 @@ export function decodePlan(raw){
   if(p.schema_version!=="n11-short-effect-plan-v1"||p.method!==METHOD||typeof p.study_id!=="string"||!/^study-[1-9][0-9]{0,8}$/.test(p.study_id)||
      typeof p.image!=="string"||!/^sha256:[a-f0-9]{64}$/.test(p.image)||typeof p.producer_revision!=="string"||!/^[a-f0-9]{40}$/.test(p.producer_revision)||
      !Array.isArray(p.slots)||p.slots.length!==4||p.slots.some((s,i)=>s.effect_condition!==ORDER[i]||s.mode!==MODE||!sourceId(s.source_id))||
-     new Set(p.slots.map(s=>s.source_id)).size!==4||!Array.isArray(p.excluded_source_ids)||p.excluded_source_ids.length<33||p.excluded_source_ids.length>512||
+     new Set(p.slots.map(s=>s.source_id)).size!==4||!Array.isArray(p.excluded_source_ids)||p.excluded_source_ids.length<37||p.excluded_source_ids.length>512||
      !p.excluded_source_ids.every(sourceId)||p.slots.some(s=>p.excluded_source_ids.includes(s.source_id)))throw Error("fixed fresh four-case short-effect plan required");
   return p;
 }

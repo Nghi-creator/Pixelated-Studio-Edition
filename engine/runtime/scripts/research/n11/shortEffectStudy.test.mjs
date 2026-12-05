@@ -12,7 +12,7 @@ const core=fileURLToPath(new URL("../../../../../../latency_fingerprinting/",imp
 const sha=x=>createHash("sha256").update(x).digest("hex");
 async function fixture(){
   const plan={schema_version:"n11-short-effect-plan-v1",method:METHOD,study_id:"study-1",image:"sha256:"+"a".repeat(64),producer_revision:"b".repeat(40),
-    excluded_source_ids:Array.from({length:33},(_,i)=>(i+100).toString(16).padStart(32,"0")),slots:ORDER.map((effect_condition,i)=>({effect_condition,mode:MODE,source_id:String(i+1).repeat(32)}))};
+    excluded_source_ids:Array.from({length:37},(_,i)=>(i+100).toString(16).padStart(32,"0")),slots:ORDER.map((effect_condition,i)=>({effect_condition,mode:MODE,source_id:String(i+1).repeat(32)}))};
   const raw=Buffer.from(JSON.stringify(plan));const pins={};const sourceRoot=path.join(core,"src/latency_fingerprinting");
   for(const p of (await fs.readdir(sourceRoot,{recursive:true})).filter(p=>p.endsWith(".py"))){const name=path.join(sourceRoot,p);pins[name]=sha(await fs.readFile(name));}
   const review={method:METHOD,maximum_acquisitions:4,plan_sha256:sha(raw),operator_sha256:sha(await fs.readFile(new URL("./shortEffectStudy.mjs",import.meta.url))),software_sha256:"c".repeat(64),core_source_sha256:pins,state:"reviewed_for_execution",acquisition_authority:true};

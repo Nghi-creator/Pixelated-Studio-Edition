@@ -31,9 +31,8 @@ class SelectionTests(unittest.TestCase):
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from scripts.research.n11.native.short_effect_fixture import ShortEffectSchedule
-
 from qualification.costs import test_action_cost as action_support
+from scripts.research.n11.native.short_effect_fixture import ShortEffectSchedule
 
 
 class DriverTests(unittest.TestCase):
@@ -128,6 +127,10 @@ class DriverTests(unittest.TestCase):
                 self.assertEqual(d.completed_phases, ["baseline", "during", "restored"])
                 side = base.events[-1]
                 self.assertEqual(side["kind"], "n11_short_effect_result")
+                self.assertEqual(side["method"], "n11-owned-short-effect-witness-2.0.0")
+                self.assertEqual(
+                    side["cpu_contract"], "process-cpu-clock-per-monotonic-elapsed-v1"
+                )
                 self.assertEqual(
                     [t["kind"] for t in side["transitions"]],
                     ["on_request", "on_ack", "off_request", "off_ack"],
@@ -194,6 +197,10 @@ class NativeShortTests(unittest.TestCase):
         import time
         from pathlib import Path
 
+        from qualification.test_fault_cadence_binding import (
+            GENERATION,
+            NativeFaultBindingTests,
+        )
         from research.live_probe_control.capture.contained_capture import (
             GameCaptureContext,
         )
@@ -210,11 +217,6 @@ class NativeShortTests(unittest.TestCase):
             marker,
         )
         from scripts.research.n11.native.short_effect_fixture import METHOD
-
-        from qualification.test_fault_cadence_binding import (
-            GENERATION,
-            NativeFaultBindingTests,
-        )
 
         self.assertEqual(
             Path(peer_worker.__file__).resolve(),

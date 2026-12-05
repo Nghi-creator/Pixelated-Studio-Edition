@@ -1,6 +1,6 @@
 # Short owned-effect pilot
 
-`n11-owned-short-effect-witness-1.0.0` evaluates a fixed engineering effect and
+`n11-owned-short-effect-witness-2.0.0` evaluates a fixed engineering effect and
 recovery on the dedicated owned-game source. It does not provide N5/N6 labels,
 classifier support, intervention utility or a physical capture-latency measurement.
 
@@ -59,3 +59,20 @@ See the [detached method contract](../../../../latency_fingerprinting/docs/evalu
 for the frozen numerical predicates. Validate-only/import/inspection never starts
 media or grants collection authority. These short windows cannot satisfy the
 legacy30-second effect phases;original N5/N6/N11 requirements remain unchanged.
+
+## CPU accounting semantics
+
+The current source emits v2 plus the explicit
+`cpu_contract=process-cpu-clock-per-monotonic-elapsed-v1` in root metadata and its
+packed state sidecar. It uses the same exact owned child and existing process CPU
+clock; the50% screen now names CPU accounting per monotonic elapsed, not calibrated
+physical occupancy. All CPU readings are retained. The detached inspector reports
+cross-clock discrepancies rather than clamping or choosing an error allowance.
+Missing/reset/foreign evidence still fails. No workload, cadence, duration, action,
+media/recovery threshold or cleanup rule changed.
+
+V1 historical evidence remains readable under its original strict clock check;
+it cannot be upgraded by relabeling. Mixed-method studies are rejected. V2 plans
+exclude at least37 prior IDs and require an exact new collection review. Method
+implementation and software checks start no media collection. See the detached
+method contract for accounting bounds and the unqualified physical-CPU claim.

@@ -16,7 +16,8 @@ from scripts.research.n11.native.fault_cadence_fixture import (
     RemotePacing,
 )
 
-METHOD = "n11-owned-short-effect-witness-1.0.0"
+METHOD = "n11-owned-short-effect-witness-2.0.0"
+CPU_CONTRACT = "process-cpu-clock-per-monotonic-elapsed-v1"
 MODE = "engineering-game-unchanged-cost-v2"
 CONDITIONS = ("control", "host_contention", "stage_pacing")
 LAYOUT = "short-effect-packed-read-v1"
@@ -254,6 +255,7 @@ class ShortEffectSchedule(GameActionCost):
                 raise ValueError("missing fault-off recovery")
             payload = {
                 "method": METHOD,
+                "cpu_contract": CPU_CONTRACT,
                 "effect_condition": self.effect_condition,
                 "native_origin_ns": self.origin,
                 "time_namespace": namespace(),

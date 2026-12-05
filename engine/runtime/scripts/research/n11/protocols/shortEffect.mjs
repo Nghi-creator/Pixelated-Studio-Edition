@@ -1,4 +1,5 @@
-export const METHOD="n11-owned-short-effect-witness-1.0.0";
+export const CPU_CONTRACT="process-cpu-clock-per-monotonic-elapsed-v1";
+export const METHOD="n11-owned-short-effect-witness-2.0.0";
 export const MODE="engineering-game-unchanged-cost-v2";
 export const ORDER=["control","host_contention","stage_pacing","control"];
 export function shortEffectOptions(value,mode){
