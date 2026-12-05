@@ -270,4 +270,15 @@ test('healthy campaign owner retains a single challenge-bound producer archive',
     }), /bound browser export|no longer current/);
     await assert.rejects(readFile(join(directory, next.bindingId, 'bundle.tar')), {code:'ENOENT'});
   }
+
+  // The lease can expire while the private writer awaits sidecar I/O.
+  const late = {...challenge, bindingId:'8'.repeat(64)};
+  const lateSlot = join(directory, late.bindingId);
+  const {existsSync} = await import('node:fs');
+  await assert.rejects(retainHealthyBrowserCapture({...options, challenge:late,
+    isCurrent:() => !existsSync(join(lateSlot, 'context.json')),
+  }), /no longer current/);
+  await assert.rejects(readFile(join(lateSlot, 'bundle.tar')), {code:'ENOENT'});
+  await assert.rejects(retainHealthyBrowserCapture({...options, challenge:late}), {code:'EEXIST'});
+
 });

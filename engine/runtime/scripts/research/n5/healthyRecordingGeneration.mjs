@@ -1,3 +1,4 @@
+import {hasExactlyPairedEngineTelemetrySamples} from "../../../../../apps/web/src/features/player/telemetry/engineResearchTelemetry.ts";
 import {receiverChallenge} from '../../../src/signaling/receiverObservations.ts';
 
 // Caller supplies an already accepted trial. Callbacks capture the returned token
@@ -18,7 +19,8 @@ export class HealthyRecordingGeneration {
     return token;
   }
 
-  invalidate() {
+  invalidate(token) {
+    if (token !== undefined && this.#current?.token !== token) return;
     this.#current = null;
   }
 
@@ -53,4 +55,53 @@ export class HealthyRecordingGeneration {
     return Object.freeze({trial: current.trial, browser: Object.freeze(current.browser),
       engine: Object.freeze(current.engine)});
   }
+}
+
+// Kept outside the normal player bootstrap. The owner closes over the accepted
+// generation and checks the lease on delivery and again before consuming rows.
+export function bindHealthyPlayerRecorder(owner, trial, {sessionId, gameId, isCurrent}) {
+  if (typeof sessionId !== 'string' || !sessionId.trim() ||
+      typeof gameId !== 'string' || !gameId.trim() || typeof isCurrent !== 'function') {
+    throw Error('player identity and generation check required');
+  }
+  const token = owner.begin(trial);
+  const binding = Object.freeze({...trial.challenge});
+  const {runId} = trial;
+  function invalidate() {
+    owner.invalidate(token);
+  }
+  function current() {
+    if (isCurrent(binding) === true) return true;
+    invalidate();
+    return false;
+  }
+  function matches(row) {
+    return row?.sessionId === sessionId && row.gameId === gameId;
+  }
+  let completed = false;
+  const callbacks = Object.freeze({
+    runId, sessionId, gameId, invalidate,
+    complete() { completed = current(); },
+    browser(row) {
+      if (completed || !current()) return;
+      if (!matches(row)) return invalidate();
+      owner.append(token, 'browser', row);
+    },
+    engine(rows) {
+      if (completed || !current()) return;
+      if (!Array.isArray(rows) || rows.length !== 2 ||
+          !Array.from(rows).every(row => matches(row) && row.runId === runId &&
+            row.available === true && ['engine_runtime', 'encoder_pipeline'].includes(row.source)) ||
+          !hasExactlyPairedEngineTelemetrySamples(rows)) {
+        invalidate();
+        return;
+      }
+      for (const row of rows) owner.append(token, 'engine', row);
+    },
+  });
+  return {callbacks, seal() {
+    if (completed && current()) return owner.seal(token);
+    invalidate();
+    return null;
+  }};
 }

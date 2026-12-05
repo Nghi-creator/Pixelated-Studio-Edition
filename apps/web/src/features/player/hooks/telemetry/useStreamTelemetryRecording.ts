@@ -1,3 +1,4 @@
+import type { HealthyRecorderCallbacks } from "../../research/healthyRecorderCallbacks";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { WebRTCTelemetry } from "../../../../lib/webrtc/telemetry/webrtcTelemetry";
 import {
@@ -25,18 +26,22 @@ class TelemetryRecordingBuffer {
 }
 
 export function useStreamTelemetryRecording({
+  healthyRecorder,
   gameId,
   playerMode,
   sessionId,
   status,
   telemetry,
 }: {
+  healthyRecorder?: HealthyRecorderCallbacks;
   gameId: string | undefined;
   playerMode: "guest" | "host";
   sessionId: string;
   status: string;
   telemetry: WebRTCTelemetry;
 }) {
+  const startedRecorder = useRef<HealthyRecorderCallbacks>(undefined);
+  const [activeRecorder, setActiveRecorder] = useState<HealthyRecorderCallbacks>();
   const [isRecordingCsv, setIsRecordingCsv] = useState(false);
   const [recordingBuffer] = useState(() => new TelemetryRecordingBuffer());
   const [recordedCsvRevision, setRecordedCsvRevision] = useState(0);
@@ -47,39 +52,42 @@ export function useStreamTelemetryRecording({
 
   useEffect(() => {
     if (!isRecordingCsv || recordingStartedAt === null) return;
-    if (telemetry.lastUpdatedAt === null) return;
+    const updatedAt = telemetry.lastUpdatedAt;
+    if (updatedAt === null) return;
 
     const sampleTimer = window.setTimeout(() => {
       if (recordedRowCountRef.current >= MAX_TELEMETRY_RECORDING_ROWS) return;
-      recordingBuffer.append(
-        createTelemetryCsvSample({
-          gameId,
-          playerMode,
-          recordingStartedAt,
-          sessionId,
-          status,
-          telemetry: {
-            availableIncomingBitrateKbps:
-              telemetry.availableIncomingBitrateKbps,
-            bitrateKbps: telemetry.bitrateKbps,
-            connectionState: telemetry.connectionState,
-            decodeTimeMeanMs: telemetry.decodeTimeMeanMs,
-            fps: telemetry.fps,
-            framesDecoded: telemetry.framesDecoded,
-            framesDropped: telemetry.framesDropped,
-            freezeCount: telemetry.freezeCount,
-            freezeDurationTotalMs: telemetry.freezeDurationTotalMs,
-            iceConnectionState: telemetry.iceConnectionState,
-            jitterBufferDelayMeanMs: telemetry.jitterBufferDelayMeanMs,
-            jitterMs: telemetry.jitterMs,
-            keyFramesDecoded: telemetry.keyFramesDecoded,
-            lastEngineError: telemetry.lastEngineError,
-            lastUpdatedAt: telemetry.lastUpdatedAt,
-            packetsLost: telemetry.packetsLost,
-            roundTripTimeMs: telemetry.roundTripTimeMs,
-          },
-        }),
-      );
+      const sample = createTelemetryCsvSample({
+        gameId,
+        playerMode,
+        recordingStartedAt,
+        sessionId,
+        status,
+        telemetry: {
+          availableIncomingBitrateKbps:
+            telemetry.availableIncomingBitrateKbps,
+          bitrateKbps: telemetry.bitrateKbps,
+          connectionState: telemetry.connectionState,
+          decodeTimeMeanMs: telemetry.decodeTimeMeanMs,
+          fps: telemetry.fps,
+          framesDecoded: telemetry.framesDecoded,
+          framesDropped: telemetry.framesDropped,
+          freezeCount: telemetry.freezeCount,
+          freezeDurationTotalMs: telemetry.freezeDurationTotalMs,
+          iceConnectionState: telemetry.iceConnectionState,
+          jitterBufferDelayMeanMs: telemetry.jitterBufferDelayMeanMs,
+          jitterMs: telemetry.jitterMs,
+          keyFramesDecoded: telemetry.keyFramesDecoded,
+          lastEngineError: telemetry.lastEngineError,
+          lastUpdatedAt: telemetry.lastUpdatedAt,
+          packetsLost: telemetry.packetsLost,
+          roundTripTimeMs: telemetry.roundTripTimeMs,
+        },
+      });
+      recordingBuffer.append(sample);
+      // The ordinary CSV may begin with the last cached telemetry. Only a
+      // publication from this recording may enter the challenge-bound copy.
+      if (updatedAt >= recordingStartedAt) activeRecorder?.browser(sample);
       recordedRowCountRef.current += 1;
       setRecordedCsvRevision((revision) => revision + 1);
       if (recordedRowCountRef.current >= MAX_TELEMETRY_RECORDING_ROWS) {
@@ -90,6 +98,7 @@ export function useStreamTelemetryRecording({
 
     return () => window.clearTimeout(sampleTimer);
   }, [
+    activeRecorder,
     telemetry.availableIncomingBitrateKbps,
     telemetry.bitrateKbps,
     telemetry.connectionState,
@@ -117,12 +126,15 @@ export function useStreamTelemetryRecording({
   ]);
 
   const startCsvRecording = useCallback(() => {
+    startedRecorder.current?.invalidate();
+    startedRecorder.current = healthyRecorder;
+    setActiveRecorder(healthyRecorder);
     recordingBuffer.clear();
     recordedRowCountRef.current = 0;
     setRecordedCsvRevision((revision) => revision + 1);
     setRecordingStartedAt(Date.now());
     setIsRecordingCsv(true);
-  }, [recordingBuffer]);
+  }, [healthyRecorder, recordingBuffer]);
 
   const stopCsvRecording = useCallback(() => {
     setIsRecordingCsv(false);
@@ -138,6 +150,9 @@ export function useStreamTelemetryRecording({
   }, [isRecordingCsv, startCsvRecording, stopCsvRecording]);
 
   const clearTelemetryCsv = useCallback(() => {
+    startedRecorder.current?.invalidate();
+    startedRecorder.current = undefined;
+    setActiveRecorder(undefined);
     setIsRecordingCsv(false);
     recordingBuffer.clear();
     recordedRowCountRef.current = 0;
@@ -169,6 +184,7 @@ export function useStreamTelemetryRecording({
       : undefined;
 
   return {
+    activeRecorder,
     clearTelemetryCsv,
     csvStatusText,
     csvStatusTitle,

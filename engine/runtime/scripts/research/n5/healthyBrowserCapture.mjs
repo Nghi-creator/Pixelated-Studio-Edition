@@ -2,7 +2,8 @@
  * accepted generation/deadline check. A return value is a provisional relay
  * reply only; the runner retains and consumes its own custody records. */
 import {createHash} from 'node:crypto';
-import {mkdir, writeFile} from 'node:fs/promises';
+import {linkSync} from 'node:fs';
+import {mkdir, rm, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 
@@ -39,13 +40,20 @@ export async function retainHealthyBrowserCapture({
   const bytes = Buffer.from(capture.archive);
   const contextJson = JSON.stringify(capture.context) + '\n';
   const options = {flag: 'wx', mode: 0o600, flush: true};
-  await writeFile(path.join(slot, 'bundle.tar'), bytes, options);
-  await writeFile(path.join(slot, 'context.json'), contextJson, options);
-  assertCurrent();
-  const reply = {peerId: binding.peerId, bindingId: binding.bindingId, bundleSha256: createHash('sha256').update(bytes).digest('hex'),
-    elapsedStartMs, elapsedEndMs};
-  await writeFile(path.join(slot, 'browser-capture.json'),
-    JSON.stringify({phase, challenge: binding, provisionalReply: reply}) + '\n', options);
-  assertCurrent();
-  return reply;
+  const pending = path.join(slot, '.pending-bundle');
+  try {
+    await writeFile(pending, bytes, options);
+    await writeFile(path.join(slot, 'context.json'), contextJson, options);
+    assertCurrent();
+    const reply = {peerId: binding.peerId, bindingId: binding.bindingId,
+      bundleSha256: createHash('sha256').update(bytes).digest('hex'), elapsedStartMs, elapsedEndMs};
+    await writeFile(path.join(slot, 'browser-capture.json'),
+      JSON.stringify({phase, challenge: binding, provisionalReply: reply}) + '\n', options);
+    // No asynchronous gap between the last lease check and exclusive publication.
+    assertCurrent();
+    linkSync(pending, path.join(slot, 'bundle.tar'));
+    return reply;
+  } finally {
+    await rm(pending, {force: true});
+  }
 }

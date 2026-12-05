@@ -1,3 +1,4 @@
+import type { HealthyRecorderCallbacks } from "../../research/healthyRecorderCallbacks";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { STREAM_PROFILES } from "../../../../lib/engine/streamProfiles";
@@ -58,10 +59,12 @@ function PlayerSectionLoading({ label }: { label: string }) {
 }
 
 export function PlayerExperience({
+  healthyRecorder,
   experience,
   gameId: id,
   researchConfig,
 }: {
+  healthyRecorder?: HealthyRecorderCallbacks;
   experience: PlayerExperienceKind;
   gameId: string | undefined;
   researchConfig: ResearchRunConfig | null;
@@ -171,6 +174,7 @@ export function PlayerExperience({
 
   const shareInvite = usePlayerShareInvite({ location, sessionId, shareContext });
   const researchSession = usePlayerResearchSession({
+    healthyRecorder,
     experience,
     firstFrameObserved: visibleFrameGameId === id,
     gameId: id,

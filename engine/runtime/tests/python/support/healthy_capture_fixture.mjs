@@ -1,5 +1,6 @@
 // Child of the offline custody test. All rows and context are artificial.
 import assert from 'node:assert/strict';
+import {join} from 'node:path';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {HealthyRecordingGeneration} from '../../../scripts/research/n5/healthyRecordingGeneration.mjs';
@@ -14,26 +15,35 @@ import {createResearchRunSummary} from '../../../../../apps/web/src/features/pla
 
 const trial = JSON.parse(readFileSync(0, 'utf8'));
 const {runId, phase, challenge} = trial;
+function syntheticSnapshot(binding) {
+  const owner = new HealthyRecordingGeneration();
+  const token = owner.begin({...trial, challenge: binding});
+  const append = source => row => assert.ok(owner.append(token, source, row));
+  const browserCallback = append('browser'), engineCallback = append('engine');
+  const raw = syntheticObservation().raw_observation;
+  raw.browser_samples.forEach(browserCallback);
+  const sessionId = raw.browser_samples[0].sessionId, gameId = raw.browser_samples[0].gameId;
+  // Use the three interior synthetic polls with an independent engine elapsed origin.
+  raw.engine_snapshots.slice(1, 4).forEach((poll, i) => {
+    const response = parseEngineResearchTelemetryResponse(poll, sessionId);
+    createEngineResearchTelemetrySamples({response, elapsedMs: 250 + 2000*i, gameId, runId})
+      .forEach(engineCallback);
+  });
+  const frozen = owner.seal(token);
+  assert.equal(owner.seal(token), null);
+  return frozen;
+}
+let writerBytes;
 const reply = await retainHealthyBrowserCapture({
   directory: process.argv[2], phase, challenge,
   isCurrent: binding => Object.keys(challenge).every(k => binding[k] === challenge[k]),
   async recordFresh(binding) {
-    const owner = new HealthyRecordingGeneration();
-    const token = owner.begin({...trial, challenge: binding});
-    const append = source => row => assert.ok(owner.append(token, source, row));
-    const browserCallback = append('browser'), engineCallback = append('engine');
-    const raw = syntheticObservation().raw_observation;
-    raw.browser_samples.forEach(browserCallback);
-    const sessionId = raw.browser_samples[0].sessionId, gameId = raw.browser_samples[0].gameId;
-    // Use the three interior synthetic polls with an independent engine elapsed origin.
-    raw.engine_snapshots.slice(1, 4).forEach((poll, i) => {
-      const response = parseEngineResearchTelemetryResponse(poll, sessionId);
-      createEngineResearchTelemetrySamples({response, elapsedMs: 250 + 2000*i, gameId, runId})
-        .forEach(engineCallback);
-    });
-    const frozen = owner.seal(token);
-    assert.equal(owner.seal(token), null);
+    const frozen = process.argv[3]
+      ? await (await import('./healthy_player_preflight.mjs')).playerSnapshot(trial, process.argv[3])
+      : syntheticSnapshot(binding);
+    if (!frozen) throw Error('player generation did not complete');
     const samples = frozen.browser, engineSamples = frozen.engine;
+    const {sessionId, gameId} = samples[0];
     const recordedAt = new Date(samples.at(-1).capturedAt);
     const events = [];
     const summary = createResearchRunSummary({samples, engineSamples, events, runId, sessionId,
@@ -50,9 +60,20 @@ const reply = await retainHealthyBrowserCapture({
       elapsedStartMs:samples[0].elapsedMs, elapsedEndMs:samples.at(-1).elapsedMs,
       evidenceSha256:'sha256:'+createHash('sha256').update(JSON.stringify(frozen)).digest('hex')};
     file.data = JSON.stringify(manifest);
-    return {binding: frozen.trial.challenge, archive: createResearchRunBundleTar(files, recordedAt),
-      context: {scope:'synthetic_writer_fixture', versions:{pixelatedTemporalContract:'source_local_stable_phase_v1'}},
+    const archive = createResearchRunBundleTar(files, recordedAt);
+    writerBytes = Buffer.from(archive);
+    return {binding: frozen.trial.challenge, archive,
+      context: process.argv[3] ? {
+        contextId:'synthetic-player', workloadId:gameId, clientClass:'synthetic-browser',
+        compatibilityGroup:'synthetic-player', connectionMode:'localhost-webrtc',
+        edgeNodeClass:'synthetic-engine', encoderFamily:'vp8', encoderProfile:'balanced',
+        networkScenario:'synthetic', nodeId:'synthetic-node', operatingSystem:'synthetic-linux',
+        runtimeClass:'synthetic-runtime', captureImplementation:'synthetic-player',
+        transportImplementation:'synthetic', nominalStreamProfile:metadata.streamProfile,
+        versions:{pixelatedBundleSchema:'2', pixelatedTemporalContract:'source_local_stable_phase_v1'},
+      } : {scope:'synthetic_writer_fixture', versions:{pixelatedTemporalContract:'source_local_stable_phase_v1'}},
       elapsedMs: samples.map(row => row.elapsedMs)};
   },
 });
+assert.deepEqual(readFileSync(join(process.argv[2], challenge.bindingId, 'bundle.tar')), writerBytes);
 process.stdout.write(JSON.stringify(reply));

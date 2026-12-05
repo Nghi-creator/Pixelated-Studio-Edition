@@ -1,3 +1,4 @@
+import type { HealthyRecorderCallbacks } from "../../research/healthyRecorderCallbacks";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { engineAuthHeaders } from "../../../../lib/engine/engineAuth";
 import { engineEndpoint } from "../../../../lib/engine/engineConfig";
@@ -14,12 +15,14 @@ import {
 const POLL_INTERVAL_MS = 1_000;
 
 export function useEngineResearchTelemetryRecording({
+  healthyRecorder,
   enabled,
   gameId,
   isRecording,
   runId,
   sessionId,
 }: {
+  healthyRecorder?: HealthyRecorderCallbacks;
   enabled: boolean;
   gameId: string;
   isRecording: boolean;
@@ -51,7 +54,12 @@ export function useEngineResearchTelemetryRecording({
 
     const append = (samples: EngineResearchTelemetrySample[]) => {
       if (!active) return;
-      if (buffer.append(samples)) setSnapshot(buffer.snapshot);
+      if (buffer.append(samples)) {
+        healthyRecorder?.engine(samples);
+        setSnapshot(buffer.snapshot);
+      } else {
+        healthyRecorder?.invalidate();
+      }
     };
     const poll = async () => {
       const recordingStartedAt = recordingStartedAtRef.current;
@@ -116,7 +124,7 @@ export function useEngineResearchTelemetryRecording({
       active = false;
       window.clearInterval(intervalId);
     };
-  }, [buffer, enabled, gameId, isRecording, runId, sessionId]);
+  }, [buffer, enabled, gameId, healthyRecorder, isRecording, runId, sessionId]);
 
   const getSnapshot = useCallback(() => buffer.snapshot, [buffer]);
 

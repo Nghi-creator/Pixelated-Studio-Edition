@@ -157,3 +157,51 @@ policy, independently recomputes integer effect thresholds, and writes canonical
 `ExperimentResult` silently. Fixed errors do not echo supplied paths or data.
 Generic model validation alone does not verify linked evidence. Inspecting hashes
 cannot establish fresh source runs, held-out independence or scientific causality.
+
+#### Private player handoff for one healthy trial
+
+The research player accepts an optional in-memory `healthyRecorder` capability.
+The shipped route supplies none. A private acquisition owner would bind the
+already accepted challenge, run, workload and session using
+`bindHealthyPlayerRecorder`, before a fresh recording starts. Its
+`isCurrent` check must cover the runner deadline, peer/pipeline and offer
+generation. Forward each original browser row and paired engine poll through
+the player callbacks. Only a completed player recording may be sealed once.
+Cancel, disconnect, replacement, unavailable compute or identity mismatch
+invalidate the generation. The receipt transport alone cannot supply this
+acquisition owner.
+
+Proposed approval text (fill in every bracketed value before collection):
+
+> I authorize [operator] on [private machine/session] to run exactly one
+> healthy trial for [campaign, source alias, run ID, workload, profile,
+> producer SHA, core SHA, healthy interval and deadline]. Enable the receipt
+> path only for this process and this accepted peer generation. Retain the
+> original research-v2 TAR, context, private issuance/completion records and
+> failed-attempt evidence in [private directory] for [retention period].
+> Permit [named reviewer] to read those artifacts there and run the offline
+> raw reader. Stop after this attempt. Any transfer requires separate approval
+> naming the files, recipient and private destination.
+
+The private operator passes the exact frozen TAR to the runner for its
+byte-digest check. The relay carries only the bounded receipt. The independent
+reviewer checks phase containment, aliases, settings, elapsed bounds and the
+core raw reader against those bytes. Preserve the runner's TAR SHA-256 and the
+reader's sorted-member checksum separately. A failed attempt consumes its
+challenge. The operator must obtain fresh approval before another attempt.
+
+For the synthetic preflight, install the web workspace and root test dependencies,
+headless Chromium (Playwright installation or system Chromium) and the sibling
+core's Python dependencies. From the Pixelated repository run
+
+```sh
+PYTHONPATH=../latency_fingerprinting/src N11_SYNTHETIC_PLAYER_TEST=1 \
+  python -m unittest discover -s engine/runtime/tests/python/scenarios -p test_healthy_capture_handoff.py
+```
+
+The harness mounts the research player in an isolated browser with synthetic
+WebRTC state, engine replies and a controlled clock. It checks both recorders,
+the player completion control, exclusive private writer, independent Python
+runner and the core raw reader. Its fixture-only exporter supplies the context
+and phase declaration. Actual relay delivery and real provenance require a
+separate authorized trial.

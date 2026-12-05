@@ -1,4 +1,5 @@
-import { useCallback, useState } from "react";
+import type { HealthyRecorderCallbacks } from "../../research/healthyRecorderCallbacks";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type {
   StreamProfile,
   StreamProfileId,
@@ -18,6 +19,7 @@ import type { useResearchRunState } from "./useResearchRunState";
 type ResearchRunState = ReturnType<typeof useResearchRunState>;
 
 export function usePlayerResearchSession({
+  healthyRecorder,
   experience,
   firstFrameObserved,
   gameId,
@@ -32,6 +34,7 @@ export function usePlayerResearchSession({
   streamProfileId,
   telemetry,
 }: {
+  healthyRecorder?: HealthyRecorderCallbacks;
   experience: PlayerExperience;
   firstFrameObserved: boolean;
   gameId: string | undefined;
@@ -46,13 +49,34 @@ export function usePlayerResearchSession({
   streamProfileId: StreamProfileId;
   telemetry: WebRTCTelemetry;
 }) {
+  const bound =
+    healthyRecorder &&
+    experience === "research" &&
+    researchConfig?.phase === "healthy" &&
+    healthyRecorder.runId === researchState.runId &&
+    healthyRecorder.gameId === gameId &&
+    healthyRecorder.sessionId === sessionId &&
+    status === "playing" &&
+    telemetry.connectionState === "connected" &&
+    telemetry.iceConnectionState === "connected"
+      ? healthyRecorder
+      : undefined;
+  const previousRecorder = useRef<HealthyRecorderCallbacks>(undefined);
+  useLayoutEffect(() => {
+    if (previousRecorder.current !== bound) previousRecorder.current?.invalidate();
+    previousRecorder.current = bound;
+    if (!bound) healthyRecorder?.invalidate();
+  }, [bound, healthyRecorder]);
   const recording = useStreamTelemetryRecording({
+    healthyRecorder: bound,
     gameId,
     playerMode,
     sessionId,
     status,
     telemetry,
   });
+  const { activeRecorder } = recording;
+  useLayoutEffect(() => () => activeRecorder?.invalidate(), [activeRecorder]);
   const { clearTelemetryCsv, getRecordedCsvSamples } = recording;
   const { clearEvents } = researchState;
   const resetCapture = useCallback(() => {
@@ -63,6 +87,7 @@ export function usePlayerResearchSession({
     researchConfig || createDefaultResearchRunConfig(gameId || ""),
   );
   const engineTelemetry = useEngineResearchTelemetryRecording({
+    healthyRecorder: recording.activeRecorder,
     enabled: experience === "research",
     gameId: gameId || "",
     isRecording: recording.isRecordingCsv,
@@ -98,6 +123,11 @@ export function usePlayerResearchSession({
       experience === "research" && config.scenario !== "browser_only_baseline",
     sessionId,
   });
+  const stage = controller.state.stage;
+  useLayoutEffect(() => {
+    if (stage === "completed") recording.activeRecorder?.complete();
+    if (stage === "invalid" || stage === "cancelled") recording.activeRecorder?.invalidate();
+  }, [stage, recording.activeRecorder]);
   const exports = useResearchRunExports({
     researchConfig: experience === "research" ? config : undefined,
     baselineForm: researchState.baselineForm,
