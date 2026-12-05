@@ -2,6 +2,8 @@
 
 import ast
 import hashlib
+import json
+import tempfile
 import sys
 import threading
 import time
@@ -255,18 +257,32 @@ class CameraCallbacks(unittest.TestCase):
         )
         return ns
 
+    def test_existing_runner_record_blocks_issue_and_preserves_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            link = BrowserReceipt(lambda: 100, runner_directory=directory)
+            peer = {"pipeline": object()}
+            link.answered(link.offer("peer", "accepted offer"), peer)
+            nonce = "a" * 64
+            prior = Path(directory) / f"receipt-{nonce}-challenge_issued.json"
+            prior.write_bytes(b"previous evidence")
+            with patch("research.scenario_harness.browser_receipt.secrets.token_hex", return_value=nonce):
+                with self.assertRaises(FileExistsError):
+                    link.issue(peer, run_id="run", source_id="source", phase="healthy", deadline_ns=200)
+            self.assertIsNone(link.pending)
+            self.assertEqual(prior.read_bytes(), b"previous evidence")
+
     def test_in_process_receipt_custody_across_queued_callbacks(self):
         for mode in ("matched", "changed", "changed_back", "changed_after_reply",
                      "disconnect", "peer_disconnect",
                      "replacement", "late", "outside_healthy", "wrong_digest", "missing_digest",
                      "offer_failed", "disabled"):
-            with self.subTest(mode=mode):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
                 ns = self.namespace()
                 ns["WORKERS"] = None
                 queue = []
                 ns["GLib"].idle_add = lambda fn, *args: queue.append(lambda: fn(*args))
                 now = [101]
-                link = BrowserReceipt(lambda: now[0])
+                link = BrowserReceipt(lambda: now[0], runner_directory=directory)
                 ns["N5_RECEIPT"] = None if mode == "disabled" else link
                 gst, sdp, rtc = MagicMock(), MagicMock(), MagicMock()
                 sdp.SDPMessage.new_from_text.return_value = (sdp.SDPResult.OK, object())
@@ -332,6 +348,18 @@ class CameraCallbacks(unittest.TestCase):
                                                  received_ns=102, receiver_socket_id="socket"))
                 else:
                     self.assertIsNone(result)
+                records = Path(directory)
+                issue = json.loads((records / f"receipt-{nonce}-challenge_issued.json").read_bytes())
+                self.assertEqual(issue, dict(kind="challenge_issued", **trial, phase="healthy",
+                    peer_id="peer", binding_id=nonce, offer_hash=challenge["offerHash"],
+                    issued_ns=101, deadline_ns=200))
+                completion = records / f"receipt-{nonce}-completion_observed.json"
+                if mode == "matched":
+                    self.assertEqual(json.loads(completion.read_bytes()), dict(
+                        **{**result, "browser_elapsed_ms": [5000, 9000]}, kind="completion_observed",
+                        healthy_bounds_ns=[100, 190], peer_id="peer"))
+                else:
+                    self.assertFalse(completion.exists())
                 ns["on_browser_receipt"](report)
                 while queue:
                     queue.pop(0)()

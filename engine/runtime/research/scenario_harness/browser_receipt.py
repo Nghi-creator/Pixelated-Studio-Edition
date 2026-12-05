@@ -1,17 +1,27 @@
 """Single-peer in-process custody. A relay reply is provisional until bytes match."""
 
 import hashlib
+import json
 import re
 import secrets
 import threading
 import time
+from pathlib import Path
+
+from .output import write_atomic
 
 
 class BrowserReceipt:
-    def __init__(self, clock=time.monotonic_ns):
+    def __init__(self, clock=time.monotonic_ns, *, runner_directory=None):
+        self.runner_directory = Path(runner_directory) if runner_directory is not None else None
         self.clock = clock
         self.lock = threading.RLock()
         self.reset()
+
+    def _retain(self, kind, record):
+        if self.runner_directory is not None:
+            path = self.runner_directory / f"receipt-{record['binding_id']}-{kind}.json"
+            write_atomic(path, json.dumps(dict(kind=kind, **record)).encode(), create_only=True)
 
     def reset(self, peer_id=None):
         with self.lock:
@@ -53,6 +63,10 @@ class BrowserReceipt:
             ):
                 raise ValueError("healthy receipt unavailable")
             nonce = secrets.token_hex(32)
+            self._retain("challenge_issued", dict(
+                run_id=run_id, source_id=source_id, phase=phase, peer_id=self.peer_id,
+                offer_hash=self.offer_hash, binding_id=nonce, issued_ns=issued, deadline_ns=deadline_ns,
+            ))
             self.pending = (nonce, run_id, source_id, issued, deadline_ns)
             return dict(peerId=self.peer_id, offerHash=self.offer_hash, bindingId=nonce)
 
@@ -103,7 +117,7 @@ class BrowserReceipt:
             start_ns, end_ns = healthy_bounds_ns
             if not start_ns <= pending[3] < reply[3] <= end_ns or digest != reply[0]:
                 return None
-            return {
+            result = {
                 "run_id": run_id,
                 "source_id": source_id,
                 "phase": "healthy",
@@ -115,3 +129,7 @@ class BrowserReceipt:
                 "received_ns": reply[3],
                 "receiver_socket_id": reply[4],
             }
+            self._retain("completion_observed", dict(
+                **result, peer_id=self.peer_id, healthy_bounds_ns=healthy_bounds_ns,
+            ))
+            return result

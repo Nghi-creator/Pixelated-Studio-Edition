@@ -76,7 +76,7 @@ WORKERS = (
 RECEIVERS = BrowserReceiverBridge(WORKERS) if observation_enabled(os.environ, WORKERS) else None
 
 
-N5_RECEIPT = BrowserReceipt() if (N5_CAMPAIGN_DIRECTORY and WORKERS is None and
+N5_RECEIPT = BrowserReceipt(runner_directory=N5_CAMPAIGN_DIRECTORY) if (N5_CAMPAIGN_DIRECTORY and WORKERS is None and
     os.environ.get("PIXELATED_N5_BROWSER_RECEIPT") == "1") else None
 
 
