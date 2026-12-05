@@ -256,7 +256,8 @@ class CameraCallbacks(unittest.TestCase):
         return ns
 
     def test_in_process_receipt_custody_across_queued_callbacks(self):
-        for mode in ("matched", "changed", "changed_back", "disconnect", "peer_disconnect",
+        for mode in ("matched", "changed", "changed_back", "changed_after_reply",
+                     "disconnect", "peer_disconnect",
                      "replacement", "late", "outside_healthy", "wrong_digest", "missing_digest",
                      "offer_failed", "disabled"):
             with self.subTest(mode=mode):
@@ -317,6 +318,11 @@ class CameraCallbacks(unittest.TestCase):
                 elif mode == "late":
                     now[0] = 201
                 queue.pop(0)()
+                if mode == "changed_after_reply":
+                    # A provisional reply has reached the camera. Replacing the offer
+                    # must invalidate it before the runner consumes the frozen bytes.
+                    self.assertIsNotNone(link.reply)
+                    ns["on_offer"]({**offer, "sdp": "changed"})
                 finish = dict(**trial, binding_id=nonce, healthy_bounds_ns=(100, 101 if mode == "outside_healthy" else 190), raw_bytes=b"wrong" if mode == "wrong_digest" else raw)
                 result = link.finish(ns["peers"]["peer"], **finish)
                 if mode == "matched":
