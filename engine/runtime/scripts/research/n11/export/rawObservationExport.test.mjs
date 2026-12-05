@@ -133,3 +133,107 @@ test('resource phase exports have their own common context and fixed source decl
  }
  assert.ok(contexts.every(c=>JSON.stringify(c)===JSON.stringify(contexts[0])));
 });
+
+// Test-only receipt verifier. Inputs are immutable synthetic producer bytes and
+// independently supplied fixtures for the proposed runner and browser records.
+async function checkHealthyReceipt({trial, opened, completed, receipt, archive}) {
+  const {createHash} = await import('node:crypto');
+  const files = members(archive); // trusted tar emitted by the fixture writer
+  const manifest = JSON.parse(files['bundle-manifest.json']);
+  const meta = JSON.parse(files['run-metadata.json']);
+  const rows = name => {
+    const [header, ...data] = files[name].trimEnd().split('\n');
+    const keys = header.split(',');
+    // Only for these generated fixtures, which contain no quoted CSV fields.
+    return data.map(line => Object.fromEntries(line.split(',').map((v,i) => [keys[i],v])));
+  };
+  const browser = rows('stream-telemetry.csv');
+  const encoder = rows('engine-telemetry.csv').filter(r => r.source === 'encoder_pipeline' && r.available === 'true');
+  assert.ok(encoder.length && browser.length >= 2);
+  for (const r of encoder) {
+    assert.equal(r.target_fps, String(trial.target_fps));
+    assert.equal(r.target_bitrate_kbps, String(trial.target_bitrate_kbps));
+  }
+  for (const r of browser) {
+    assert.equal(r.session_id, trial.session_id);
+    assert.equal(r.game_id, trial.workload_id);
+  }
+  assert.equal(meta.sessionId, trial.session_id);
+  assert.equal(meta.game.id, trial.workload_id);
+  assert.deepEqual(meta.streamProfile, trial.profile);
+  assert.equal(manifest.producerVersion, trial.producer_revision);
+  assert.equal(meta.runId, trial.run_id);
+  assert.equal(manifest.runId, trial.run_id);
+  assert.equal(manifest.phase, 'healthy');
+  assert.equal(trial.phase, 'healthy');
+  assert.equal(trial.state, 'complete');
+  for (const key of ['campaign_id','run_id','peer_generation','challenge','session_id','workload_id'])
+    assert.ok(typeof trial[key] === 'string' && trial[key].trim().length > 0);
+  assert.match(trial.source_id, /^[a-f0-9]{32}$/);
+  for (const rev of [trial.core_revision,trial.producer_revision]) assert.match(rev,/^[a-f0-9]{40}$/);
+  for (const n of [trial.start_ns,trial.end_ns]) assert.ok(Number.isSafeInteger(n) && n >= 0);
+  const digest = 'sha256:' + createHash('sha256').update(archive).digest('hex');
+  const binding = {
+    campaign_id: trial.campaign_id, source_id: trial.source_id, run_id: trial.run_id,
+    core_revision: trial.core_revision, producer_revision: trial.producer_revision,
+    workload_id: trial.workload_id, profile: trial.profile, target_fps: trial.target_fps,
+    target_bitrate_kbps: trial.target_bitrate_kbps, session_id: trial.session_id,
+    peer_generation: trial.peer_generation, challenge: trial.challenge, phase: 'healthy',
+  };
+  for (const event of [opened, completed]) {
+    assert.ok(event);
+    assert.deepEqual(event.binding, binding);
+    assert.ok(Number.isSafeInteger(event.runner_ns));
+  }
+  assert.equal(opened.kind, 'challenge_issued');
+  assert.equal(completed.kind, 'completion_observed');
+  assert.equal(completed.bundle_sha256, digest);
+  assert.ok(trial.start_ns <= opened.runner_ns && opened.runner_ns < completed.runner_ns &&
+    completed.runner_ns <= trial.end_ns);
+  const bounds = browser.map(r => Number(r.elapsed_ms));
+  assert.ok(bounds.every((v,i) => Number.isFinite(v) && v >= 0 && (!i || v > bounds[i-1])));
+  assert.deepEqual(receipt, {
+    schema_version: 'n5-healthy-browser-receipt-draft-v1', evidence_kind: 'synthetic',
+    binding, bundle_sha256: digest, browser_elapsed_ms: [bounds[0], bounds.at(-1)],
+  });
+}
+
+test('prospective N5 healthy receipt validates only a bound synthetic capture', async t => {
+  const {createHash} = await import('node:crypto');
+  const {archive} = await exportRawObservation(runtime, source(), plan);
+  const digest = 'sha256:' + createHash('sha256').update(archive).digest('hex');
+  const binding = {
+    campaign_id:'campaign-1', source_id:'c'.repeat(32), run_id:plan.acquisition_id,
+    core_revision:'d'.repeat(40), producer_revision:plan.producer_revision,
+    workload_id:'frozen-bubble-fixture', profile:{id:'balanced',fps:30,bitrateKbps:1500},
+    target_fps:30, target_bitrate_kbps:1500, session_id:'native_acceptance',
+    peer_generation:'fixture-peer-generation-1', challenge:'fixture-single-use-1', phase:'healthy',
+  };
+  const fixture = {
+    archive, trial:{...binding, state:'complete', start_ns:10000000000, end_ns:40000000000},
+    opened:{kind:'challenge_issued', runner_ns:11000000000, binding},
+    completed:{kind:'completion_observed', runner_ns:21000000000, binding, bundle_sha256:digest},
+    receipt:{schema_version:'n5-healthy-browser-receipt-draft-v1', evidence_kind:'synthetic',
+      binding, bundle_sha256:digest, browser_elapsed_ms:[0,7000]},
+  };
+  await checkHealthyReceipt(fixture);
+  for (const [name, mutate] of Object.entries({
+    wrong_trial: f => { f.trial.run_id = 'other'; },
+    wrong_phase: f => { f.trial.phase = 'recovery'; },
+    wrong_digest: f => { f.receipt.bundle_sha256 = 'sha256:'+'0'.repeat(64); },
+    missing_open: f => { delete f.opened; },
+    missing_completion: f => { delete f.completed; },
+    replaced_peer: f => { f.trial.peer_generation = 'reconnected'; },
+    late_completion: f => { f.completed.runner_ns = f.trial.end_ns+1; },
+    wrong_native_interval: f => { f.receipt.browser_elapsed_ms[1]--; },
+    wrong_settings: f => { f.trial.target_fps = 60; },
+    wrong_source: f => { f.trial.source_id = 'e'.repeat(32); },
+    wrong_revision: f => { f.trial.producer_revision = 'f'.repeat(40); },
+  })) {
+    await t.test(name, async () => {
+      const changed = structuredClone(fixture);
+      mutate(changed);
+      await assert.rejects(checkHealthyReceipt(changed), {code:'ERR_ASSERTION'});
+    });
+  }
+});

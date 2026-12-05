@@ -26,6 +26,62 @@ of `(N5_phase, sanitized_existing_v2_window_dict)` pairs. Existing v2 aliases,
 phase and clock fields remain unchanged. Nested observation validity is checked by
 detached core inspection; callers must supply already sanitized closed v2 roots.
 
+### Browser observations in a campaign
+
+Both campaign export paths currently supply frozen stage recordings. Neither
+collects the browser research bundle for a trial. The generic writer can carry
+a caller-supplied window, and detached inspection checks its schema, hash and
+provenance class. Those checks do not establish who observed the trial.
+
+For prospective adoption, start with the healthy phase. A source contract must
+bind the exact browser peer/session and raw bundle digest to the campaign
+source ID, run ID, producer and core revisions, workload and observed settings.
+It must record that acquisition started and finished inside the actual healthy
+phase, with ordering evidence from the acquisition lifecycle and the browser's
+own sample bounds. The runner uses monotonic nanoseconds and the reader retains
+source elapsed milliseconds. Matching timestamps, phase names or run IDs alone
+cannot establish containment. The separate contained-browser exporter has its
+own acquisition plan and does not supply this campaign evidence.
+
+Until that binding exists, a trial with only stage traces, receiver samples or
+phase counters supplies no N2 window. Recovery has no N2 relief mapping.
+
+#### Draft receipt and collection decision
+
+`n5-healthy-browser-receipt-draft-v1` is an external sidecar proposal. Its
+test-only verifier accepts synthetic inputs. The executable examples live in
+`engine/runtime/scripts/research/n11/export/rawObservationExport.test.mjs`.
+
+| Record | Fields and origin |
+|---|---|
+| Trial | Frozen campaign ID, source ID, run ID, exact core/producer Git revisions, workload ID, stream profile, observed encoder target FPS and bitrate. Retain completed healthy phase start/end offsets from the runner. |
+| Binding | Trial identity, revisions, workload and settings above, literal healthy phase, sanitized session alias, opaque peer-generation alias and fresh single-use challenge. The engine must resolve the connected browser session to the same peer and pipeline objects it checks in `LinuxCameraRuntime._snapshot`. A reconnect invalidates the challenge. |
+| Runner issue | `{kind: "challenge_issued", binding, runner_ns}`. Issue on the bound session after the runner has sampled its actual healthy start. Starting N4 recording precedes that sample. |
+| Browser receipt | `{schema_version, evidence_kind, binding, bundle_sha256, browser_elapsed_ms}`. For this draft the only accepted evidence kind is synthetic. Collect fresh rows only after receiving the challenge on the bound connection. Freeze the capture, export the exact tar bytes, then return the challenge, SHA-256 of those bytes and first/last browser sample elapsed milliseconds. |
+| Runner completion | `{kind: "completion_observed", binding, runner_ns, bundle_sha256}`. Record once on receiving the reply from the still-owned peer/session, using the same runner timeline as issue. Retain both records independently of the browser receipt. |
+
+Check actual healthy start ≤ issue < completion ≤ actual healthy end in runner
+offset nanoseconds. Independently check increasing elapsed milliseconds in the
+browser rows and exact receipt endpoints. Recompute the archive digest including
+tar framing; the N2 reader also has a separate packaging-independent content
+hash. Match raw manifest phase/run/revision, session/workload, profile and
+observed encoder settings to their independent records. This draft covers the
+fixture's fixed profile and encoder targets. A live method must freeze all
+settings used for its comparison and preserve unavailable sources.
+
+The existing `collectChallengePhase` demonstrates ordered start, fresh page
+collection, and owned completion marker for challenge phases. It has no healthy
+arm. The N5 runner records healthy start after trace rotation and end at the
+last counter sample, before trace finalization. Neither component delivers
+the proposed issue/reply over a connection bound to that N5 peer generation.
+
+**Collection decision: no-go.** Owner review must select the peer-bound
+challenge channel and the component responsible for rejecting replay and peer
+replacement. Before a collection, exercise that implementation with a fake
+peer and runner through the campaign entry point, including replay, reconnect,
+timeout, and an absent or late reply. Preserve the normal phase deadline and
+unavailable result. The synthetic verifier exercises record consistency only.
+
 The manifest uses the sibling core's frozen `experiment-manifest-v1` contract.
 Declare real runtime/tool/workload versions explicitly; export does not infer them
 or claim synthetic versions were measured. Exact public fields are required;

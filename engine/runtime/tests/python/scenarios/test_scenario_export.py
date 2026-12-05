@@ -114,6 +114,9 @@ class ExportTests(unittest.TestCase):
             result["manifest_sha256"], hashlib.sha256(files["experiment-manifest.json"]).hexdigest()
         )
         self.assertEqual(result["effect"]["state"], "verified")
+        self.assertEqual(
+            {ref["role"] for ref in result["artifacts"]}, {"phase_evidence", "stage_trace"}
+        )
         self.assertEqual(len(files), 12)
         for reference in result["artifacts"]:
             data = files[reference["file_name"]]

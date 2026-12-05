@@ -174,6 +174,9 @@ class PacingTests(unittest.TestCase):
                 )
             )
             result = json.loads(files["experiment-result.json"])
+            self.assertEqual(
+                {ref["role"] for ref in result["artifacts"]}, {"phase_evidence", "stage_trace"}
+            )
             self.assertEqual(result["effect"]["reason"], reason)
             self.assertEqual(result["effect"]["capture_delay_ns"], delay)
             self.assertIsNone(result["effect"]["pressure_cpu_percent"])
