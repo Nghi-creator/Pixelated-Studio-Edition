@@ -82,6 +82,23 @@ peer and runner through the campaign entry point, including replay, reconnect,
 timeout, and an absent or late reply. Preserve the normal phase deadline and
 unavailable result. The synthetic verifier exercises record consistency only.
 
+The offline campaign test exercises issue during the healthy counter loop,
+single-use completion, wrong trial/peer/phase, replay, reconnect, timeout and
+a reply in the next phase. It runs the campaign and runner against a fake
+runtime and compares delivery offsets to the exported healthy bounds. Session
+delivery and browser elapsed bounds are fixtures. The archive is synthetic and
+contains no observation window.
+
+The [receiver relay](../n10/measurement/n10-browser-observations.md) already
+routes an offer-bound challenge to the owning session socket. Its bridge pins a
+dedicated worker generation and its report schema admits playback counters.
+The worker configuration rejects N5 campaign mode, which owns an in-process
+peer/pipeline. The design decision is whether to extend relay ownership checks
+to that in-process generation and introduce a separate receipt message. Before
+collection, verify actual sender stamping, invalidation on disconnect or offer
+replacement, single-use challenge consumption and digest binding through that
+route under the existing deadline.
+
 The manifest uses the sibling core's frozen `experiment-manifest-v1` contract.
 Declare real runtime/tool/workload versions explicitly; export does not infer them
 or claim synthetic versions were measured. Exact public fields are required;
