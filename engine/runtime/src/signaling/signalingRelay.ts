@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { receiverChallenge, receiverObservation } from "./receiverObservations";
+import { browserBundleReceipt, receiverChallenge, receiverObservation } from "./receiverObservations";
 import { isSocketPayload } from "./socketPayload";
 import type { Socket } from "socket.io";
 import {
@@ -57,6 +57,7 @@ type SignalingRelayOptions = {
   now?: () => number;
   peerRegistry?: SignalingPeerRegistry;
   traceReceiver?: ReceiverRelayTrace;
+  n5BrowserReceipt?: boolean;
 };
 
 export function createSignalingPeerRegistry(
@@ -69,6 +70,7 @@ export function createSignalingPeerRegistry(
   const peers = new Map<
     string,
     { peerId: string; sessionId: string; socketId: string; offerHash: string | null;
+      receipt?: { bindingId: string; cameraId: string; consumed: boolean };
       receiver?: { bindingId: string; cameraId: string; sequence: number; clockId: string | null; elapsedNs: number; decoded: number; presented: number; receivedAt: number } }
   >();
 
@@ -90,6 +92,7 @@ export function createSignalingPeerRegistry(
         if (offerHash && offerHash !== existing.offerHash) {
           existing.offerHash = offerHash;
           existing.receiver = undefined;
+          existing.receipt = undefined;
         }
         return true;
       }
@@ -105,6 +108,20 @@ export function createSignalingPeerRegistry(
     },
     owns(sessionId: string, peerId: string, socketId: string) {
       return peers.get(peerKey(sessionId, peerId))?.socketId === socketId;
+    },
+    bindReceipt(sessionId: string, peerId: string, bindingId: string, offerHash: string, cameraId: string) {
+      const peer = peers.get(peerKey(sessionId, peerId));
+      if (!peer || peer.offerHash !== offerHash || peer.socketId === cameraId ||
+          peer.receipt?.bindingId === bindingId) return null;
+      peer.receipt = { bindingId, cameraId, consumed: false };
+      return peer.socketId;
+    },
+    consumeReceipt(sessionId: string, peerId: string, socketId: string, bindingId: string) {
+      const peer = peers.get(peerKey(sessionId, peerId));
+      if (!peer || peer.socketId !== socketId || !peer.receipt || peer.receipt.consumed ||
+          peer.receipt.bindingId !== bindingId) return null;
+      peer.receipt.consumed = true;
+      return { cameraId: peer.receipt.cameraId, offerHash: peer.offerHash };
     },
     bindReceiver(sessionId: string, peerId: string, bindingId: string, offerHash: string, cameraId: string) {
       const peer = peers.get(peerKey(sessionId, peerId));
@@ -161,6 +178,7 @@ export function createSignalingPeerRegistry(
     dropReceiverCamera(cameraId: string) {
       const dropped: Array<{ socketId: string; peerId: string; bindingId: string }> = [];
       for (const peer of peers.values()) {
+        if (peer.receipt?.cameraId === cameraId) peer.receipt = undefined;
         if (peer.receiver?.cameraId === cameraId) {
           dropped.push({ socketId: peer.socketId, peerId: peer.peerId, bindingId: peer.receiver.bindingId });
           peer.receiver = undefined;
@@ -341,6 +359,35 @@ export function registerSignalingRelayHandlers(
     }
     relayToSession(socket, "webrtc-offer", stripSessionId(offer));
   });
+
+  if (options.n5BrowserReceipt && options.canCreatePeer) {
+    socket.on("n5-browser-challenge", (payload: unknown) => {
+      if (!consumeSignalingBudget() || socket.data.trustedCamera !== true) return;
+      const c = receiverChallenge(payload);
+      const session = normalizeSessionId(socket.data.sessionId);
+      if (!c || !session) return;
+      const id = peerRegistry.bindReceipt(session, c.peerId, c.bindingId, c.offerHash, socket.id);
+      if (!id) return;
+      const owner = socket.nsp.sockets.get(id);
+      if (!owner || owner.data.trustedCamera === true || normalizeSessionId(owner.data.sessionId) !== session ||
+          !canCreatePeer(owner, session)) {
+        peerRegistry.consumeReceipt(session, c.peerId, id, c.bindingId);
+        return;
+      }
+      socket.to(id).emit("n5-browser-challenge", c);
+    });
+    socket.on("n5-browser-receipt", (payload: unknown) => {
+      if (!consumeSignalingBudget() || socket.data.trustedCamera === true) return;
+      const receipt = browserBundleReceipt(payload);
+      const session = normalizeSessionId(socket.data.sessionId);
+      if (!receipt || !session) return;
+      const target = peerRegistry.consumeReceipt(session, receipt.peerId, socket.id, receipt.bindingId);
+      if (!target || !canCreatePeer(socket, session)) return;
+      const camera = socket.nsp.sockets.get(target.cameraId);
+      if (!camera || camera.data.trustedCamera !== true || normalizeSessionId(camera.data.sessionId) !== session) return;
+      socket.to(camera.id).emit("n5-browser-receipt", { ...receipt, offerHash: target.offerHash, receiverSocketId: socket.id });
+    });
+  }
 
   socket.on("webrtc-receiver-bind", (payload: unknown) => {
     if (!consumeSignalingBudget() || socket.data.trustedCamera !== true) return;

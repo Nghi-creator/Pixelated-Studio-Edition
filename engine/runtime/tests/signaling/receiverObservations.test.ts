@@ -23,7 +23,7 @@ const observation = { peerId: "peer", bindingId, clockId: "clock", sequence: 0, 
 
 type RelayTrace = NonNullable<NonNullable<Parameters<typeof registerSignalingRelayHandlers>[1]>["traceReceiver"]>;
 
-function fixture(traceReceiver?: RelayTrace) {
+function fixture(traceReceiver?: RelayTrace, n5BrowserReceipt = false) {
   const registry = createSignalingPeerRegistry(2);
   let now = 1000;
   let allowed = true;
@@ -32,7 +32,7 @@ function fixture(traceReceiver?: RelayTrace) {
   const camera = new Fake("camera"); camera.data.trustedCamera = true;
   const sockets = new Map([browser, foreign, camera].map((socket) => [socket.id, socket]));
   for (const socket of sockets.values()) socket.nsp.sockets = sockets;
-  for (const socket of [browser, foreign, camera]) registerSignalingRelayHandlers(socket as never, { peerRegistry: registry, now: () => now, canCreatePeer: () => allowed, traceReceiver });
+  for (const socket of [browser, foreign, camera]) registerSignalingRelayHandlers(socket as never, { peerRegistry: registry, n5BrowserReceipt, now: () => now, canCreatePeer: () => allowed, traceReceiver });
   browser.emit("webrtc-offer", { peerId: "peer", type: "offer", sdp: "offer" });
   camera.emit("webrtc-receiver-bind", challenge);
   browser.relays = []; camera.relays = [];
@@ -172,4 +172,24 @@ test("a foreign socket cannot revoke or acknowledge another browser's binding", 
   assert.deepEqual(unbound, []);
   browser.emit("webrtc-receiver-observation", observation);
   assert.equal(browser.relays.length, 1);
+});
+
+test("N5 receipt is opt-in, offer-bound, private and single-use", () => {
+  const receipt = { peerId: "peer", bindingId, bundleSha256: "c".repeat(64), elapsedStartMs: 500, elapsedEndMs: 701 };
+  for (const mode of ["off", "matched", "changed", "revoked", "disconnected", "missing digest"]) {
+    const { camera, browser, foreign, revoke } = fixture(undefined, mode !== "off");
+    camera.emit("n5-browser-challenge", challenge);
+    assert.equal(camera.relays.length, mode === "off" ? 0 : 1);
+    foreign.emit("n5-browser-receipt", receipt);
+    assert.deepEqual(foreign.relays, []);
+    if (mode === "changed") browser.emit("webrtc-offer", {peerId:"peer", type:"offer", sdp:"changed"});
+    if (mode === "revoked") revoke();
+    if (mode === "disconnected") camera.emit("disconnect");
+    browser.relays = [];
+    const payload = mode === "missing digest" ? {...receipt, bundleSha256:undefined} : receipt;
+    browser.emit("n5-browser-receipt", payload);
+    browser.emit("n5-browser-receipt", payload);
+    assert.deepEqual(browser.relays, mode === "matched" ? [{ room:"camera", event:"n5-browser-receipt",
+      payload:{...receipt, offerHash, receiverSocketId:"browser"} }] : [], mode);
+  }
 });

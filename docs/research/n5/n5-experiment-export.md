@@ -75,9 +75,9 @@ arm. The N5 runner records healthy start after trace rotation and end at the
 last counter sample, before trace finalization. Neither component delivers
 the proposed issue/reply over a connection bound to that N5 peer generation.
 
-**Collection decision: no-go.** Owner review must select the peer-bound
-challenge channel and the component responsible for rejecting replay and peer
-replacement. Before a collection, exercise that implementation with a fake
+**Collection decision: no-go.** The transport supplies offer ownership and
+single-use delivery. Browser acquisition and independent custody of the frozen
+archive still require an approved method. Before a collection, exercise that implementation with a fake
 peer and runner through the campaign entry point, including replay, reconnect,
 timeout, and an absent or late reply. Preserve the normal phase deadline and
 unavailable result. The synthetic verifier exercises record consistency only.
@@ -93,11 +93,32 @@ The [receiver relay](../n10/measurement/n10-browser-observations.md) already
 routes an offer-bound challenge to the owning session socket. Its bridge pins a
 dedicated worker generation and its report schema admits playback counters.
 The worker configuration rejects N5 campaign mode, which owns an in-process
-peer/pipeline. The design decision is whether to extend relay ownership checks
-to that in-process generation and introduce a separate receipt message. Before
+peer/pipeline. The opt-in transport below extends relay ownership checks to the in-process
+generation and uses a separate receipt message. Before
 collection, verify actual sender stamping, invalidation on disconnect or offer
 replacement, single-use challenge consumption and digest binding through that
 route under the existing deadline.
+
+#### In-process receipt transport
+
+The camera and authenticated relay have an opt-in transport seam controlled by
+`PIXELATED_N5_BROWSER_RECEIPT` (default off). Camera registration requires an
+N5 campaign and in-process peers. A local controller can issue one pending
+challenge against the negotiated peer and pipeline. The relay validates the
+camera's accepted offer hash, addresses the current browser socket, and stamps
+that socket's identity on a single bounded reply. A changed offer invalidates
+camera custody on arrival, including callbacks already queued on GLib. The
+camera uses its own monotonic deadline and checks actual healthy phase bounds
+when consuming the provisional reply. Browser elapsed milliseconds stay local.
+The socket identifier is private control data.
+
+Collection remains disabled. The campaign does not issue challenges automatically.
+The player export hook creates the tar for an explicit download. A future
+acquisition owner must arm a fresh capture on the bound browser generation and
+retain the exact frozen bytes for independent validation. A matching digest
+establishes byte identity only. Before emitting any N2 window, pass those bytes
+through the raw reader and verify run, phase, revision, observed settings and
+browser interval against the trial. The receipt channel carries no archive.
 
 The manifest uses the sibling core's frozen `experiment-manifest-v1` contract.
 Declare real runtime/tool/workload versions explicitly; export does not infer them
