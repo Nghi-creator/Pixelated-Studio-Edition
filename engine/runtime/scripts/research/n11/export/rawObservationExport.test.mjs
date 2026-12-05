@@ -237,3 +237,51 @@ test('prospective N5 healthy receipt validates only a bound synthetic capture', 
     });
   }
 });
+
+test('healthy campaign owner retains a single challenge-bound producer archive', async t => {
+  const {mkdtemp, readFile, rm} = await import('node:fs/promises');
+  const {tmpdir} = await import('node:os');
+  const {join} = await import('node:path');
+  const {createHash} = await import('node:crypto');
+  const {retainHealthyBrowserCapture} = await import('../../n5/healthyBrowserCapture.mjs');
+  const directory = await mkdtemp(join(tmpdir(), 'n5-healthy-'));
+  t.after(() => rm(directory, {recursive:true, force:true}));
+  const challenge = {peerId:'fixture', bindingId:'1'.repeat(64), offerHash:'2'.repeat(64)};
+  let expected;
+  const options = {
+    directory, challenge, phase:'healthy', isCurrent: binding => binding.offerHash === challenge.offerHash,
+    async recordFresh(binding) {
+      const acquisition = source();
+      expected = await exportRawObservation(runtime, acquisition,
+        {...plan, temporal_contract:'source_local_stable_phase_v1'});
+      return {...expected, binding, elapsedMs:acquisition.raw_observation.browser_samples.map(s => s.elapsedMs)};
+    },
+  };
+  const reply = await retainHealthyBrowserCapture(options);
+  const slot = join(directory, challenge.bindingId);
+  const bytes = await readFile(join(slot, 'bundle.tar'));
+  assert.deepEqual(bytes, Buffer.from(expected.archive));
+  assert.deepEqual(JSON.parse(await readFile(join(slot, 'context.json'))), expected.context);
+  const {browserBundleReceipt} = await import('../../../../src/signaling/receiverObservations.ts');
+  assert.deepEqual(browserBundleReceipt(reply), reply);
+  assert.deepEqual(JSON.parse(await readFile(join(slot, 'browser-capture.json'))),
+    {phase:'healthy', challenge, provisionalReply:reply});
+  assert.deepEqual(reply, {peerId:challenge.peerId, bindingId:challenge.bindingId, bundleSha256:createHash('sha256').update(bytes).digest('hex'),
+    elapsedStartMs:0, elapsedEndMs:7000});
+  await assert.rejects(retainHealthyBrowserCapture(options), {code:'EEXIST'});
+
+  for (const [i, mode] of ['missing_archive', 'wrong_binding', 'replaced_offer'].entries()) {
+    let current = true;
+    const next = {...challenge, bindingId:String(i + 3).repeat(64)};
+    await assert.rejects(retainHealthyBrowserCapture({...options, challenge:next, isCurrent:() => current,
+      async recordFresh(binding) {
+        const captured = await options.recordFresh(binding);
+        if (mode === 'wrong_binding') captured.binding = challenge;
+        if (mode === 'missing_archive') delete captured.archive;
+        if (mode === 'replaced_offer') current = false;
+        return captured;
+      },
+    }), /bound browser export|no longer current/);
+    await assert.rejects(readFile(join(directory, next.bindingId, 'bundle.tar')), {code:'ENOENT'});
+  }
+});

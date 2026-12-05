@@ -5,3 +5,11 @@
 It requires an immutable image and exclusive output directory, starts no fault
 campaign, and retains unavailable/cleanup outcomes. Ordinary engine startup does
 not invoke it.
+
+The offline healthy-capture test calls `retainHealthyBrowserCapture` with a
+trusted private trial directory, a current-generation/deadline predicate, and a
+fresh recorder callback. Each challenge reserves one slot. A successful handoff
+retains `bundle.tar`, `context.json`, and `browser-capture.json` there before
+returning a provisional relay reply. A failed attempt may retain partial files.
+Window adoption requires the independent runner records and raw-reader checks.
+The campaign and player do not invoke this component automatically.

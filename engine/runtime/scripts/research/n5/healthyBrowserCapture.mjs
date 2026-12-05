@@ -1,0 +1,51 @@
+/** Explicit campaign-owner seam. The caller owns the private directory and the
+ * accepted generation/deadline check. A return value is a provisional relay
+ * reply only; the runner retains and consumes its own custody records. */
+import {createHash} from 'node:crypto';
+import {mkdir, writeFile} from 'node:fs/promises';
+import path from 'node:path';
+import {isDeepStrictEqual} from 'node:util';
+
+import {receiverChallenge} from '../../../src/signaling/receiverObservations.ts';
+
+export async function retainHealthyBrowserCapture({
+  directory, challenge, phase, isCurrent, recordFresh,
+}) {
+  const accepted = receiverChallenge(challenge);
+  if (phase !== 'healthy' || !accepted) throw Error('healthy source-local challenge required');
+  const binding = Object.freeze(accepted);
+  const assertCurrent = () => {
+    if (isCurrent(binding) !== true) throw Error('healthy challenge no longer current');
+  };
+  assertCurrent();
+  // Exclusive reservation also consumes failed attempts. Never overwrite evidence.
+  const slot = path.join(directory, binding.bindingId);
+  await mkdir(slot, {mode: 0o700});
+  assertCurrent();
+  const capture = await recordFresh(binding);
+  assertCurrent();
+  if (!isDeepStrictEqual(capture?.binding, binding) ||
+      !(capture.archive instanceof Uint8Array) || capture.archive.byteLength === 0 ||
+      capture.archive.byteLength > 64 * 1024 * 1024 ||
+      capture.context?.versions?.pixelatedTemporalContract !== 'source_local_stable_phase_v1') {
+    throw Error('complete bound browser export required');
+  }
+  const bounds = capture.elapsedMs;
+  if (!Array.isArray(bounds) || bounds.length < 2 ||
+      !Array.from(bounds).every((v, i) => Number.isSafeInteger(v) && v >= 0 && (!i || v > bounds[i - 1]))) {
+    throw Error('ordered browser bounds required');
+  }
+  const elapsedStartMs = bounds[0], elapsedEndMs = bounds.at(-1);
+  const bytes = Buffer.from(capture.archive);
+  const contextJson = JSON.stringify(capture.context) + '\n';
+  const options = {flag: 'wx', mode: 0o600, flush: true};
+  await writeFile(path.join(slot, 'bundle.tar'), bytes, options);
+  await writeFile(path.join(slot, 'context.json'), contextJson, options);
+  assertCurrent();
+  const reply = {peerId: binding.peerId, bindingId: binding.bindingId, bundleSha256: createHash('sha256').update(bytes).digest('hex'),
+    elapsedStartMs, elapsedEndMs};
+  await writeFile(path.join(slot, 'browser-capture.json'),
+    JSON.stringify({phase, challenge: binding, provisionalReply: reply}) + '\n', options);
+  assertCurrent();
+  return reply;
+}
