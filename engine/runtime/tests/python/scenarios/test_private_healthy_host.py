@@ -1,0 +1,172 @@
+"""Private host entry with synthetic camera, WebRTC transport, telemetry and clocks."""
+import hashlib
+import json
+import os
+import socket
+import subprocess
+import threading
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from research.scenario_harness import campaign
+from research.scenario_harness.browser_receipt import BrowserReceipt
+from research.scenario_harness.camera_runtime import Availability, WorkloadDeclaration
+from research.scenario_harness.campaign_cli import main
+from research.scenario_harness.runner import ScenarioRunner
+from research.scenario_harness.private_healthy_host import HealthyPhaseReceipt
+from research.tracing.camera_trace_control import PeerRecordingControl
+from scenarios.test_scenario_campaign import plan
+from scenarios.test_scenario_export import declaration
+from scenarios.test_scenario_harness import Clock, Runtime
+
+
+class PrivateHealthyHostTests(unittest.TestCase):
+    def test_private_submission_refuses_a_second_trial(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            schedule = plan()
+            schedule["trials"].append(dict(schedule["trials"][0], run_id="run-2",
+                                            source_id="d"*32, repeat_index=2))
+            source = root / "plan.json"
+            source.write_text(json.dumps(schedule))
+            self.assertNotEqual(main(["submit-one-healthy", "--directory", str(root),
+                                      "--plan", str(source)]), 0)
+            self.assertFalse((root / "private-healthy-request.json").exists())
+
+    def test_mismatched_archive_or_cancel_consumes_the_pending_challenge(self):
+        for mode in ("cancel", "digest", "expired"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                clock = Clock()
+                receipt = BrowserReceipt(clock, runner_directory=root)
+                peer = {"pipeline": object()}
+                receipt.answered(receipt.offer("peer", "offer"), peer)
+                issued = []
+                def issue(peer, **identity):
+                    issued.append(receipt.issue(peer, **identity))
+                    return issued[0]["bindingId"]
+                camera = SimpleNamespace(peers={"peer": peer}, N5_RECEIPT=receipt, issue_browser_receipt=issue)
+                trial = plan()["trials"][0]
+                host = HealthyPhaseReceipt(camera, peer, trial, root)
+                host.open(0, 30_000_000_000)
+                binding = issued[0]
+                identity = dict(run_id=trial["run_id"], source_id=trial["source_id"])
+                self.assertTrue(receipt.is_current(peer, binding, **identity))
+                self.assertFalse(receipt.is_current(peer, dict(binding, peerId="other"), **identity))
+                clock.value = 15_000_000_000 if mode == "expired" else 1000
+                if mode == "expired":
+                    self.assertFalse(receipt.is_current(peer, binding, **identity))
+                if mode == "cancel":
+                    host.cancel()
+                else:
+                    receipt.receive(peer, dict(binding, receiverSocketId="fixture", elapsedStartMs=1,
+                        elapsedEndMs=8, bundleSha256=hashlib.sha256(b"expected").hexdigest()))
+                    slot = root / binding["bindingId"]
+                    slot.mkdir(mode=0o700)
+                    archive = slot / "bundle.tar"
+                    archive.write_bytes(b"changed" if mode == "digest" else b"expected")
+                    archive.chmod(0o600)
+                    with self.assertRaisesRegex(ValueError, "runner custody"):
+                        host.finish(30_000_000_000)
+                self.assertFalse(receipt.is_current(peer, binding, **identity))
+                self.assertIsNone(receipt.pending)
+                self.assertEqual(list(root.glob("*completion_observed*")), [])
+
+    @unittest.skipUnless(os.environ.get("N11_SYNTHETIC_PLAYER_TEST") == "1", "headless Chromium preflight")
+    def test_one_phase_to_one_socket_to_private_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            browser = root / "browser"
+            browser.mkdir(mode=0o700)
+            clock = Clock()
+            link = BrowserReceipt(clock, runner_directory=root)
+            control = Mock(spec=PeerRecordingControl)
+            peer = {"pipeline": object(), "stage_trace": control}
+            link.answered(link.offer("peer", "synthetic accepted offer"), peer)
+            from live_probes.peers.test_live_probe_camera_workers import CameraCallbacks
+
+            callbacks = CameraCallbacks()
+            handlers = callbacks.namespace()
+            handlers.update(N5_RECEIPT=link, peers={"peer": peer})
+            camera = SimpleNamespace(peers=handlers["peers"], N5_RECEIPT=link,
+                issue_browser_receipt=handlers["issue_browser_receipt"],
+                N5_WORKLOAD_DECLARATION=WorkloadDeclaration("workload-1", 7, "26.4.0"))
+            schedule = plan()
+            trial = schedule["trials"][0]
+            class Fixture(Runtime):
+                frozen_recordings = ()
+                def preflight(self, run_plan, budget):
+                    return Availability("available", None, tuple(declaration(run_plan)["runtime"].items()))
+            runtime = Fixture(clock)
+            runtime.control = control
+            responses = []
+            def deliver(_):
+                if not callbacks.sent or responses:
+                    return
+                script = Path(__file__).resolve().parents[1] / "support/healthy_capture_fixture.mjs"
+                event, challenge = callbacks.sent[0]
+                self.assertEqual(event, "n5-browser-challenge")
+                data = dict(runId=trial["run_id"], sourceId=trial["source_id"], phase="healthy",
+                            challenge=challenge)
+                # Inject the private runner authority over an inherited local descriptor.
+                # Every writer check consults the actual pending camera generation.
+                parent, child = socket.socketpair()
+                with parent, child:
+                    def answer():
+                        with parent.makefile("rb") as requests:
+                            for request in requests:
+                                binding = json.loads(request)
+                                current = link.is_current(peer, binding, run_id=trial["run_id"],
+                                                          source_id=trial["source_id"])
+                                parent.sendall(b"1" if current else b"0")
+                    thread = threading.Thread(target=answer)
+                    thread.start()
+                    try:
+                        result = subprocess.run(["node", script, browser, "host", str(child.fileno())],
+                            pass_fds=(child.fileno(),), input=json.dumps(data), text=True,
+                            stdout=subprocess.PIPE, timeout=30, check=True)
+                    finally:
+                        child.close()
+                        thread.join(2)
+                    self.assertFalse(thread.is_alive())
+                reply = json.loads(result.stdout)
+                responses.append(reply)
+                handlers["on_browser_receipt"](reply)
+                callbacks.pending.pop(0)()
+            runtime.wait_hook = deliver
+            manifest = campaign.manifest_for
+            source = root / "approved-plan.json"
+            source.write_text(json.dumps(schedule))
+            self.assertEqual(main(["submit-one-healthy", "--directory", str(root), "--plan", str(source)]), 0)
+            with (patch.object(campaign, "LinuxCameraRuntime", return_value=runtime),
+                  patch.object(campaign, "ScenarioRunner", side_effect=lambda lease, adapter, cancelled:
+                               ScenarioRunner(lease, adapter, clock, cancelled)),
+                  patch.object(campaign, "manifest_for", side_effect=lambda *args:
+                               dict(manifest(*args), provenance="synthetic"))):
+                campaign.CampaignService(camera, root)._run()
+            index = json.loads((root / schedule["campaign_id"] / "campaign-index.json").read_bytes())
+            self.assertEqual(index["state"], "finished")
+            self.assertEqual(len(callbacks.sent), 1)
+            self.assertEqual(len(responses), 1)
+            binding = callbacks.sent[0][1]["bindingId"]
+            record = json.loads((root / f"receipt-{binding}-completion_observed.json").read_bytes())
+            archive = browser / binding / "bundle.tar"
+            self.assertEqual(list(browser.rglob("*.tar")), [archive])
+            self.assertEqual(record["bundle_sha256"], hashlib.sha256(archive.read_bytes()).hexdigest())
+            from latency_fingerprinting.adapters.pixelated_measurement_samples import load_pixelated_measurement_samples
+            from latency_fingerprinting.models import ContextKey, WindowPhase
+
+            context = ContextKey.model_validate_json((archive.parent / "context.json").read_bytes())
+            raw = load_pixelated_measurement_samples(archive, context=context, phase=WindowPhase.BASELINE,
+                comparison_case_id=trial["run_id"], include_adoption_metadata=True)
+            self.assertEqual([raw.elapsed_start_ms, raw.elapsed_end_ms], record["browser_elapsed_ms"])
+            self.assertEqual(raw.adoption.run_id, trial["run_id"])
+            self.assertEqual(raw.adoption.effective_settings["targetBitrateKbps"], 700)
+            self.assertEqual(record["receiver_socket_id"], "paired-fixture")
+            self.assertEqual(record["healthy_bounds_ns"], [10_000_000_000, 40_000_000_000])
+            self.assertLessEqual(record["healthy_bounds_ns"][0], record["issued_ns"])
+            self.assertLess(record["issued_ns"], record["received_ns"])
+            self.assertLess(record["received_ns"], record["healthy_bounds_ns"][1])

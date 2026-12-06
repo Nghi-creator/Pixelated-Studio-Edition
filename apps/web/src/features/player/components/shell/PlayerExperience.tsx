@@ -1,3 +1,4 @@
+import type {PrivateHealthyHandler} from "../../../../lib/webrtc/transport/privateHealthySocket";
 import type { HealthyRecorderCallbacks } from "../../research/healthyRecorderCallbacks";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
@@ -59,12 +60,14 @@ function PlayerSectionLoading({ label }: { label: string }) {
 }
 
 export function PlayerExperience({
+  privateHealthyHandler,
   waitForHealthyRecorder = false,
   healthyRecorder,
   experience,
   gameId: id,
   researchConfig,
 }: {
+  privateHealthyHandler?: PrivateHealthyHandler;
   waitForHealthyRecorder?: boolean;
   healthyRecorder?: HealthyRecorderCallbacks;
   experience: PlayerExperienceKind;
@@ -136,6 +139,7 @@ export function PlayerExperience({
     stop,
     telemetry,
   } = useWebRTC(id || "", streamProfile, {
+    privateHealthyHandler,
     displayName,
     videoElementRef: videoRef,
     mode: playerMode,

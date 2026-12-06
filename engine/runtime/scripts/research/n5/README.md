@@ -22,7 +22,6 @@ peer, matching archive bytes, and receipt within the supplied healthy bounds.
 These timestamps use the camera monotonic clock. Comparing them to campaign
 offsets requires the runner's corresponding timeline origin.
 
-The player controller can reset and start browser/engine sampling, but its
-export hook downloads a TAR from UI state. A live handoff still needs a frozen
-snapshot tied to the accepted peer generation, the phase-local declaration and
-context, and an approved transfer to the capture owner's private archive slot.
+The [private operator preflight](../../../../../docs/research/n5/n5-experiment-export.md#unattended-local-operator-preflight)
+exercises the separate single-trial submission, generation-bound player and
+same-socket receipt. Ordinary campaign requests and player routes omit it.

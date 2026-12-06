@@ -57,3 +57,33 @@ export async function retainHealthyBrowserCapture({
     await rm(pending, {force: true});
   }
 }
+
+// The operator supplies a trusted directory, independently issued trial and
+// native export/context implementation. The renderer cannot select a path.
+export function privateHealthyWriter({directory, trial, isCurrent, exportSnapshot}) {
+  const accepted = receiverChallenge(trial.challenge);
+  if (trial.phase !== 'healthy' || !accepted) throw Error('issued healthy trial required');
+  const approved = {phase:'healthy', runId:trial.runId, sourceId:trial.sourceId, challenge:accepted};
+  return async snapshot => {
+    if (!isDeepStrictEqual(snapshot?.trial, approved)) throw Error('unexpected player trial');
+    return retainHealthyBrowserCapture({directory, phase:'healthy', challenge:accepted, isCurrent,
+      recordFresh: () => exportSnapshot(snapshot)});
+  };
+}
+
+// Install only on a dedicated operator page. exposeBinding identifies the
+// calling frame; the renderer supplies neither an output path nor a trial ID.
+export async function bindPrivateHealthyWriter(page, pageUrl, options) {
+  const url = new URL(pageUrl);
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ||
+      !['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+    throw Error('private loopback player URL required');
+  }
+  const frame = page.mainFrame();
+  const isCurrent = binding => !page.isClosed() && frame.url() === pageUrl && options.isCurrent(binding);
+  const retain = privateHealthyWriter({...options, isCurrent});
+  await page.exposeBinding('privateRetain', ({page:sender, frame:caller}, snapshot) => {
+    if (sender !== page || caller !== frame || caller.url() !== pageUrl) throw Error('unexpected player frame');
+    return retain(snapshot);
+  });
+}

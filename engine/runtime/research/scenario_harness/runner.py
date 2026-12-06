@@ -17,7 +17,7 @@ class ScenarioRunner:
         self.cancelled = cancelled
         self.used = False
 
-    def run(self, plan):
+    def run(self, plan, *, healthy_receipt=None):
         if self.used or not isinstance(plan, RunPlan):
             raise ValueError("single-use runner and approved immutable plan required")
         self.used = True
@@ -124,6 +124,8 @@ class ScenarioRunner:
                         deadline_ns,
                         t.origin + started + sum(plan.durations_ns[2:4]) + 10 * SECOND,
                     )
+                if phase == "healthy" and healthy_receipt is not None:
+                    healthy_receipt.open(t.origin + start, t.origin + end_target)
                 phase_budget = Budget(t, deadline_ns, self.cancelled)
                 while cursor < end_target:
                     phase_budget.check()
@@ -165,6 +167,8 @@ class ScenarioRunner:
                     )
                     previous, cursor = counters, observed
                 boundary = cursor
+                if phase == "healthy" and healthy_receipt is not None:
+                    healthy_receipt.finish(t.origin + boundary)
                 carried = previous
                 phases.append(
                     PhaseExecution(
@@ -184,6 +188,9 @@ class ScenarioRunner:
                     raise RunFailure("timeout")
             run_budget.check()
         except BaseException as exc:
+            if healthy_receipt is not None:
+                with suppress(Exception):
+                    healthy_receipt.cancel()
             status = "aborted"
             reason = (
                 exc.reason

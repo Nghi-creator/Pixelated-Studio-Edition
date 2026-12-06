@@ -112,10 +112,9 @@ camera uses its own monotonic deadline and checks actual healthy phase bounds
 when consuming the provisional reply. Browser elapsed milliseconds stay local.
 The socket identifier is private control data.
 
-Collection remains disabled. The campaign does not issue challenges automatically.
-The player export hook creates the tar for an explicit download. A future
-acquisition owner must arm a fresh capture on the bound browser generation and
-retain the exact frozen bytes for independent validation. A matching digest
+Collection is default-off. The dedicated private single-trial submission arms
+a fresh capture on the bound browser generation and retains the frozen bytes
+for independent validation. A matching digest
 establishes byte identity only. Before emitting any N2 window, pass those bytes
 through the raw reader and verify run, phase, revision, observed settings and
 browser interval against the trial. The receipt channel carries no archive.
@@ -226,13 +225,24 @@ the sealed snapshot once for the private export. Disconnect, timeout or host
 teardown invalidates the lease. Rerun the synthetic preflight above to exercise
 waiting, one-use admission, automatic completion and independent raw reading.
 
-For a Mac-hosted trial, the remaining integration is a private local host for
-the existing Linux in-process runner and browser. It must issue the challenge
-from the actual healthy phase, verify the current peer, deliver the sealed
-export and genuine context to the exclusive writer, and return the receipt
-through the same authenticated socket. The runner checks the exact bytes
-against its own timestamps. A fixture context or direct synthetic receipt
-cannot establish this. The normal campaign schedule lasts 140 seconds, with a
+The private operator host mounts the waiting player with
+`mountPrivateHealthyHost`. Its handler attaches to the negotiated socket and
+pins the connection generation, peer connection, socket identity and offer
+digest. The local orchestrator supplies the independent challenge/deadline
+predicate and an exporter for the sealed rows, original phase declaration and
+context. Install `bindPrivateHealthyWriter` on the dedicated Playwright page,
+bound to its exact loopback URL and main frame. The private writer reserves one
+challenge slot. After publication the player sends only the bounded digest and
+elapsed bounds over the issuing socket. The relay stamps sender identity.
+
+With an explicitly approved single-trial plan, the private campaign service
+entry point is `submit-one-healthy`. It uses a separate create-only inbox.
+The camera requires its process-scoped receipt capability and its private
+runner directory. Provision a private `browser` subdirectory there for the
+writer. The runner issues after it samples healthy start, enforces a deadline
+of at most 15 seconds, and consumes the exact private TAR against the measured
+healthy bounds. Cancellation consumes a pending challenge. A missing or
+mismatched archive fails the trial. The normal campaign schedule lasts 140 seconds, with a
 30-second healthy phase and zero stress workers for a healthy trial. Budget
 the full schedule and cleanup even though player collection lasts eight seconds.
 Use a separate headless browser profile and an owner-approved Mac-local private
@@ -249,3 +259,21 @@ PYTHONPATH=engine/runtime/tests/python:engine/runtime:../latency_fingerprinting/
 
 The synthetic runner uses an artificial clock. Its issue and completion records
 exercise ordering and custody. They cannot establish a Mac latency budget.
+
+
+To exercise the complete private host entry with synthetic inputs, run the
+following from the producer checkout. The fixture submits only to its temporary
+inbox. It uses the real campaign service, runner, signaling relay, player
+recorder, private writer and core reader with a simulated camera and socket
+transport. The headless browser loads an in-memory document.
+
+```sh
+PYTHONPATH=engine/runtime/tests/python:engine/runtime:../latency_fingerprinting/src \
+  N11_SYNTHETIC_PLAYER_TEST=1 python -m unittest scenarios.test_private_healthy_host
+```
+
+Before real admission verify the tested revisions and image, camera declaration
+and paired receiver, an owner-only Mac-local mount with compatible UID and
+permissions, and local-only handling of Chromium state, logs and artifacts.
+The host's issue/deadline predicate must reflect the runner's current lease.
+The browser clock cannot establish the runner deadline.

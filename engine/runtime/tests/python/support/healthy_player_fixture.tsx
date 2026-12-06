@@ -6,7 +6,8 @@ import { createDefaultResearchRunConfig } from "../../../../../apps/web/src/feat
 import { HealthyRecordingGeneration, bindHealthyPlayerRecorder } from "../../../scripts/research/n5/healthyRecordingGeneration.mjs";
 import { syntheticObservation } from "../../../scripts/research/n11/export/syntheticObservationFixture.mjs";
 
-import {preparePrivateHealthyPlayer} from "../../../scripts/research/n5/privateHealthyPlayer.mjs";
+import {bindPrivateHealthySocket} from "../../../../../apps/web/src/lib/webrtc/transport/privateHealthySocket";
+import {preparePrivateHealthyPlayer, mountPrivateHealthyHost} from "../../../scripts/research/n5/privateHealthyPlayer.mjs";
 
 const {trial, mode} = window.fixture;
 const raw = syntheticObservation().raw_observation;
@@ -20,6 +21,12 @@ const config = {...createDefaultResearchRunConfig(gameId), phase: mode === "wron
   warmupDurationMs: 0, recordingDurationMs: 60000};
 const launcher = mode === "operator" ? preparePrivateHealthyPlayer({...trial, gameId}) : undefined;
 let accepted;
+let hostProps;
+const events = new Map();
+const socket = {id:'paired-fixture', connected:true, on:(key, fn) => events.set(key,fn),
+  off:key => events.delete(key), emit:(key, value) => window.toRelay(key, value)};
+window.deliver = challenge => events.get('n5-browser-challenge')(challenge);
+
 window.accept = () => {
   accepted = launcher.accept(trial, sessionId, () => current);
   window.tick(0);
@@ -28,10 +35,14 @@ const root = createRoot(document.getElementById("root"));
 window.tick = (i) => {
   const row = raw.browser_samples[i];
   window.telemetry = {...row, connectionState: disconnected ? "disconnected" : "connected", lastUpdatedAt: mode === "cached" ? 0 : Date.now(), packetsLost: row.packetsLostTotal};
-  const props = accepted?.props ?? launcher?.waiting ?? {experience:"research", gameId, researchConfig:config,
+  const props = hostProps ?? accepted?.props ?? launcher?.waiting ?? {experience:"research", gameId, researchConfig:config,
     healthyRecorder:mode === "disabled" ? undefined : lease.callbacks};
   root.render(<MemoryRouter><PlayerExperience {...props}/></MemoryRouter>);
 };
+window.attachFixtureSocket = handler => bindPrivateHealthySocket({
+  socket, pc:{remoteDescription:{type:'answer'}}, activeConnectGeneration:1,
+  offeredSdp:'synthetic accepted offer', disposed:false,
+}, trial.challenge.peerId, sessionId, handler);
 window.fixtureSession = mode === "mismatch" ? "other-session" : sessionId;
 let pollIndex = 0;
 let lastPoll;
@@ -43,7 +54,7 @@ window.nextPoll = () => {
   if (pollIndex > 6) return Response.json(lastPoll);
   poll.capturedAt = new Date(Date.now() - (pollIndex <= 2 ? 10000 : 0)).toISOString();
   poll.sampleSequence = pollIndex;
-  if (launcher) poll.encoder.targetBitrateKbps = 700;
+  if (launcher || hostProps) poll.encoder.targetBitrateKbps = 700;
   lastPoll = poll;
   poll.encoder.updatedAt = poll.capturedAt;
   if (mode === "incomplete") throw Error("synthetic poll unavailable");
@@ -58,4 +69,12 @@ window.seal = async () => {
   if (!launcher) return lease.seal();
   return await accepted.finished ? accepted.seal() : null;
 };
-window.tick(0);
+if (mode === 'host') {
+  mountPrivateHealthyHost({...trial, gameId, retain:window.privateRetain,
+    isIssued:window.issuedForPlayer,
+    render: props => {
+      hostProps = props;
+      window.tick(0);
+    },
+  });
+} else window.tick(0);

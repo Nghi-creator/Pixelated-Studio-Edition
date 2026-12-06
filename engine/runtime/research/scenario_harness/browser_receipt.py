@@ -50,6 +50,14 @@ class BrowserReceipt:
             and peer.get("pipeline") is self.pipeline
         )
 
+    def is_current(self, peer, challenge, *, run_id, source_id):
+        """Private operator lease check using the same monotonic clock as issue/receive."""
+        with self.lock:
+            return bool(self.pending and self.reply is None and self.owns(peer) and
+                        self.pending[1:3] == (run_id, source_id) and self.clock() < self.pending[4] and
+                        challenge == dict(peerId=self.peer_id, offerHash=self.offer_hash,
+                                          bindingId=self.pending[0]))
+
     def issue(self, peer, *, run_id, source_id, phase, deadline_ns):
         """Control-thread seam for one already-open healthy phase; caller owns its end."""
         with self.lock:

@@ -1,3 +1,4 @@
+import type {PrivateHealthyHandler} from "./transport/privateHealthySocket";
 export type LobbyRole = "host" | "player" | "spectator";
 
 export type LobbyParticipant = {
@@ -46,6 +47,7 @@ export type WebRTCResearchEventName =
   | "stream_playing";
 
 export type UseWebRTCOptions = {
+  privateHealthyHandler?: PrivateHealthyHandler;
   videoElementRef?: { current: HTMLVideoElement | null };
   displayName?: string;
   mode?: WebRTCMode;

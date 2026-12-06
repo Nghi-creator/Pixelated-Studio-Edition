@@ -12,7 +12,7 @@ from research.tracing.camera_trace_config import TraceConfig
 from research.tracing.camera_trace_control import PeerRecordingControl
 
 from research.scenario_harness.camera_runtime import Availability, LinuxCameraRuntime, WorkloadDeclaration
-from research.scenario_harness.campaign_plan import decode, validate
+from research.scenario_harness.campaign_plan import decode, require_one_healthy, validate
 from research.scenario_harness.contracts import PHASES, SECOND, Budget, RunPlan, Timeline
 from research.scenario_harness.export import experiment_bundle_bytes, write_experiment_bundle
 from research.scenario_harness.lease import RuntimeLease
@@ -23,7 +23,11 @@ from research.scenario_harness.pacing_runtime import PacingCameraRuntime
 from research.scenario_harness.runner import ScenarioRunner
 
 
-def read_private(directory, name):
+SUBMISSIONS = {"submit": "request.json", "submit-overhead": "overhead-request.json",
+               "submit-one-healthy": "private-healthy-request.json"}
+
+
+def read_private(directory, name, *, max_bytes=65536):
     parent = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         info = os.fstat(parent)
@@ -40,8 +44,8 @@ def read_private(directory, name):
             ):
                 raise ValueError("private regular campaign file required")
             with os.fdopen(fd, "rb", closefd=False) as source:
-                data = source.read(65537)
-            if len(data) > 65536:
+                data = source.read(max_bytes + 1)
+            if len(data) > max_bytes:
                 raise ValueError("campaign input exceeds bound")
             return data
         finally:
@@ -109,8 +113,10 @@ class CampaignExecutor:
         self.camera, self.directory, self.cancelled = camera, Path(directory), cancelled
         self.runtime_factory = runtime_factory
 
-    def run(self, campaign):
+    def run(self, campaign, *, healthy_receipt=None):
         validate(campaign)
+        if healthy_receipt is not None:
+            require_one_healthy(campaign)
         with RuntimeLease(self.directory) as lease:
             destination = self.directory / campaign["campaign_id"]
             destination.mkdir(mode=0o700)  # Never overwrite/replay a prior acquisition schedule.
@@ -135,6 +141,7 @@ class CampaignExecutor:
                         index["state"] = "source_unavailable"
                         break
                     peer_id = peers[0]
+                    approved_peer = self.camera.peers[peer_id] if healthy_receipt is not None else None
                     plan = RunPlan(
                         trial["run_id"],
                         "host_contention" if trial["scenario"] == "host_contention" else "healthy",
@@ -183,7 +190,8 @@ class CampaignExecutor:
                     runner = ScenarioRunner(lease, runtime, cancelled=self.cancelled)
                     if isinstance(runtime, PacingCameraRuntime):
                         runtime.offset = runner.timeline.offset
-                    execution = runner.run(plan)
+                    phase_receipt = healthy_receipt(approved_peer, trial) if healthy_receipt else None
+                    execution = runner.run(plan, healthy_receipt=phase_receipt)
                     if trial["scenario"] == "render_capture_slowdown":
                         payload = pacing_bundle_bytes(
                             declaration,
@@ -268,7 +276,7 @@ class CampaignService:
         # One submission per camera lifetime avoids ambiguous replay or automatic recovery.
         while not self.shutdown.wait(0.2):
             requests = []
-            for name in ("request.json", "overhead-request.json"):
+            for name in SUBMISSIONS.values():
                 try:
                     requests.append((name, read_private(self.directory, name)))
                 except FileNotFoundError:
@@ -282,7 +290,12 @@ class CampaignService:
                     raise ValueError("one immutable request required")
                 name, request = requests[0]
                 campaign = decode(request)
-                if name == "overhead-request.json":
+                if name == SUBMISSIONS["submit-one-healthy"]:
+                    from research.scenario_harness.private_healthy_host import run_private_healthy
+
+                    run_private_healthy(self.camera, self.directory, campaign, self.directory / "browser",
+                                        cancelled=self.cancelled)
+                elif name == "overhead-request.json":
                     from research.scenario_harness.overhead import run_overhead
 
                     run_overhead(self.camera, self.directory, campaign, self.cancelled)

@@ -92,3 +92,24 @@ test('private launcher consumes a rejected attempt and cannot arm another run', 
     assert.throws(() => host.accept(approved, 'session', () => true), /already consumed/);
   }
 });
+
+test('private writer rejects other frames, wrong trial identity and a revoked runner lease', async () => {
+  const {bindPrivateHealthyWriter} = await import('./healthyBrowserCapture.mjs');
+  const url = 'http://127.0.0.1/private-player';
+  let location = url, receive;
+  const frame = {url:() => location};
+  const page = {mainFrame:() => frame, isClosed:() => false,
+    exposeBinding:async (_name, callback) => { receive = callback; }};
+  const approved = trial();
+  let exports = 0;
+  const options = {trial:approved, isCurrent:() => false, exportSnapshot:() => { exports++; }};
+  await assert.rejects(bindPrivateHealthyWriter(page, 'https://example.com/player', options), /loopback/);
+  await bindPrivateHealthyWriter(page, url, options);
+  assert.throws(() => receive({page, frame:{}}, {}), /unexpected player frame/);
+  location += '?other';
+  assert.throws(() => receive({page, frame}, {}), /unexpected player frame/);
+  location = url;
+  await assert.rejects(receive({page, frame}, {trial:{...approved, runId:'other'}}), /unexpected player trial/);
+  await assert.rejects(receive({page, frame}, {trial:approved}), /no longer current/);
+  assert.equal(exports, 0);
+});

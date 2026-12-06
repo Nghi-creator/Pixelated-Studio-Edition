@@ -72,6 +72,13 @@ def validate(value):
     return value
 
 
+def require_one_healthy(campaign):
+    trials = campaign["trials"]
+    if (len(trials) != 1 or trials[0]["scenario"] != "healthy" or
+            trials[0]["assignment"] != "engineering" or trials[0]["repeat_index"] != 1):
+        raise ValueError("one healthy engineering trial required")
+
+
 def decode(data):
     if len(data) > 65536:
         raise ValueError("campaign plan exceeds bound")
