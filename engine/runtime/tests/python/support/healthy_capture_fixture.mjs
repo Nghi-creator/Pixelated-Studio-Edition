@@ -79,7 +79,7 @@ if (process.argv[3] === 'host') {
     return readSync(descriptor, answer, 0, 1, null) === 1 && answer[0] === 49;
   }
   const install = async (page, url) => {
-    const sessionId = 'native_acceptance', gameId = 'frozen-bubble-fixture';
+    const sessionId = 'native_acceptance', gameId = 'frozen-bubble';
     const streamProfile = {id:'performance', fps:30, bitrateKbps:700};
     const metadata = {schemaVersion:1, runId, sessionId, game:{id:gameId}, scenario:'localhost',
       playerMode:'host', status:'playing', streamProfile};

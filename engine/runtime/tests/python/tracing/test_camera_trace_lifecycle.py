@@ -80,6 +80,7 @@ class LifecycleTests(unittest.TestCase):
 
         namespace = {
             "campaign_service": None,
+            "N5_RECEIPT": None,
             "RECEIVERS": None,
             "WORKERS": None,
             "peers": peers,

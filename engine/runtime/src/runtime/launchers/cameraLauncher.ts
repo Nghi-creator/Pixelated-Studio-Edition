@@ -1,5 +1,8 @@
-import type { spawn } from "child_process";
+import type { spawn, StdioOptions } from "child_process";
 import type { StreamProfile } from "../../signaling/start-game/startGameHandlers";
+
+import { Duplex } from "node:stream";
+import type { PrivateNativeExecution } from "./privateNativeExecution";
 
 type IceServer = {
   credential?: string;
@@ -8,6 +11,7 @@ type IceServer = {
 };
 
 type LaunchCameraBridgeOptions = {
+  privateExecution?: PrivateNativeExecution;
   cameraPath: string;
   cameraPeerStatePath: string;
   cameraTelemetryStatePath: string;
@@ -31,7 +35,12 @@ export function launchCameraBridge(options: LaunchCameraBridgeOptions) {
   } = options;
 
   console.log("[Engine] Starting Python WebRTC Camera Bridge...");
-  return spawnProcess("python3", ["-u", cameraPath], {
+  const tracker = options.privateExecution;
+  const pinned = tracker?.snapshot();
+  const args = ["-u", cameraPath];
+  if (tracker) args.push("--private-native-witness-fd=3");
+  const child = spawnProcess("python3", args, {
+    ...(tracker ? {stdio: ["pipe", "pipe", "pipe", "pipe"] satisfies StdioOptions} : {}),
     env: {
       ...process.env,
       ...(process.env.PIXELATED_N5_CAMPAIGN_DIRECTORY
@@ -46,4 +55,16 @@ export function launchCameraBridge(options: LaunchCameraBridgeOptions) {
       PIXELATED_STREAM_PROFILE: JSON.stringify(streamProfile || {}),
     },
   });
+  if (tracker) {
+    const channel = child.stdio[3];
+    if (channel instanceof Duplex) {
+      channel.on("error", () => channel.destroy());
+      channel.on("data", (request: Buffer) => {
+        if (request.length !== 1 || request[0] !== 1) { channel.destroy(); return; }
+        const current = tracker.snapshot();
+        channel.write(JSON.stringify(current === pinned ? current : null) + "\n");
+      });
+    }
+  }
+  return child;
 }

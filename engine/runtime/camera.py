@@ -31,6 +31,10 @@ from gi.repository import GLib, Gst, GstSdp, GstWebRTC
 sio = socketio.Client()
 Gst.init(None)
 
+if "--private-native-witness-fd=3" in sys.argv[1:]:
+    from research.scenario_harness.native_execution_channel import native_execution_reader
+    private_native_execution = native_execution_reader(3)
+
 SESSION_ID = os.environ.get('PIXELATED_SESSION_ID', 'default-session')
 ENGINE_TOKEN = os.environ.get('PIXELATED_ENGINE_TOKEN', '')
 ICE_SERVERS = os.environ.get('PIXELATED_ICE_SERVERS', '[]')

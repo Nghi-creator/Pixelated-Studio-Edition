@@ -1,3 +1,4 @@
+/* global window -- Playwright evaluates browser callbacks in the isolated player. */
 // The only document is served from memory. All other requests are blocked.
 import {EventEmitter} from 'node:events';
 import assert from 'node:assert/strict';

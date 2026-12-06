@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 from research.scenario_harness.campaign import CampaignExecutor, read_private
@@ -59,6 +60,30 @@ class PrivateRunnerWitness(HealthyPhaseReceipt):
             raise ValueError("only synthetic runner preflight is enabled")
         # Freeze the independently created campaign declaration before the phase opens.
         self.declaration = json_bytes(declaration)
+        if declaration["workload_id"] != "workload-1202" or declaration["seed"] != 7:
+            raise ValueError("approved native workload and seed required")
+        self.native_source = getattr(camera, "private_native_execution", None)
+        if not callable(self.native_source):
+            raise ValueError("private launcher capability required")
+        self.execution = self.native_source()
+        if (not isinstance(self.execution, dict) or self.execution.get("sessionId") != self.session
+                or self.execution.get("manifestId") != "frozen-bubble"
+                or self.execution.get("packageName") != "frozen-bubble"
+                or self.execution.get("executable") != "/usr/games/frozen-bubble"
+                or self.execution.get("args") != ["--fullscreen"]
+                or self.execution.get("packageVersion") != "2.212-13+b1"
+                or not re.fullmatch(r"[a-f0-9]{64}", self.execution.get("executableSha256", ""))
+                or not re.fullmatch(r"[a-f0-9-]{36}", self.execution.get("launchId", ""))):
+            raise ValueError("approved native execution required")
+        self.execution = json_bytes(self.execution)
+
+    def check_execution(self):
+        if self.camera.SESSION_ID != self.session or json_bytes(self.native_source()) != self.execution:
+            raise ValueError("native execution ended or changed")
+
+    def open(self, start, end_target):
+        self.check_execution()
+        super().open(start, end_target)
 
     def finish(self, end):
         binding = self.binding
@@ -78,9 +103,15 @@ class PrivateRunnerWitness(HealthyPhaseReceipt):
                 or acquisition.get("trial") != trial
                 or acquisition.get("version") != "pixelated-private-healthy-acquisition-v1"):
             raise ValueError("private phase disagrees with camera session or runner issuance")
+        if not acquisition.get("browser") or any(row.get("gameId") != "frozen-bubble"
+                                                  for row in acquisition["browser"]):
+            raise ValueError("player game differs from native execution")
+        self.check_execution()
         super().finish(end)
         completion = json.loads(read_private(directory, f"receipt-{binding}-completion_observed.json"))
-        record = dict(schema_version="n11-private-runner-witness-v1", provenance="synthetic_preflight",
+        self.check_execution()
+        record = dict(schema_version="n11-private-runner-witness-v2", native_execution=json.loads(self.execution),
+                      provenance="synthetic_preflight",
                       camera_session=self.session, trial=trial, declaration=json.loads(self.declaration),
                       phase_sha256=phase_digest, bundle_sha256=completion["bundle_sha256"],
                       issued_ns=issued["issued_ns"], deadline_ns=issued["deadline_ns"],

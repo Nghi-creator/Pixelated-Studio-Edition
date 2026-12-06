@@ -13,7 +13,8 @@ import {mountPrivateHealthyOperator} from "../../../scripts/research/n5/privateH
 
 const {trial, mode} = window.fixture;
 const raw = syntheticObservation().raw_observation;
-const {sessionId, gameId} = raw.browser_samples[0];
+const {sessionId} = raw.browser_samples[0];
+const gameId = mode === "host" ? "frozen-bubble" : raw.browser_samples[0].gameId;
 let current = true;
 let disconnected = false;
 const owner = new HealthyRecordingGeneration();

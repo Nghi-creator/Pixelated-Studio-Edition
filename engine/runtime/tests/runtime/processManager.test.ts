@@ -7,7 +7,10 @@ import test from "node:test";
 import { createProcessManager } from "../../src/runtime/processes/processManager";
 import { RETROARCH_CONFIG_PATH } from "../../src/runtime/runtimePaths";
 
+import { PrivateNativeExecution } from "../../src/runtime/launchers/privateNativeExecution";
+
 class FakeChildProcess extends EventEmitter {
+  stdio = [];
   killed = false;
   stdout = new EventEmitter();
   stderr = new EventEmitter();
@@ -19,6 +22,7 @@ class FakeChildProcess extends EventEmitter {
 }
 
 function createManager(options: {
+  privateExecution?: PrivateNativeExecution;
   fileExists?: (path: string) => boolean;
   spawned?: { args: string[]; command: string }[];
   spawnChild?: FakeChildProcess;
@@ -30,6 +34,7 @@ function createManager(options: {
   return {
     child,
     manager: createProcessManager({
+      privateExecution: options.privateExecution,
       cameraPath: "/app/camera.py",
       cameraPeerStatePath: "/tmp/camera-peers.json",
       cameraTelemetryStatePath: "/tmp/camera-telemetry.json",
@@ -228,4 +233,23 @@ test("runtime shutdown terminates the active game and clears its session", () =>
   assert.equal(child.killed, true);
   assert.equal(manager.getActiveSessionId(), null);
   assert.equal(manager.getRuntimeState().retroarchProcess, null);
+});
+
+
+test("camera restart revokes the private launch even when the game remains alive", () => {
+  const tracker = new PrivateNativeExecution((command) => {
+    if (command === "-S") return "frozen-bubble: /usr/games/frozen-bubble";
+    if (command === "-W") return "install ok installed|2.212-13+b1";
+    return "d41d8cd98f00b204e9800998ecf8427e  usr/games/frozen-bubble";
+  }, () => Buffer.alloc(0));
+  const game = Object.assign(new FakeChildProcess(), {pid: 42, exitCode: null, signalCode: null,
+    spawnfile: "/usr/games/frozen-bubble", spawnargs: ["/usr/games/frozen-bubble", "--fullscreen"]});
+  const {manager} = createManager({privateExecution: tracker, spawnChildren: [game, new FakeChildProcess()]});
+  manager.bootGame("frozen-bubble", "session-native", {runtimeId: "debian-native-v1"});
+  game.emit("spawn");
+  assert.ok(tracker.snapshot());
+  manager.restartStream("session-native");
+  assert.equal(game.killed, false);
+  assert.equal(tracker.snapshot(), null);
+  manager.cleanupActiveSession("session-native");
 });

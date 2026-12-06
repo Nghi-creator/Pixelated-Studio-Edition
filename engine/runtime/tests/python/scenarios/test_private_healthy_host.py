@@ -85,7 +85,7 @@ class PrivateHealthyHostTests(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("N11_SYNTHETIC_PLAYER_TEST") == "1", "headless Chromium preflight")
     def test_one_phase_to_one_socket_to_private_archive(self):
-        for fault in (None, "camera session", "changed phase bytes"):
+        for fault in (None, "camera session", "changed phase bytes", "wrong version", "wrong executable", "changed executable", "no spawn", "exit", "replace"):
             with self.subTest(fault=fault):
                 self.run_private_entry(fault)
 
@@ -106,10 +106,20 @@ class PrivateHealthyHostTests(unittest.TestCase):
             handlers.update(N5_RECEIPT=link, peers={"peer": peer})
             camera = SimpleNamespace(peers=handlers["peers"], N5_RECEIPT=link, SESSION_ID="native_acceptance",
                 issue_browser_receipt=handlers["issue_browser_receipt"],
-                N5_WORKLOAD_DECLARATION=WorkloadDeclaration("workload-1", 7, "26.4.0"))
+                N5_WORKLOAD_DECLARATION=WorkloadDeclaration("workload-1202", 7, "26.4.0"))
             if fault == "camera session":
                 camera.SESSION_ID = "different-camera-session"
             schedule = plan()
+            schedule["workload_id"] = "workload-1202"
+            script = Path(__file__).resolve().parents[1] / "support/private_native_fixture.mjs"
+            native = self.enterContext(subprocess.Popen(["node", script, str(fault)],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True))
+            self.addCleanup(native.stdin.close)
+            def native_query(command="snapshot"):
+                native.stdin.write(command + "\n")
+                native.stdin.flush()
+                return json.loads(native.stdout.readline())
+            camera.private_native_execution = native_query
             trial = schedule["trials"][0]
             class Fixture(Runtime):
                 frozen_recordings = ()
@@ -150,6 +160,8 @@ class PrivateHealthyHostTests(unittest.TestCase):
                 if fault == "changed phase bytes":
                     with (browser / challenge["bindingId"] / "acquisition.json").open("ab") as phase_file:
                         phase_file.write(b" ")
+                if fault in ("exit", "replace"):
+                    native_query(fault)
                 reply = json.loads(result.stdout)
                 responses.append(reply)
                 handlers["on_browser_receipt"](reply)
@@ -182,6 +194,7 @@ class PrivateHealthyHostTests(unittest.TestCase):
             self.assertEqual(witness["provenance"], "synthetic_preflight")
             self.assertEqual(witness["phase_sha256"], hashlib.sha256(phase_bytes).hexdigest())
             self.assertEqual(witness["bundle_sha256"], record["bundle_sha256"])
+            self.assertEqual(witness["native_execution"], native_query())
             self.assertEqual(witness["camera_session"], camera.SESSION_ID)
             self.assertEqual(witness["declaration"]["workload_id"], schedule["workload_id"])
             self.assertEqual(witness["declaration"]["runtime"]["gst_version"], "1.28.2")

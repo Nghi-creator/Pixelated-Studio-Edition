@@ -326,9 +326,20 @@ one approved attempt, entirely on the operator machine:
 | Camera and runner | Match the approved session to the accepted offer and peer/pipeline generation; retain one run/source/challenge, issued/deadline/receipt times, healthy bounds, observed GStreamer/runtime and fixed encoder profile. The current witness records the runtime declaration. Verification of the encoder profile must also use the underlying camera evidence. |
 | Receiver and independent reviewer | Match negotiated session and socket to the runner, preserve unfiltered decoded polls, emitted events, per-source origins and bytes. Hash the phase against its writer declaration in the TAR and the independent witness. Hash the exact TAR against runner completion. Inspect the raw bundle and verify whole-phase coverage without translating browser wall-clock times into runner monotonic time. |
 
-Before specifying a genuine exporter, settle whether the named operator's
-declaration of a preloaded game is sufficient for workload identity or whether
-the native launcher's session-bound execution record is required. Record the
-authority and its limits in a separate reviewed contract version. Even an
-approved mapping needs a separate one-attempt execution capability and review
-of the pinned local runtime. A synthetic witness or TAR remains inspection-only.
+The private route requires an execution record from the native launcher. The
+isolated host can inject a PrivateNativeExecution capability into its process
+manager. It checks the configured executable against the installed Debian
+package owner, version and package file checksum, and retains its SHA-256.
+A successful child spawn with the exact executable and arguments establishes
+a fresh launch identity. Session cleanup, stream restart, process replacement,
+child error or exit invalidates it. This assumes the approved native image and
+its executable and package database remain immutable through the trial.
+
+Only an opted-in camera child inherits the local execution-query descriptor.
+It is pinned to the launch present when that camera starts. Runner witness v2
+requires the same launcher record before issuance and at completion, and joins
+it to the dedicated camera session and the healthy player game ID. Both the
+witness and the private TAR remain synthetic in preflight. Before a genuine
+trial, verify the exact native image and tools on the Mac and review a separate
+one-attempt live capability. A launcher receipt attests process execution;
+frame contents and the gameplay scene require their own evidence if claimed.
