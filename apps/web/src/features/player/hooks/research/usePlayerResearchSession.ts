@@ -19,6 +19,7 @@ import type { useResearchRunState } from "./useResearchRunState";
 type ResearchRunState = ReturnType<typeof useResearchRunState>;
 
 export function usePlayerResearchSession({
+  waitForHealthyRecorder = false,
   healthyRecorder,
   experience,
   firstFrameObserved,
@@ -34,6 +35,7 @@ export function usePlayerResearchSession({
   streamProfileId,
   telemetry,
 }: {
+  waitForHealthyRecorder?: boolean;
   healthyRecorder?: HealthyRecorderCallbacks;
   experience: PlayerExperience;
   firstFrameObserved: boolean;
@@ -107,10 +109,11 @@ export function usePlayerResearchSession({
   const controller = useResearchRunController({
     config,
     currentProfileId: streamProfileId,
-    enabled: experience === "research",
+    enabled: experience === "research" && (!waitForHealthyRecorder || Boolean(healthyRecorder)),
     firstFrameObserved,
     getCompletionSnapshot,
     isConnectionReady:
+      (!waitForHealthyRecorder || Boolean(bound)) &&
       status === "playing" &&
       telemetry.connectionState === "connected" &&
       telemetry.iceConnectionState === "connected",

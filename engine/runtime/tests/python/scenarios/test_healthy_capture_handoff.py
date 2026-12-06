@@ -25,6 +25,11 @@ class HealthyHandoffTests(unittest.TestCase):
     def test_player_archive_matches_independent_runner_records(self):
         self.check_handoff("valid")
 
+    @unittest.skipUnless(os.environ.get("N11_SYNTHETIC_PLAYER_TEST") == "1",
+                         "optional unattended operator preflight")
+    def test_unattended_operator_handoff(self):
+        self.check_handoff("operator")
+
     def check_handoff(self, mode=None):
         with tempfile.TemporaryDirectory() as directory:
             runner = Path(directory, "runner")
@@ -92,9 +97,9 @@ class HealthyHandoffTests(unittest.TestCase):
             self.assertEqual(completion["bundle_sha256"], reply["bundleSha256"])
 
             if mode:
-                self.check_core_reader(slot / "bundle.tar", run_id, browser_times, archive)
+                self.check_core_reader(slot / "bundle.tar", run_id, browser_times, archive, mode)
 
-    def check_core_reader(self, archive_path, run_id, expected_times, archive):
+    def check_core_reader(self, archive_path, run_id, expected_times, archive, mode):
         from latency_fingerprinting.adapters.pixelated_bundle_contract import READABLE_FILES
         from latency_fingerprinting.adapters.pixelated_measurement_samples import load_pixelated_measurement_samples
         from latency_fingerprinting.models import ContextKey, WindowPhase
@@ -107,7 +112,7 @@ class HealthyHandoffTests(unittest.TestCase):
         self.assertEqual((raw.elapsed_start_ms, raw.elapsed_end_ms), (expected_times[0], expected_times[-1]))
         self.assertEqual((raw.adoption.run_id, raw.adoption.bundle_schema_version), (run_id, "2"))
         settings = raw.adoption.effective_settings
-        self.assertEqual((settings["targetFps"], settings["targetBitrateKbps"]), (30, 1500))
+        self.assertEqual((settings["targetFps"], settings["targetBitrateKbps"]), (30, 700 if mode == "operator" else 1500))
         member_digest = hashlib.sha256()
         with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
             for name in sorted(READABLE_FILES.intersection(tar.getnames())):

@@ -42,8 +42,16 @@ export async function playerSnapshot(trial, mode) {
     await page.goto('https://fixture.invalid/player');
     await page.evaluate(input => {window.fixture=input}, {trial, mode});
     await page.clock.install({time:new Date('2026-11-02T00:00:00Z')});
-    await page.clock.pauseAt(new Date('2026-11-02T00:00:01Z'));
+    await page.clock.pauseAt(new Date('2026-11-02T01:00:00Z'));
     await page.addScriptTag({content:result.outputFiles[0].text});
+    if (mode === 'operator') {
+      await page.clock.runFor(9000);
+      assert.equal(await page.getByText('Waiting for connected stream',{exact:true}).count() +
+        await page.getByText('Preparing capture',{exact:true}).count(), 1);
+      assert.equal(await page.getByRole('button',{name:'Stop',exact:true}).count(), 0);
+      await page.evaluate(() => window.accept());
+      await assert.rejects(page.evaluate(() => window.accept()), /already consumed/);
+    }
     for (let i=0; i<15 && !await page.getByRole('button',{name:'Stop',exact:true}).count(); i++) {
       await page.clock.runFor(20);
     }
@@ -56,7 +64,10 @@ export async function playerSnapshot(trial, mode) {
       await page.clock.runFor(1);
       if (i===3) await page.evaluate(() => window.revoke());
     }
-    if (mode === 'cancel') {
+    if (mode === 'operator') {
+      await page.clock.runFor(1100);
+      assert.equal(await page.getByText('Completed',{exact:true}).count(), 1);
+    } else if (mode === 'cancel') {
       await page.getByRole('button',{name:'Cancel research run',exact:true}).evaluate(button => button.click());
     } else if (mode !== 'disconnect') {
       await stop.evaluate(button => button.click());

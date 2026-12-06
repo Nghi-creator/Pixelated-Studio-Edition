@@ -205,3 +205,47 @@ the player completion control, exclusive private writer, independent Python
 runner and the core raw reader. Its fixture-only exporter supplies the context
 and phase declaration. Actual relay delivery and real provenance require a
 separate authorized trial.
+
+#### Unattended local operator preflight
+
+Use the preparation-only campaign command `prepare-one-healthy` with the
+predeclared 32-hex source ID, both Git revisions, campaign/workload aliases,
+observed Node version and a fresh private output path. It writes one engineering
+trial, `run-1`, and refuses to replace an existing plan. Ordinary `prepare`
+builds a multi-trial schedule.
+
+A private player host imports `preparePrivateHealthyPlayer` from
+`engine/runtime/scripts/research/n5/privateHealthyPlayer.mjs`. Mount
+`PlayerExperience` once with its waiting props. On the authenticated runner
+challenge, match the approved trial and the already connected peer, offer and
+session. Call `accept` with the current-generation/deadline predicate and
+re-render that same component with the returned props. Await its `finished` signal
+under the runner deadline and call `seal` only on successful completion. The controller waits for
+readiness and records the performance profile (30 fps, 700 kbps nominal) for eight seconds, then completes automatically. Consume
+the sealed snapshot once for the private export. Disconnect, timeout or host
+teardown invalidates the lease. Rerun the synthetic preflight above to exercise
+waiting, one-use admission, automatic completion and independent raw reading.
+
+For a Mac-hosted trial, the remaining integration is a private local host for
+the existing Linux in-process runner and browser. It must issue the challenge
+from the actual healthy phase, verify the current peer, deliver the sealed
+export and genuine context to the exclusive writer, and return the receipt
+through the same authenticated socket. The runner checks the exact bytes
+against its own timestamps. A fixture context or direct synthetic receipt
+cannot establish this. The normal campaign schedule lasts 140 seconds, with a
+30-second healthy phase and zero stress workers for a healthy trial. Budget
+the full schedule and cleanup even though player collection lasts eight seconds.
+Use a separate headless browser profile and an owner-approved Mac-local private
+directory mounted in the runner. Verify local-only services, permissions,
+storage and backup/sync policy before admitting a real trial.
+
+Run only the unattended operator preflight from the Pixelated checkout:
+
+```sh
+PYTHONPATH=engine/runtime/tests/python:engine/runtime:../latency_fingerprinting/src \
+  N11_SYNTHETIC_PLAYER_TEST=1 python -m unittest \
+  scenarios.test_healthy_capture_handoff.HealthyHandoffTests.test_unattended_operator_handoff
+```
+
+The synthetic runner uses an artificial clock. Its issue and completion records
+exercise ordering and custody. They cannot establish a Mac latency budget.

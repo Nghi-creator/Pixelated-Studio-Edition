@@ -59,11 +59,13 @@ function PlayerSectionLoading({ label }: { label: string }) {
 }
 
 export function PlayerExperience({
+  waitForHealthyRecorder = false,
   healthyRecorder,
   experience,
   gameId: id,
   researchConfig,
 }: {
+  waitForHealthyRecorder?: boolean;
   healthyRecorder?: HealthyRecorderCallbacks;
   experience: PlayerExperienceKind;
   gameId: string | undefined;
@@ -174,6 +176,7 @@ export function PlayerExperience({
 
   const shareInvite = usePlayerShareInvite({ location, sessionId, shareContext });
   const researchSession = usePlayerResearchSession({
+    waitForHealthyRecorder,
     healthyRecorder,
     experience,
     firstFrameObserved: visibleFrameGameId === id,

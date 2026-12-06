@@ -80,3 +80,15 @@ test('a malformed engine poll consumes only its own player generation', () => {
   assert.equal(next.seal().engine.length, 2);
   assert.equal(next.seal(), null);
 });
+
+test('private launcher consumes a rejected attempt and cannot arm another run', async () => {
+  const {preparePrivateHealthyPlayer} = await import('./privateHealthyPlayer.mjs');
+  const approved = trial();
+  for (const [input, current] of [[{...approved, sourceId:'f'.repeat(32)}, true],
+    [{...approved, runId:'other'}, true], [{...approved, phase:'degraded'}, true], [approved, false]]) {
+    const host = preparePrivateHealthyPlayer({...approved, gameId:'fixture'});
+    assert.equal(host.waiting.healthyRecorder, undefined);
+    assert.throws(() => host.accept(input, 'session', () => current), /current approved trial/);
+    assert.throws(() => host.accept(approved, 'session', () => true), /already consumed/);
+  }
+});

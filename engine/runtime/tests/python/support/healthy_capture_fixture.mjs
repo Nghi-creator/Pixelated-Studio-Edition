@@ -48,8 +48,11 @@ const reply = await retainHealthyBrowserCapture({
     const events = [];
     const summary = createResearchRunSummary({samples, engineSamples, events, runId, sessionId,
       generatedAt: recordedAt, requiresComputeTelemetry: true});
+    const streamProfile = process.argv[3] === 'operator'
+      ? {id:'performance', fps:30, bitrateKbps:700}
+      : {id:'balanced', fps:30, bitrateKbps:1500};
     const metadata = {schemaVersion: 1, runId, sessionId, game: {id: gameId}, scenario: 'localhost',
-      playerMode: 'host', status: 'playing', streamProfile: {id:'balanced', fps:30, bitrateKbps:1500}};
+      playerMode: 'host', status: 'playing', streamProfile};
     const files = createResearchRunExportArtifacts({samples, engineSamples, events, runId, phase,
       comparisonCaseId: runId, recordedAt, graphPng: null, metadataJson: JSON.stringify(metadata),
       summaryJson: JSON.stringify(summary)});

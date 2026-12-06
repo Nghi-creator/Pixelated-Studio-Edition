@@ -12,7 +12,7 @@ from research.scenario_harness.manifest_export import json_bytes
 from research.scenario_harness.output import write_atomic
 
 
-def prepare(args):
+def scheduled_trials(args):
     trials = []
     for assignment in ("engineering",) if args.overhead else ("reference", "held_out_query"):
         for scenario in ("healthy",) if args.overhead else SCENARIOS:
@@ -26,6 +26,15 @@ def prepare(args):
                         repeat_index=repeat,
                     )
                 )
+    return trials
+
+
+def prepare(args):
+    if args.command == "prepare-one-healthy":
+        trials = [dict(run_id="run-1", source_id=args.source_id, scenario="healthy",
+                       assignment="engineering", repeat_index=1)]
+    else:
+        trials = scheduled_trials(args)
     plan = dict(
         schema_version="n5-campaign-plan-v1",
         campaign_id=args.campaign_id,
@@ -42,23 +51,27 @@ def prepare(args):
     decode(payload)
     if args.output.exists():
         raise ValueError("plan already exists")
-    write_atomic(args.output, payload)
+    write_atomic(args.output, payload, create_only=True)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    plan = commands.add_parser("prepare")
-    plan.add_argument("--output", required=True, type=Path)
-    plan.add_argument("--campaign-id", default="campaign-1")
-    plan.add_argument("--core-version", required=True)
-    plan.add_argument("--producer-version", required=True)
-    plan.add_argument("--node-version", required=True)
-    plan.add_argument("--workload-id", default="workload-1")
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--output", required=True, type=Path)
+    common.add_argument("--campaign-id", default="campaign-1")
+    common.add_argument("--core-version", required=True)
+    common.add_argument("--producer-version", required=True)
+    common.add_argument("--node-version", required=True)
+    common.add_argument("--workload-id", default="workload-1")
+    common.add_argument("--seed", type=int, default=7)
+    plan = commands.add_parser("prepare", parents=[common])
     plan.add_argument("--workers", type=int, choices=range(1, 9), default=1)
     plan.add_argument("--overhead", action="store_true")
-    plan.add_argument("--seed", type=int, default=7)
     plan.add_argument("--repeats", type=int, choices=range(1, 5), default=3)
+    single = commands.add_parser("prepare-one-healthy", parents=[common])
+    single.add_argument("--source-id", required=True)
+    single.set_defaults(workers=1)  # Manifest limit. Healthy trials always use zero workers.
     for name in ("submit", "submit-overhead", "cancel", "clear-request"):
         command = commands.add_parser(name)
         command.add_argument("--directory", type=Path, required=True)
@@ -66,7 +79,7 @@ def main(argv=None):
             command.add_argument("--plan", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
-        if args.command == "prepare":
+        if args.command in ("prepare", "prepare-one-healthy"):
             prepare(args)
         elif args.command == "clear-request":
             from research.scenario_harness.lease import RuntimeLease
