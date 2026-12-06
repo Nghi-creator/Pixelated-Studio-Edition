@@ -225,18 +225,18 @@ the sealed snapshot once for the private export. Disconnect, timeout or host
 teardown invalidates the lease. Rerun the synthetic preflight above to exercise
 waiting, one-use admission, automatic completion and independent raw reading.
 
-The private operator host mounts the waiting player with
-`mountPrivateHealthyHost`. Its handler attaches to the negotiated socket and
+The isolated browser entry `mountPrivateHealthyOperator` mounts the waiting
+player through `mountPrivateHealthyHost`. Its handler attaches to the negotiated socket and
 pins the connection generation, peer connection, socket identity and offer
 digest. The local orchestrator supplies the independent challenge/deadline
-predicate and an exporter for the sealed rows, original phase declaration and
-context. Install `bindPrivateHealthyWriter` on the dedicated Playwright page,
+predicate and synthetic workload, session, tool-version and profile declarations. Install `bindPrivateHealthyWriter` on the dedicated Playwright page,
 bound to its exact loopback URL and main frame. The private writer reserves one
 challenge slot. After publication the player sends only the bounded digest and
 elapsed bounds over the issuing socket. The relay stamps sender identity.
 
-With an explicitly approved single-trial plan, the private campaign service
-entry point is `submit-one-healthy`. It uses a separate create-only inbox.
+The synthetic operator test exercises `submit-one-healthy` through a separate
+create-only inbox. Execution requires an injected preflight runtime. The normal
+service rejects private acquisition before constructing a camera runtime.
 The camera requires its process-scoped receipt capability and its private
 runner directory. Provision a private `browser` subdirectory there for the
 writer. The runner issues after it samples healthy start, enforces a deadline
@@ -277,3 +277,28 @@ and paired receiver, an owner-only Mac-local mount with compatible UID and
 permissions, and local-only handling of Chromium state, logs and artifacts.
 The host's issue/deadline predicate must reflect the runner's current lease.
 The browser clock cannot establish the runner deadline.
+
+### Proposed private acquisition v1
+
+The isolated entry retains the accepted challenge, negotiated session, browser
+rows, paired engine rows, original decoded engine poll responses (including
+cached and pre-start snapshots), and browser events from recording start through
+completion. Poll delivery occurs inside the lease. An engine timestamp can
+predate the first delivery. Each source retains its own origin in milliseconds:
+browser recording start, engine recorder start, or event run start. Runner
+issuance, deadline and healthy bounds remain separate monotonic nanoseconds.
+
+The proposed phase preimage is the exact UTF-8 content of `acquisition.json`,
+produced with two-space JSON indentation and a final newline. The private writer
+hashes those bytes and places the digest in the TAR's
+`privateHealthyAcquisition` declaration. The runner independently hashes the
+exact TAR against the receipt. The poll objects preserve the decoded JSON fields;
+HTTP framing and wire encoding are outside this proposal. The workload and
+versions in the preflight are synthetic operator declarations.
+
+Only `synthetic_preflight` is supported. The contained evidence format and its
+`sourceLocalPhase` declaration remain separate. Before any live attempt, review
+this private mapping, identify and verify the independent local source of each
+operator declaration, and approve a single Mac-local trial and its retention
+window. The synthetic command above exercises the privately mounted player;
+the public player route has no entry for private acquisition.

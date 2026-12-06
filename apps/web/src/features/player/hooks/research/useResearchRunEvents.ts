@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import type { HealthyRecorderCallbacks } from "../../research/healthyRecorderCallbacks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import {
   createResearchRunEvent,
@@ -7,12 +8,19 @@ import {
 } from "../../research/researchRunEvents";
 
 export function useResearchRunEvents({
+  healthyRecorder,
   runId,
   sessionIdRef,
 }: {
+  healthyRecorder?: HealthyRecorderCallbacks;
   runId: string;
   sessionIdRef: RefObject<string>;
 }) {
+  const sink = useRef<HealthyRecorderCallbacks>(undefined);
+  useLayoutEffect(() => {
+    sink.current = healthyRecorder;
+    return () => { sink.current = undefined; };
+  }, [healthyRecorder]);
   const runStartedAtRef = useRef<number | null>(null);
   const [events, setEvents] = useState<ResearchRunEvent[]>([]);
 
@@ -26,17 +34,11 @@ export function useResearchRunEvents({
     (name: ResearchRunEventName, details?: Record<string, unknown>) => {
       const nowMs = Date.now();
       const runStartedAt = runStartedAtRef.current ?? nowMs;
-      setEvents((currentEvents) => [
-        ...currentEvents,
-        createResearchRunEvent({
-          details,
-          name,
-          nowMs,
-          runId,
-          runStartedAt,
-          sessionId: sessionIdRef.current,
-        }),
-      ]);
+      const event = createResearchRunEvent({
+        details, name, nowMs, runId, runStartedAt, sessionId: sessionIdRef.current,
+      });
+      sink.current?.event?.(event, runStartedAt);
+      setEvents(currentEvents => [...currentEvents, event]);
     },
     [runId, sessionIdRef],
   );

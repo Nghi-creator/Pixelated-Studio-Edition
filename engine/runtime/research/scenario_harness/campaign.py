@@ -113,7 +113,7 @@ class CampaignExecutor:
         self.camera, self.directory, self.cancelled = camera, Path(directory), cancelled
         self.runtime_factory = runtime_factory
 
-    def run(self, campaign, *, healthy_receipt=None):
+    def run(self, campaign, *, healthy_receipt=None, synthetic_preflight=False):
         validate(campaign)
         if healthy_receipt is not None:
             require_one_healthy(campaign)
@@ -186,6 +186,8 @@ class CampaignExecutor:
                         index["state"] = "trial_failed"
                         break
                     declaration = manifest_for(campaign, trial, plan, availability)
+                    if synthetic_preflight:
+                        declaration["provenance"] = "synthetic"
                     begin = time.monotonic_ns() - origin
                     runner = ScenarioRunner(lease, runtime, cancelled=self.cancelled)
                     if isinstance(runtime, PacingCameraRuntime):
@@ -249,7 +251,8 @@ class CampaignExecutor:
 
 
 class CampaignService:
-    def __init__(self, camera, directory):
+    def __init__(self, camera, directory, *, private_preflight_runtime=None):
+        self.private_preflight_runtime = private_preflight_runtime
         self.camera, self.directory = camera, Path(directory)
         self.shutdown = threading.Event()
         self.thread = threading.Thread(target=self._run, name="n5-campaign-control", daemon=True)
@@ -294,7 +297,7 @@ class CampaignService:
                     from research.scenario_harness.private_healthy_host import run_private_healthy
 
                     run_private_healthy(self.camera, self.directory, campaign, self.directory / "browser",
-                                        cancelled=self.cancelled)
+                                        runtime_factory=self.private_preflight_runtime, cancelled=self.cancelled)
                 elif name == "overhead-request.json":
                     from research.scenario_harness.overhead import run_overhead
 

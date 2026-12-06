@@ -44,11 +44,15 @@ class HealthyPhaseReceipt:
 
 def run_private_healthy(camera, directory, approved_plan, browser_directory, *, runtime_factory=None,
                         cancelled=lambda: False):
+    # No live exporter has an accepted private-phase mapping. Never run the
+    # proposal on the normal camera service or infer provenance from a TAR.
+    if runtime_factory is None:
+        raise ValueError("private acquisition mapping is synthetic-preflight only")
     if camera.N5_RECEIPT is None or camera.N5_RECEIPT.runner_directory != Path(directory):
         raise ValueError("private runner receipt directory required")
 
     def receipt(peer, trial):
         return HealthyPhaseReceipt(camera, peer, trial, Path(browser_directory))
     return CampaignExecutor(camera, directory, cancelled, runtime_factory).run(
-        approved_plan, healthy_receipt=receipt,
+        approved_plan, healthy_receipt=receipt, synthetic_preflight=True,
     )

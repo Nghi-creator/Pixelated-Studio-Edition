@@ -65,6 +65,7 @@ export function useEngineResearchTelemetryRecording({
       const recordingStartedAt = recordingStartedAtRef.current;
       if (pollInFlight || recordingStartedAt === null) return;
       pollInFlight = true;
+      const finishOriginal = healthyRecorder?.beginPoll?.(recordingStartedAt);
       try {
         const response = await engineFetch(
           engineEndpoint(
@@ -74,10 +75,13 @@ export function useEngineResearchTelemetryRecording({
           3_000,
         );
         if (!response.ok) throw new Error(`Engine telemetry HTTP ${response.status}`);
-        const parsed = parseEngineResearchTelemetryResponse(
-          await response.json(),
-          sessionId,
-        );
+        const original: unknown = await response.json();
+        if (!active) {
+          if (finishOriginal) healthyRecorder?.invalidate();
+          return;
+        }
+        finishOriginal?.(original);
+        const parsed = parseEngineResearchTelemetryResponse(original, sessionId);
         if (!parsed) throw new Error("Engine telemetry response was invalid");
         // Fixed-cadence snapshots can predate capture or repeat across polls.
         if (Date.parse(parsed.capturedAt) < recordingStartedAt ||
@@ -99,6 +103,7 @@ export function useEngineResearchTelemetryRecording({
           }),
         );
       } catch (error) {
+        if (finishOriginal) healthyRecorder?.invalidate();
         const capturedAtMs = Date.now();
         append(
           createUnavailableEngineTelemetrySamples({

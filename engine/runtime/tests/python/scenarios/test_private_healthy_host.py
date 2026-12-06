@@ -1,9 +1,12 @@
 """Private host entry with synthetic camera, WebRTC transport, telemetry and clocks."""
+import csv
 import hashlib
+import io
 import json
 import os
 import socket
 import subprocess
+import tarfile
 import threading
 import tempfile
 import unittest
@@ -24,6 +27,11 @@ from scenarios.test_scenario_harness import Clock, Runtime
 
 
 class PrivateHealthyHostTests(unittest.TestCase):
+    def test_ordinary_service_cannot_admit_synthetic_proposal(self):
+        from research.scenario_harness.private_healthy_host import run_private_healthy
+        with self.assertRaisesRegex(ValueError, "synthetic-preflight only"):
+            run_private_healthy(None, None, plan(), None)
+
     def test_private_submission_refuses_a_second_trial(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -137,16 +145,12 @@ class PrivateHealthyHostTests(unittest.TestCase):
                 handlers["on_browser_receipt"](reply)
                 callbacks.pending.pop(0)()
             runtime.wait_hook = deliver
-            manifest = campaign.manifest_for
             source = root / "approved-plan.json"
             source.write_text(json.dumps(schedule))
             self.assertEqual(main(["submit-one-healthy", "--directory", str(root), "--plan", str(source)]), 0)
-            with (patch.object(campaign, "LinuxCameraRuntime", return_value=runtime),
-                  patch.object(campaign, "ScenarioRunner", side_effect=lambda lease, adapter, cancelled:
-                               ScenarioRunner(lease, adapter, clock, cancelled)),
-                  patch.object(campaign, "manifest_for", side_effect=lambda *args:
-                               dict(manifest(*args), provenance="synthetic"))):
-                campaign.CampaignService(camera, root)._run()
+            with patch.object(campaign, "ScenarioRunner", side_effect=lambda lease, adapter, cancelled:
+                              ScenarioRunner(lease, adapter, clock, cancelled)):
+                campaign.CampaignService(camera, root, private_preflight_runtime=lambda *_: runtime)._run()
             index = json.loads((root / schedule["campaign_id"] / "campaign-index.json").read_bytes())
             self.assertEqual(index["state"], "finished")
             self.assertEqual(len(callbacks.sent), 1)
@@ -156,6 +160,36 @@ class PrivateHealthyHostTests(unittest.TestCase):
             archive = browser / binding / "bundle.tar"
             self.assertEqual(list(browser.rglob("*.tar")), [archive])
             self.assertEqual(record["bundle_sha256"], hashlib.sha256(archive.read_bytes()).hexdigest())
+            phase_bytes = (archive.parent / "acquisition.json").read_bytes()
+            tar_bytes = archive.read_bytes()
+            with tarfile.open(fileobj=io.BytesIO(tar_bytes)) as members:
+                manifest = json.load(members.extractfile("bundle-manifest.json"))
+                event_rows = list(csv.DictReader(io.StringIO(members.extractfile("stream-events.csv").read().decode())))
+            self.assertNotIn("sourceLocalPhase", manifest)
+            private = manifest["privateHealthyAcquisition"]
+            self.assertEqual(private["provenance"], "synthetic_preflight")
+            acquisition = json.loads(phase_bytes)
+            self.assertEqual(acquisition["version"], private["version"])
+            self.assertEqual(acquisition["trial"]["challenge"], callbacks.sent[0][1])
+            self.assertEqual(acquisition["trial"]["sourceId"], trial["source_id"])
+            polls = acquisition["originalPolls"]
+            self.assertGreater(len(polls), len(acquisition["engine"]) // 2)
+            self.assertTrue(all(p["sessionId"] == acquisition["sessionId"] for p in polls))
+            self.assertIn("fixtureProbe", polls[0])  # Field omitted by the v1 telemetry parser.
+            self.assertEqual([e["name"] for e in acquisition["events"]], [r["event"] for r in event_rows])
+            self.assertEqual([e["elapsedMs"] for e in acquisition["events"]],
+                             [int(r["elapsed_ms"]) for r in event_rows])
+            self.assertEqual(acquisition["events"][0]["name"], "research_recording_started")
+            self.assertEqual(acquisition["events"][-1]["name"], "research_recording_completed")
+
+            def digests_match(phase_data, tar_data):
+                with tarfile.open(fileobj=io.BytesIO(tar_data)) as members:
+                    declaration = json.load(members.extractfile("bundle-manifest.json"))["privateHealthyAcquisition"]
+                return (declaration["evidenceSha256"] == "sha256:" + hashlib.sha256(phase_data).hexdigest(),
+                        record["bundle_sha256"] == hashlib.sha256(tar_data).hexdigest())
+            self.assertEqual(digests_match(phase_bytes, tar_bytes), (True, True))
+            self.assertEqual(digests_match(phase_bytes + b" ", tar_bytes), (False, True))
+            self.assertEqual(digests_match(phase_bytes, tar_bytes + bytes(512)), (True, False))
             from latency_fingerprinting.adapters.pixelated_measurement_samples import load_pixelated_measurement_samples
             from latency_fingerprinting.models import ContextKey, WindowPhase
 

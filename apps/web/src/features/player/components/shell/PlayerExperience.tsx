@@ -109,6 +109,7 @@ export function PlayerExperience({
     volume: researchConfig?.audioVolume,
   });
   const researchState = useResearchRunState({
+    healthyRecorder,
     gameId: id,
     initialMetadataForm: researchConfig
       ? {

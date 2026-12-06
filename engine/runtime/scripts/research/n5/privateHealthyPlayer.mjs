@@ -1,3 +1,4 @@
+import {collectPrivateOriginals} from "./privateHealthyAcquisition.mjs";
 // Construct inside the private operator host. Re-render the same player after
 // acceptance so negotiation and capture use the same peer.
 import {createDefaultResearchRunConfig} from '../../../../../apps/web/src/features/research-mode/researchRunConfig.ts';
@@ -55,7 +56,7 @@ export function mountPrivateHealthyHost({runId, sourceId, gameId, render, isIssu
     const current = () => !signal.aborted && performance.now() < localDeadline && socketCurrent();
     if (!current() || await isIssued(challenge) !== true || !current()) return null;
     const trial = {runId, sourceId, phase:'healthy', challenge};
-    const lease = player.accept(trial, sessionId, current);
+    const lease = collectPrivateOriginals(player.accept(trial, sessionId, current), sessionId, current);
     signal.addEventListener('abort', lease.invalidate, {once:true});
     const timeout = setTimeout(lease.invalidate, 15000);
     try {

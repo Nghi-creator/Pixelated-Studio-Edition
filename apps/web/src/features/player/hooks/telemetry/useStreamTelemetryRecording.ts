@@ -87,7 +87,7 @@ export function useStreamTelemetryRecording({
       recordingBuffer.append(sample);
       // The ordinary CSV may begin with the last cached telemetry. Only a
       // publication from this recording may enter the challenge-bound copy.
-      if (updatedAt >= recordingStartedAt) activeRecorder?.browser(sample);
+      if (updatedAt >= recordingStartedAt) activeRecorder?.browser(sample, recordingStartedAt);
       recordedRowCountRef.current += 1;
       setRecordedCsvRevision((revision) => revision + 1);
       if (recordedRowCountRef.current >= MAX_TELEMETRY_RECORDING_ROWS) {
