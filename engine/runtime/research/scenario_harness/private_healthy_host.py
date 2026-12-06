@@ -1,9 +1,13 @@
 """Local operator entry point. The caller supplies the already approved private plan."""
 
+import hashlib
+import json
 from pathlib import Path
 
 from research.scenario_harness.campaign import CampaignExecutor, read_private
 from research.scenario_harness.contracts import SECOND
+from research.scenario_harness.manifest_export import json_bytes
+from research.scenario_harness.output import write_atomic
 
 
 class HealthyPhaseReceipt:
@@ -42,6 +46,49 @@ class HealthyPhaseReceipt:
             self.binding = None
 
 
+class PrivateRunnerWitness(HealthyPhaseReceipt):
+    """Detached evidence from the runner. This adapter never assigns real provenance."""
+
+    def __init__(self, camera, peer, trial, browser_directory, declaration):
+        super().__init__(camera, peer, trial, browser_directory)
+        self.session = getattr(camera, "SESSION_ID", None)
+        if (not isinstance(self.session, str) or not self.session.strip()
+                or self.session == "default-session" or len(self.session) > 128):
+            raise ValueError("explicit camera signaling session required")
+        if declaration["provenance"] != "synthetic":
+            raise ValueError("only synthetic runner preflight is enabled")
+        # Freeze the independently created campaign declaration before the phase opens.
+        self.declaration = json_bytes(declaration)
+
+    def finish(self, end):
+        binding = self.binding
+        directory = self.camera.N5_RECEIPT.runner_directory
+        issued = json.loads(read_private(directory, f"receipt-{binding}-challenge_issued.json"))
+        challenge = dict(bindingId=binding, peerId=issued["peer_id"], offerHash=issued["offer_hash"])
+        trial = dict(runId=self.identity["run_id"], sourceId=self.identity["source_id"],
+                     phase="healthy", challenge=challenge)
+        phase = read_private(self.browser_directory / binding, "acquisition.json",
+                             max_bytes=64 * 1024 * 1024)
+        phase_digest = hashlib.sha256(phase).hexdigest()
+        writer = json.loads(read_private(self.browser_directory / binding, "browser-capture.json"))
+        if writer.get("challenge") != challenge or writer.get("phaseSha256") != phase_digest:
+            raise ValueError("retained private phase disagrees with writer digest")
+        acquisition = json.loads(phase)
+        if (self.camera.SESSION_ID != self.session or acquisition.get("sessionId") != self.session
+                or acquisition.get("trial") != trial
+                or acquisition.get("version") != "pixelated-private-healthy-acquisition-v1"):
+            raise ValueError("private phase disagrees with camera session or runner issuance")
+        super().finish(end)
+        completion = json.loads(read_private(directory, f"receipt-{binding}-completion_observed.json"))
+        record = dict(schema_version="n11-private-runner-witness-v1", provenance="synthetic_preflight",
+                      camera_session=self.session, trial=trial, declaration=json.loads(self.declaration),
+                      phase_sha256=phase_digest, bundle_sha256=completion["bundle_sha256"],
+                      issued_ns=issued["issued_ns"], deadline_ns=issued["deadline_ns"],
+                      received_ns=completion["received_ns"], healthy_bounds_ns=completion["healthy_bounds_ns"],
+                      receiver_socket_id=completion["receiver_socket_id"])
+        write_atomic(directory / f"receipt-{binding}-runner_witness.json", json_bytes(record), create_only=True)
+
+
 def run_private_healthy(camera, directory, approved_plan, browser_directory, *, runtime_factory=None,
                         cancelled=lambda: False):
     # No live exporter has an accepted private-phase mapping. Never run the
@@ -51,8 +98,8 @@ def run_private_healthy(camera, directory, approved_plan, browser_directory, *, 
     if camera.N5_RECEIPT is None or camera.N5_RECEIPT.runner_directory != Path(directory):
         raise ValueError("private runner receipt directory required")
 
-    def receipt(peer, trial):
-        return HealthyPhaseReceipt(camera, peer, trial, Path(browser_directory))
+    def receipt(peer, trial, declaration):
+        return PrivateRunnerWitness(camera, peer, trial, Path(browser_directory), declaration)
     return CampaignExecutor(camera, directory, cancelled, runtime_factory).run(
         approved_plan, healthy_receipt=receipt, synthetic_preflight=True,
     )

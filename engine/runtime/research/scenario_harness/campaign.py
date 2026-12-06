@@ -192,7 +192,7 @@ class CampaignExecutor:
                     runner = ScenarioRunner(lease, runtime, cancelled=self.cancelled)
                     if isinstance(runtime, PacingCameraRuntime):
                         runtime.offset = runner.timeline.offset
-                    phase_receipt = healthy_receipt(approved_peer, trial) if healthy_receipt else None
+                    phase_receipt = healthy_receipt(approved_peer, trial, declaration) if healthy_receipt else None
                     execution = runner.run(plan, healthy_receipt=phase_receipt)
                     if trial["scenario"] == "render_capture_slowdown":
                         payload = pacing_bundle_bytes(

@@ -302,3 +302,33 @@ this private mapping, identify and verify the independent local source of each
 operator declaration, and approve a single Mac-local trial and its retention
 window. The synthetic command above exercises the privately mounted player;
 the public player route has no entry for private acquisition.
+
+### Private runner witness and proposed genuine handoff
+
+The isolated operator now emits an owner-only, create-only
+`receipt-<binding>-runner_witness.json` after successful runner custody.
+`n11-private-runner-witness-v1` names the camera signaling session, accepted
+challenge, campaign declaration, runner times, actual receiver socket, and
+SHA-256 of the retained phase and TAR. The runner freezes its own campaign
+declaration before healthy start, compares its signaling session and challenge
+with the retained phase, hashes the exact phase bytes against the private
+writer's digest, and consumes the TAR through the existing camera receipt.
+A failed comparison prevents witness publication. A witness is required in
+addition to issuance and completion for this private handoff. The only
+implemented witness provenance is `synthetic_preflight`.
+
+A proposed genuine handoff would join three independently owned records for
+one approved attempt, entirely on the operator machine:
+
+| Source | Required binding |
+| --- | --- |
+| Native workload launcher and local operator | Bind the approved workload alias and seed to the launched game ID, package version and arguments, image digest, producer/core revisions and observed Node/Chromium versions. Bind this declaration to the same dedicated session and one-shot launch. The game package lock identifies an intended executable; the camera's workload declaration supplies an alias and seed. Neither alone proves which process ran. |
+| Camera and runner | Match the approved session to the accepted offer and peer/pipeline generation; retain one run/source/challenge, issued/deadline/receipt times, healthy bounds, observed GStreamer/runtime and fixed encoder profile. The current witness records the runtime declaration. Verification of the encoder profile must also use the underlying camera evidence. |
+| Receiver and independent reviewer | Match negotiated session and socket to the runner, preserve unfiltered decoded polls, emitted events, per-source origins and bytes. Hash the phase against its writer declaration in the TAR and the independent witness. Hash the exact TAR against runner completion. Inspect the raw bundle and verify whole-phase coverage without translating browser wall-clock times into runner monotonic time. |
+
+Before specifying a genuine exporter, settle whether the named operator's
+declaration of a preloaded game is sufficient for workload identity or whether
+the native launcher's session-bound execution record is required. Record the
+authority and its limits in a separate reviewed contract version. Even an
+approved mapping needs a separate one-attempt execution capability and review
+of the pinned local runtime. A synthetic witness or TAR remains inspection-only.

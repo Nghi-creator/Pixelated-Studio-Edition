@@ -85,6 +85,11 @@ class PrivateHealthyHostTests(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("N11_SYNTHETIC_PLAYER_TEST") == "1", "headless Chromium preflight")
     def test_one_phase_to_one_socket_to_private_archive(self):
+        for fault in (None, "camera session", "changed phase bytes"):
+            with self.subTest(fault=fault):
+                self.run_private_entry(fault)
+
+    def run_private_entry(self, fault):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             browser = root / "browser"
@@ -99,9 +104,11 @@ class PrivateHealthyHostTests(unittest.TestCase):
             callbacks = CameraCallbacks()
             handlers = callbacks.namespace()
             handlers.update(N5_RECEIPT=link, peers={"peer": peer})
-            camera = SimpleNamespace(peers=handlers["peers"], N5_RECEIPT=link,
+            camera = SimpleNamespace(peers=handlers["peers"], N5_RECEIPT=link, SESSION_ID="native_acceptance",
                 issue_browser_receipt=handlers["issue_browser_receipt"],
                 N5_WORKLOAD_DECLARATION=WorkloadDeclaration("workload-1", 7, "26.4.0"))
+            if fault == "camera session":
+                camera.SESSION_ID = "different-camera-session"
             schedule = plan()
             trial = schedule["trials"][0]
             class Fixture(Runtime):
@@ -140,6 +147,9 @@ class PrivateHealthyHostTests(unittest.TestCase):
                         child.close()
                         thread.join(2)
                     self.assertFalse(thread.is_alive())
+                if fault == "changed phase bytes":
+                    with (browser / challenge["bindingId"] / "acquisition.json").open("ab") as phase_file:
+                        phase_file.write(b" ")
                 reply = json.loads(result.stdout)
                 responses.append(reply)
                 handlers["on_browser_receipt"](reply)
@@ -152,6 +162,11 @@ class PrivateHealthyHostTests(unittest.TestCase):
                               ScenarioRunner(lease, adapter, clock, cancelled)):
                 campaign.CampaignService(camera, root, private_preflight_runtime=lambda *_: runtime)._run()
             index = json.loads((root / schedule["campaign_id"] / "campaign-index.json").read_bytes())
+            if fault:
+                self.assertNotEqual(index["state"], "finished")
+                self.assertEqual(list(root.glob("*runner_witness.json")), [])
+                self.assertEqual(list(root.glob("*completion_observed.json")), [])
+                return
             self.assertEqual(index["state"], "finished")
             self.assertEqual(len(callbacks.sent), 1)
             self.assertEqual(len(responses), 1)
@@ -161,6 +176,16 @@ class PrivateHealthyHostTests(unittest.TestCase):
             self.assertEqual(list(browser.rglob("*.tar")), [archive])
             self.assertEqual(record["bundle_sha256"], hashlib.sha256(archive.read_bytes()).hexdigest())
             phase_bytes = (archive.parent / "acquisition.json").read_bytes()
+            witness_file = root / f"receipt-{binding}-runner_witness.json"
+            self.assertEqual(witness_file.stat().st_mode & 0o777, 0o600)
+            witness = json.loads(witness_file.read_bytes())
+            self.assertEqual(witness["provenance"], "synthetic_preflight")
+            self.assertEqual(witness["phase_sha256"], hashlib.sha256(phase_bytes).hexdigest())
+            self.assertEqual(witness["bundle_sha256"], record["bundle_sha256"])
+            self.assertEqual(witness["camera_session"], camera.SESSION_ID)
+            self.assertEqual(witness["declaration"]["workload_id"], schedule["workload_id"])
+            self.assertEqual(witness["declaration"]["runtime"]["gst_version"], "1.28.2")
+            self.assertEqual(witness["trial"]["challenge"], callbacks.sent[0][1])
             tar_bytes = archive.read_bytes()
             with tarfile.open(fileobj=io.BytesIO(tar_bytes)) as members:
                 manifest = json.load(members.extractfile("bundle-manifest.json"))

@@ -51,8 +51,9 @@ export async function retainHealthyBrowserCapture({
     assertCurrent();
     const reply = {peerId: binding.peerId, bindingId: binding.bindingId,
       bundleSha256: createHash('sha256').update(bytes).digest('hex'), elapsedStartMs, elapsedEndMs};
-    await writeFile(path.join(slot, 'browser-capture.json'),
-      JSON.stringify({phase, challenge: binding, provisionalReply: reply}) + '\n', options);
+    const record = {phase, challenge: binding, provisionalReply: reply};
+    if (privatePreflight) record.phaseSha256 = createHash('sha256').update(capture.phaseBytes).digest('hex');
+    await writeFile(path.join(slot, 'browser-capture.json'), JSON.stringify(record) + '\n', options);
     // No asynchronous gap between the last lease check and exclusive publication.
     assertCurrent();
     linkSync(pending, path.join(slot, 'bundle.tar'));
