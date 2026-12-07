@@ -209,14 +209,25 @@ class PrivateHealthyHostTests(unittest.TestCase):
             authority = FixtureAuthority.restart(database)
             ticket = None if fault == "denied grant" else authority.issue_dummy(10)
 
-            def consume_once(payload):
-                if payload != expected_scope or ticket is None:
+            def spend_fixture():
+                if ticket is None:
                     return False
                 if not authority.decide(ticket, SCOPE, lambda: 9, "spent"):
                     return False
                 if fault == "replaced offer":
                     link.answered(link.offer("peer", "replaced offer"), peer)
                 return True
+            def consume_once(payload):
+                from research.scenario_harness import private_approval_channel as channel
+                owner, runner = socket.socketpair()
+                server = threading.Thread(target=channel.serve_once, args=(owner, expected_scope, spend_fixture))
+                server.start()
+                try:
+                    return channel.consume_once(runner, payload)
+                finally:
+                    server.join(3)
+                    self.assertFalse(server.is_alive())
+
             source = root / "approved-plan.json"
             source.write_text(json.dumps(schedule))
             self.assertEqual(main(["submit-one-healthy", "--directory", str(root), "--plan", str(source)]), 0)
