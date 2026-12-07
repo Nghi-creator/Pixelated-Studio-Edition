@@ -1,7 +1,7 @@
 /** Explicit campaign-owner seam. The caller owns the private directory and the
  * accepted generation/deadline check. A return value is a provisional relay
  * reply only; the runner retains and consumes its own custody records. */
-import {exportPrivatePreflight} from './privateAcquisitionExport.mjs';
+import {exportIssuedPrivateCapture, exportPrivatePreflight} from './privateAcquisitionExport.mjs';
 import {createHash} from 'node:crypto';
 import {linkSync} from 'node:fs';
 import {mkdir, rm, writeFile} from 'node:fs/promises';
@@ -41,7 +41,7 @@ export async function retainHealthyBrowserCapture({
   }
   const elapsedStartMs = bounds[0], elapsedEndMs = bounds.at(-1);
   const bytes = Buffer.from(capture.archive);
-  const contextJson = JSON.stringify(capture.context) + '\n';
+  const contextJson = capture.contextJson ?? (JSON.stringify(capture.context) + '\n');
   const options = {flag: 'wx', mode: 0o600, flush: true};
   const pending = path.join(slot, '.pending-bundle');
   try {
@@ -65,14 +65,14 @@ export async function retainHealthyBrowserCapture({
 
 // The operator supplies a trusted directory, independently issued trial and
 // synthetic preflight declarations. The renderer cannot select a path.
-export function privateHealthyWriter({directory, trial, isCurrent, acquisitionInputs}) {
+export function privateHealthyWriter({directory, trial, isCurrent, acquisitionInputs, resolveIssued}) {
   const accepted = receiverChallenge(trial.challenge);
   if (trial.phase !== 'healthy' || !accepted) throw Error('issued healthy trial required');
   const approved = {phase:'healthy', runId:trial.runId, sourceId:trial.sourceId, challenge:accepted};
   return async snapshot => {
     if (!isDeepStrictEqual(snapshot?.trial, approved)) throw Error('unexpected player trial');
     return retainHealthyBrowserCapture({directory, phase:'healthy', challenge:accepted, isCurrent, privatePreflight:true,
-      recordFresh: () => exportPrivatePreflight(snapshot, {...acquisitionInputs, trial:approved})});
+      recordFresh: () => resolveIssued ? exportIssuedPrivateCapture(snapshot, approved, resolveIssued) : exportPrivatePreflight(snapshot, {...acquisitionInputs, trial:approved})});
   };
 }
 

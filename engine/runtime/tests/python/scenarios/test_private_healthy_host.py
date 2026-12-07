@@ -19,17 +19,17 @@ from research.scenario_harness.browser_receipt import BrowserReceipt
 from research.scenario_harness.camera_runtime import Availability, WorkloadDeclaration
 from research.scenario_harness.campaign_cli import main
 from research.scenario_harness.runner import ScenarioRunner
-from research.scenario_harness.private_healthy_host import HealthyPhaseReceipt
+from research.scenario_harness.private_healthy_host import HealthyPhaseReceipt, resolve_private_export
 from research.tracing.camera_trace_control import PeerRecordingControl
 from scenarios.test_scenario_campaign import plan
-from scenarios.test_scenario_export import declaration
+from scenarios.test_scenario_export import collectors, declaration
 from scenarios.test_scenario_harness import Clock, Runtime
 
 
 class PrivateHealthyHostTests(unittest.TestCase):
     def test_ordinary_service_cannot_admit_synthetic_proposal(self):
         from research.scenario_harness.private_healthy_host import run_private_healthy
-        with self.assertRaisesRegex(ValueError, "synthetic-preflight only"):
+        with self.assertRaisesRegex(ValueError, "external one-attempt grant"):
             run_private_healthy(None, None, plan(), None)
 
     def test_private_submission_refuses_a_second_trial(self):
@@ -85,7 +85,10 @@ class PrivateHealthyHostTests(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("N11_SYNTHETIC_PLAYER_TEST") == "1", "headless Chromium preflight")
     def test_one_phase_to_one_socket_to_private_archive(self):
-        for fault in (None, "camera session", "changed phase bytes", "wrong version", "wrong executable", "changed executable", "no spawn", "exit", "replace"):
+        for fault in (None, "denied grant", "changed context", "missing N5 traces", "altered N5 file",
+                      "late changed TAR", "fake as private", "camera session", "changed phase bytes",
+                      "wrong version", "wrong executable", "changed executable", "no spawn", "exit",
+                      "replace", "replaced offer"):
             with self.subTest(fault=fault):
                 self.run_private_entry(fault)
 
@@ -97,7 +100,8 @@ class PrivateHealthyHostTests(unittest.TestCase):
             clock = Clock()
             link = BrowserReceipt(clock, runner_directory=root)
             control = Mock(spec=PeerRecordingControl)
-            peer = {"pipeline": object(), "stage_trace": control}
+            peer = {"pipeline": object(), "stage_trace": control,
+                    "stream_profile": {"id":"performance", "fps":30, "bitrate_kbps":700}}
             link.answered(link.offer("peer", "synthetic accepted offer"), peer)
             from live_probes.peers.test_live_probe_camera_workers import CameraCallbacks
 
@@ -144,6 +148,12 @@ class PrivateHealthyHostTests(unittest.TestCase):
                         with parent.makefile("rb") as requests:
                             for request in requests:
                                 binding = json.loads(request)
+                                if "resolve" in binding:
+                                    resolved = resolve_private_export(camera, binding["resolve"])
+                                    if fault == "fake as private":
+                                        resolved["scope"]["purpose"] = "private_pending_review"
+                                    parent.sendall(json.dumps(resolved).encode() + b"\n")
+                                    continue
                                 current = link.is_current(peer, binding, run_id=trial["run_id"],
                                                           source_id=trial["source_id"])
                                 parent.sendall(b"1" if current else b"0")
@@ -157,6 +167,9 @@ class PrivateHealthyHostTests(unittest.TestCase):
                         child.close()
                         thread.join(2)
                     self.assertFalse(thread.is_alive())
+                if fault == "changed context":
+                    with (browser / challenge["bindingId"] / "context.json").open("ab") as context_file:
+                        context_file.write(b" ")
                 if fault == "changed phase bytes":
                     with (browser / challenge["bindingId"] / "acquisition.json").open("ab") as phase_file:
                         phase_file.write(b" ")
@@ -167,15 +180,61 @@ class PrivateHealthyHostTests(unittest.TestCase):
                 handlers["on_browser_receipt"](reply)
                 callbacks.pending.pop(0)()
             runtime.wait_hook = deliver
+            config = dict(contextId="synthetic-player", workloadId="frozen-bubble", clientClass="synthetic-browser",
+                compatibilityGroup="synthetic-player", connectionMode="localhost-webrtc", edgeNodeClass="synthetic-engine",
+                encoderFamily="vp8", encoderProfile="performance", networkScenario="synthetic", nodeId="synthetic-node",
+                operatingSystem="synthetic-linux", runtimeClass="synthetic-runtime", captureImplementation="synthetic-player",
+                transportImplementation="synthetic", nominalStreamProfile=dict(id="performance",fps=30,bitrateKbps=700),
+                versions=dict(pixelatedBundleSchema="2"))
+            context_bytes = (json.dumps(config, indent=2) + "\n").encode()
+            campaign.write_atomic(root / "approved-context.json", context_bytes, create_only=True)
+            consumed = []
+            def consume_once(payload):
+                scope = json.loads(payload)
+                if (consumed or fault == "denied grant" or scope["purpose"] != "synthetic_preflight"
+                        or scope["plan"] != schedule or scope["context_sha256"] != hashlib.sha256(context_bytes).hexdigest()):
+                    return False
+                consumed.append(payload)
+                if fault == "replaced offer":
+                    link.answered(link.offer("peer", "replaced offer"), peer)
+                return True
             source = root / "approved-plan.json"
             source.write_text(json.dumps(schedule))
             self.assertEqual(main(["submit-one-healthy", "--directory", str(root), "--plan", str(source)]), 0)
-            with patch.object(campaign, "ScenarioRunner", side_effect=lambda lease, adapter, cancelled:
-                              ScenarioRunner(lease, adapter, clock, cancelled)):
-                campaign.CampaignService(camera, root, private_preflight_runtime=lambda *_: runtime)._run()
+            class FixtureRunner(ScenarioRunner):
+                def run(self, run_plan, **kwargs):
+                    executed = super().run(run_plan, **kwargs)
+                    if fault != "missing N5 traces" and executed.status == "completed":
+                        runtime.frozen_recordings = collectors(run_plan, executed)
+                    return executed
+            original_write = campaign.write_experiment_bundle
+            def write_experiment(path, payload):
+                original_write(path, payload + b" " if fault == "altered N5 file" else payload)
+                if fault == "late changed TAR":
+                    with next(browser.glob("*/bundle.tar")).open("ab") as archive:
+                        archive.write(b" ")
+            with patch.object(campaign, "write_experiment_bundle", side_effect=write_experiment), patch.object(campaign, "ScenarioRunner", side_effect=lambda lease, adapter, cancelled:
+                              FixtureRunner(lease, adapter, clock, cancelled)):
+                campaign.CampaignService(camera, root, private_preflight_runtime=lambda *_: runtime, consume_private_grant=consume_once)._run()
+            if fault in ("camera session", "wrong version", "wrong executable", "changed executable", "no spawn", "denied grant"):
+                self.assertFalse(callbacks.sent)
+                self.assertFalse((root / "private-attempt-consumed.json").exists())
+                self.assertTrue((root / "service-error.json").is_file())
+                return
+            self.assertEqual((root / "private-attempt-consumed.json").read_bytes(), consumed[0])
+            if fault in (None, "changed context"):
+                callbacks_before = list(callbacks.sent)
+                campaign.CampaignService(camera, root, private_preflight_runtime=lambda *_: runtime,
+                                         consume_private_grant=consume_once)._run()
+                self.assertEqual(callbacks.sent, callbacks_before)
+                self.assertTrue((root / "service-error.json").is_file())
             index = json.loads((root / schedule["campaign_id"] / "campaign-index.json").read_bytes())
             if fault:
                 self.assertNotEqual(index["state"], "finished")
+                self.assertFalse((root / "private-trial-export.json").exists())
+                if fault in ("missing N5 traces", "altered N5 file", "late changed TAR"):
+                    self.assertTrue(list(root.glob("*runner_witness.json")))
+                    return
                 self.assertEqual(list(root.glob("*runner_witness.json")), [])
                 self.assertEqual(list(root.glob("*completion_observed.json")), [])
                 return
@@ -232,6 +291,16 @@ class PrivateHealthyHostTests(unittest.TestCase):
             from latency_fingerprinting.models import ContextKey, WindowPhase
 
             context = ContextKey.model_validate_json((archive.parent / "context.json").read_bytes())
+            from latency_fingerprinting.cli import main as core_main
+            experiment = root / schedule["campaign_id"] / index["trials"][0]["file_name"]
+            joined = json.loads((root / "private-trial-export.json").read_bytes())
+            self.assertEqual(joined["witness_sha256"], hashlib.sha256(witness_file.read_bytes()).hexdigest())
+            self.assertEqual(joined["experiment_sha256"], hashlib.sha256(experiment.read_bytes()).hexdigest())
+            self.assertEqual(core_main(["inspect-experiment", "--bundle", str(experiment),
+                                        "--output", str(root / "inspection.json")]), 0)
+            self.assertEqual(core_main(["ingest-pixelated-v2", str(archive), "--context",
+                str(archive.parent / "context.json"), "--phase", "baseline",
+                "--comparison-case-id", trial["run_id"]]), 1)
             raw = load_pixelated_measurement_samples(archive, context=context, phase=WindowPhase.BASELINE,
                 comparison_case_id=trial["run_id"], include_adoption_metadata=True)
             self.assertEqual([raw.elapsed_start_ms, raw.elapsed_end_ms], record["browser_elapsed_ms"])

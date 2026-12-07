@@ -235,7 +235,7 @@ challenge slot. After publication the player sends only the bounded digest and
 elapsed bounds over the issuing socket. The relay stamps sender identity.
 
 The synthetic operator test exercises `submit-one-healthy` through a separate
-create-only inbox. Execution requires an injected preflight runtime. The normal
+create-only inbox. The offline test injects a fake runtime and single-use test authority. The normal
 service rejects private acquisition before constructing a camera runtime.
 The camera requires its process-scoped receipt capability and its private
 runner directory. Provision a private `browser` subdirectory there for the
@@ -296,7 +296,7 @@ exact TAR against the receipt. The poll objects preserve the decoded JSON fields
 HTTP framing and wire encoding are outside this proposal. The workload and
 versions in the preflight are synthetic operator declarations.
 
-Only `synthetic_preflight` is supported. The contained evidence format and its
+The offline path carries `synthetic_preflight`. The contained evidence format and its
 `sourceLocalPhase` declaration remain separate. Before any live attempt, review
 this private mapping, identify and verify the independent local source of each
 operator declaration, and approve a single Mac-local trial and its retention
@@ -307,15 +307,14 @@ the public player route has no entry for private acquisition.
 
 The isolated operator now emits an owner-only, create-only
 `receipt-<binding>-runner_witness.json` after successful runner custody.
-`n11-private-runner-witness-v1` names the camera signaling session, accepted
+`n11-private-runner-witness-v3` names the camera signaling session, accepted
 challenge, campaign declaration, runner times, actual receiver socket, and
 SHA-256 of the retained phase and TAR. The runner freezes its own campaign
 declaration before healthy start, compares its signaling session and challenge
 with the retained phase, hashes the exact phase bytes against the private
 writer's digest, and consumes the TAR through the existing camera receipt.
 A failed comparison prevents witness publication. A witness is required in
-addition to issuance and completion for this private handoff. The only
-implemented witness provenance is `synthetic_preflight`.
+addition to issuance and completion for this private handoff. The witness preserves the admitted purpose.
 
 A proposed genuine handoff would join three independently owned records for
 one approved attempt, entirely on the operator machine:
@@ -336,10 +335,37 @@ child error or exit invalidates it. This assumes the approved native image and
 its executable and package database remain immutable through the trial.
 
 Only an opted-in camera child inherits the local execution-query descriptor.
-It is pinned to the launch present when that camera starts. Runner witness v2
+It is pinned to the launch present when that camera starts. Runner witness v3
 requires the same launcher record before issuance and at completion, and joins
 it to the dedicated camera session and the healthy player game ID. Both the
 witness and the private TAR remain synthetic in preflight. Before a genuine
 trial, verify the exact native image and tools on the Mac and review a separate
 one-attempt live capability. A launcher receipt attests process execution;
 frame contents and the gameplay scene require their own evidence if claimed.
+
+#### Admission and final private export
+
+The ordinary service installs no grant consumer. The isolated host must supply
+an external authority that atomically spends one unexpired grant for the exact
+scope, including native launch, session, approved plan and revisions, profile,
+private directories and SHA-256 of the exact approved context bytes. The
+authority must enforce expiry, revocation and replay protection across restarts.
+An inbox request, the local consumption record, or a browser callback cannot
+authorize an attempt. Consumption precedes runtime creation; failure does not
+refund the grant. There is no grant issuer or saved activation setting here.
+
+The dedicated page resolves export inputs against the runner's current
+challenge. The exporter retains the admitted context bytes verbatim and binds
+their digest and the phase digest into the TAR. Injected runtimes always
+produce synthetic preflights. The native branch requires pinned Node, Chromium,
+GStreamer, native image and checkout versions. Its private artifacts carry
+`private_pending_review`; public real-observation adoption rejects the private
+marker under either purpose.
+
+Witness v3 binds the admitted scope to runner custody. A completed export also
+requires a finished campaign index and `private-trial-export.json`. This last
+record links the witness digest to the exact N5 experiment digest after owned
+cleanup, complete N5 evidence and a comparison of healthy phase bounds using
+the runner's monotonic origin. Independently inspect the retained N5 bytes with
+`inspect-experiment` and the browser TAR with the raw reader. Preserve partial
+files and the consumed attempt on failure.

@@ -79,17 +79,17 @@ if (process.argv[3] === 'host') {
     return readSync(descriptor, answer, 0, 1, null) === 1 && answer[0] === 49;
   }
   const install = async (page, url) => {
-    const sessionId = 'native_acceptance', gameId = 'frozen-bubble';
-    const streamProfile = {id:'performance', fps:30, bitrateKbps:700};
-    const metadata = {schemaVersion:1, runId, sessionId, game:{id:gameId}, scenario:'localhost',
-      playerMode:'host', status:'playing', streamProfile};
-    const context = {contextId:'synthetic-player', workloadId:gameId, clientClass:'synthetic-browser',
-      compatibilityGroup:'synthetic-player', connectionMode:'localhost-webrtc', edgeNodeClass:'synthetic-engine',
-      encoderFamily:'vp8', encoderProfile:streamProfile.id, networkScenario:'synthetic', nodeId:'synthetic-node',
-      operatingSystem:'synthetic-linux', runtimeClass:'synthetic-runtime', captureImplementation:'synthetic-player',
-      transportImplementation:'synthetic', nominalStreamProfile:streamProfile, versions:{pixelatedBundleSchema:'2'}};
-    await bindPrivateHealthyWriter(page, url, {directory:process.argv[2], trial, isCurrent:runnerCurrent,
-      acquisitionInputs:{provenance:'synthetic_preflight', sessionId, metadata, context}});
+    function resolveIssued(trial) {
+      writeSync(descriptor, JSON.stringify({resolve:trial}) + '\n');
+      const byte = Buffer.alloc(1), bytes = [];
+      while (bytes.length < 65536 && readSync(descriptor, byte, 0, 1, null) === 1) {
+        if (byte[0] === 10) return JSON.parse(Buffer.from(bytes).toString());
+        bytes.push(byte[0]);
+      }
+      throw Error('invalid runner response');
+    }
+    await bindPrivateHealthyWriter(page, url, {directory:process.argv[2], trial,
+      isCurrent:runnerCurrent, resolveIssued});
   };
   const {playerSnapshot} = await import('./healthy_player_preflight.mjs');
   reply = await playerSnapshot(trial, 'host', install);

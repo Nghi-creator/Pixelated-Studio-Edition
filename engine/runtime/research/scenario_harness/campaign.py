@@ -240,6 +240,8 @@ class CampaignExecutor:
                         or control is not runtime.control
                     ):
                         raise ValueError("recording ownership changed")
+                    if phase_receipt is not None:
+                        phase_receipt.close_trial(payload, runner.timeline.origin)
                     if len(index["trials"]) < len(campaign["trials"]):
                         self.camera.peers[peer_id]["stage_trace"] = control.rearm()
                 else:
@@ -251,7 +253,8 @@ class CampaignExecutor:
 
 
 class CampaignService:
-    def __init__(self, camera, directory, *, private_preflight_runtime=None):
+    def __init__(self, camera, directory, *, private_preflight_runtime=None, consume_private_grant=None):
+        self.consume_private_grant = consume_private_grant
         self.private_preflight_runtime = private_preflight_runtime
         self.camera, self.directory = camera, Path(directory)
         self.shutdown = threading.Event()
@@ -297,7 +300,8 @@ class CampaignService:
                     from research.scenario_harness.private_healthy_host import run_private_healthy
 
                     run_private_healthy(self.camera, self.directory, campaign, self.directory / "browser",
-                                        runtime_factory=self.private_preflight_runtime, cancelled=self.cancelled)
+                                        runtime_factory=self.private_preflight_runtime,
+                                        consume_grant=self.consume_private_grant, cancelled=self.cancelled)
                 elif name == "overhead-request.json":
                     from research.scenario_harness.overhead import run_overhead
 

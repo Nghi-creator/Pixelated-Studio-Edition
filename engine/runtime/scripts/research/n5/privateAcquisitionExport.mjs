@@ -7,10 +7,32 @@ import {createResearchRunSummary} from '../../../../../apps/web/src/features/pla
 import {parseEngineResearchTelemetryResponse, createEngineResearchTelemetrySamples}
   from '../../../../../apps/web/src/features/player/telemetry/engineResearchTelemetry.ts';
 
-// This proposed private mapping is available only to explicit synthetic preflights.
-export function exportPrivatePreflight(snapshot, {trial, sessionId, metadata, context, provenance}) {
+export function exportPrivatePreflight(snapshot, inputs) {
+  if (inputs.provenance !== 'synthetic_preflight') throw Error('private preflight identity required');
+  return serialize(snapshot, inputs);
+}
+
+// The independent local admission bridge supplies the scope for this issued
+// challenge. Its output remains private and inspection-only, including on disk.
+export async function exportIssuedPrivateCapture(snapshot, trial, resolveIssued) {
+  const issued = await resolveIssued(trial);
+  if (!issued || !same(issued.trial, trial) || issued.scope?.version !== 'n11-private-attempt-v1' ||
+      !['synthetic_preflight','private_pending_review'].includes(issued.scope.purpose) ||
+      issued.scope.session !== issued.sessionId || issued.scope.plan.trials.length !== 1 ||
+      issued.scope.plan.trials[0].run_id !== trial.runId || issued.scope.plan.trials[0].source_id !== trial.sourceId ||
+      typeof issued.contextJson !== "string" || !same(JSON.parse(issued.contextJson), issued.context) ||
+      issued.scope.context_sha256 !== contextDigest(issued.contextJson) ||
+      !same(issued.scope.profile, issued.metadata?.streamProfile)) throw Error('current scoped admission required');
+  return serialize(snapshot, {...issued, trial, provenance:issued.scope.purpose});
+}
+
+function contextDigest(bytes) {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+function serialize(snapshot, {trial, sessionId, metadata, context, provenance, contextJson = JSON.stringify(context) + "\n"}) {
   const a = snapshot?.acquisition;
-  if (provenance !== 'synthetic_preflight' || a?.version !== PRIVATE_PHASE ||
+  if (a?.version !== PRIVATE_PHASE ||
       !sessionId || sessionId !== a.sessionId || !same(a.trial, trial) || !same(snapshot.trial, trial) ||
       metadata?.runId !== trial.runId || metadata.sessionId !== sessionId ||
       !metadata.game?.id || context?.workloadId !== metadata.game.id ||
@@ -50,9 +72,9 @@ export function exportPrivatePreflight(snapshot, {trial, sessionId, metadata, co
     summaryJson:JSON.stringify(summary)});
   const file = files.find(f => f.name === 'bundle-manifest.json');
   const manifest = JSON.parse(file.data);
-  manifest.privateHealthyAcquisition = {version:PRIVATE_PHASE, provenance,
+  manifest.privateHealthyAcquisition = {version:PRIVATE_PHASE, provenance, contextSha256:"sha256:"+contextDigest(contextJson),
     evidenceSha256:'sha256:'+createHash('sha256').update(phaseBytes).digest('hex')};
   file.data = JSON.stringify(manifest);
   return {binding:trial.challenge, archive:createResearchRunBundleTar(files, recordedAt),
-    context, phaseBytes, elapsedMs:samples.map(s => s.elapsedMs)};
+    context, contextJson, phaseBytes, elapsedMs:samples.map(s => s.elapsedMs)};
 }
