@@ -85,12 +85,20 @@ class PrivateHealthyHostTests(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("N11_SYNTHETIC_PLAYER_TEST") == "1", "headless Chromium preflight")
     def test_one_phase_to_one_socket_to_private_archive(self):
-        for fault in (None, "denied grant", "changed context", "missing N5 traces", "altered N5 file",
+        for fault in ("changed context", "missing N5 traces", "altered N5 file",
                       "late changed TAR", "fake as private", "camera session", "changed phase bytes",
                       "wrong version", "wrong executable", "changed executable", "no spawn", "exit",
                       "replace", "replaced offer"):
             with self.subTest(fault=fault):
                 self.run_private_entry(fault)
+
+    @unittest.skipUnless(os.environ.get("N11_SYNTHETIC_PLAYER_TEST") == "1", "headless Chromium preflight")
+    def test_single_use_fixture_approval(self):
+        with patch.object(campaign, "LinuxCameraRuntime", side_effect=AssertionError("real runtime forbidden")) as real:
+            for fault in (None, "denied grant", "mismatched approval"):
+                with self.subTest(fault=fault):
+                    self.run_private_entry(fault)
+            real.assert_not_called()
 
     def run_private_entry(self, fault):
         with tempfile.TemporaryDirectory() as tmp:
@@ -188,13 +196,24 @@ class PrivateHealthyHostTests(unittest.TestCase):
                 versions=dict(pixelatedBundleSchema="2"))
             context_bytes = (json.dumps(config, indent=2) + "\n").encode()
             campaign.write_atomic(root / "approved-context.json", context_bytes, create_only=True)
-            consumed = []
+            from scenarios.test_synthetic_approval import FixtureAuthority, SCOPE
+            expected_scope = campaign.json_bytes(dict(
+                version="n11-private-attempt-v1", purpose="synthetic_preflight",
+                peer_id="peer", offer_hash=link.offer_hash, native_execution=native_query(),
+                context_sha256=hashlib.sha256(context_bytes).hexdigest(), plan=schedule,
+                session="wrong-session" if fault == "mismatched approval" else "native_acceptance",
+                directory=str(root.resolve()), browser_directory=str(browser.resolve()),
+                profile=config["nominalStreamProfile"]))
+            database = root / "fixture.sqlite"
+            database.touch(mode=0o600)
+            authority = FixtureAuthority.restart(database)
+            ticket = None if fault == "denied grant" else authority.issue_dummy(10)
+
             def consume_once(payload):
-                scope = json.loads(payload)
-                if (consumed or fault == "denied grant" or scope["purpose"] != "synthetic_preflight"
-                        or scope["plan"] != schedule or scope["context_sha256"] != hashlib.sha256(context_bytes).hexdigest()):
+                if payload != expected_scope or ticket is None:
                     return False
-                consumed.append(payload)
+                if not authority.decide(ticket, SCOPE, lambda: 9, "spent"):
+                    return False
                 if fault == "replaced offer":
                     link.answered(link.offer("peer", "replaced offer"), peer)
                 return True
@@ -216,12 +235,12 @@ class PrivateHealthyHostTests(unittest.TestCase):
             with patch.object(campaign, "write_experiment_bundle", side_effect=write_experiment), patch.object(campaign, "ScenarioRunner", side_effect=lambda lease, adapter, cancelled:
                               FixtureRunner(lease, adapter, clock, cancelled)):
                 campaign.CampaignService(camera, root, private_preflight_runtime=lambda *_: runtime, consume_private_grant=consume_once)._run()
-            if fault in ("camera session", "wrong version", "wrong executable", "changed executable", "no spawn", "denied grant"):
+            if fault in ("camera session", "wrong version", "wrong executable", "changed executable", "no spawn", "denied grant", "mismatched approval"):
                 self.assertFalse(callbacks.sent)
                 self.assertFalse((root / "private-attempt-consumed.json").exists())
                 self.assertTrue((root / "service-error.json").is_file())
                 return
-            self.assertEqual((root / "private-attempt-consumed.json").read_bytes(), consumed[0])
+            self.assertEqual((root / "private-attempt-consumed.json").read_bytes(), expected_scope)
             if fault in (None, "changed context"):
                 callbacks_before = list(callbacks.sent)
                 campaign.CampaignService(camera, root, private_preflight_runtime=lambda *_: runtime,
