@@ -255,16 +255,33 @@ class CampaignExecutor:
 class CampaignService:
     def __init__(self, camera, directory, *, private_preflight_runtime=None, consume_private_grant=None):
         self.consume_private_grant = consume_private_grant
+        self._private_channel_consumer = None
         self.private_preflight_runtime = private_preflight_runtime
         self.camera, self.directory = camera, Path(directory)
         self.shutdown = threading.Event()
         self.thread = threading.Thread(target=self._run, name="n5-campaign-control", daemon=True)
+
+    @classmethod
+    def from_private_approval_stream(cls, camera, directory, channel):
+        """Dedicated operator-only service; normal camera does not opt in."""
+        from research.scenario_harness.private_approval_channel import PrivateApprovalConsumer
+
+        consumer = PrivateApprovalConsumer(channel)
+        try:
+            service = cls(camera, directory, consume_private_grant=consumer)
+        except BaseException:
+            consumer.close()
+            raise
+        service._private_channel_consumer = consumer
+        return service
 
     def start(self):
         self.thread.start()
 
     def close(self):
         self.shutdown.set()
+        if self._private_channel_consumer is not None:
+            self._private_channel_consumer.close()
         self.thread.join(12)
         return not self.thread.is_alive()
 
@@ -295,6 +312,8 @@ class CampaignService:
                 if len(requests) != 1:
                     raise ValueError("one immutable request required")
                 name, request = requests[0]
+                if self._private_channel_consumer is not None and name != SUBMISSIONS["submit-one-healthy"]:
+                    raise ValueError("private approval service accepts only one healthy submission")
                 campaign = decode(request)
                 if name == SUBMISSIONS["submit-one-healthy"]:
                     from research.scenario_harness.private_healthy_host import run_private_healthy
