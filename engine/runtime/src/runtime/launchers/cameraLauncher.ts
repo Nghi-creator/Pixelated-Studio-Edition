@@ -1,6 +1,7 @@
 import type { spawn, StdioOptions } from "child_process";
 import type { StreamProfile } from "../../signaling/start-game/startGameHandlers";
 
+import { dirname, join } from "node:path";
 import { Duplex } from "node:stream";
 import type { PrivateNativeExecution } from "./privateNativeExecution";
 
@@ -23,6 +24,25 @@ type LaunchCameraBridgeOptions = {
 };
 
 export function launchCameraBridge(options: LaunchCameraBridgeOptions) {
+  return spawnCameraBridge(options);
+}
+
+// Only the isolated owner launcher supplies this already-connected Linux FD.
+// The ordinary process manager cannot opt in through an environment variable.
+export function launchPrivateCameraBridge(
+  options: LaunchCameraBridgeOptions & { privateExecution: PrivateNativeExecution },
+  approvalFd: number,
+) {
+  if (!Number.isSafeInteger(approvalFd) || approvalFd < 3) {
+    throw new Error("private camera requires a dedicated inherited approval descriptor");
+  }
+  if (!options.privateExecution.snapshot()) {
+    throw new Error("private camera requires a pinned native execution");
+  }
+  return spawnCameraBridge(options, approvalFd);
+}
+
+function spawnCameraBridge(options: LaunchCameraBridgeOptions, approvalFd?: number) {
   const {
     cameraPath,
     cameraPeerStatePath,
@@ -37,10 +57,15 @@ export function launchCameraBridge(options: LaunchCameraBridgeOptions) {
   console.log("[Engine] Starting Python WebRTC Camera Bridge...");
   const tracker = options.privateExecution;
   const pinned = tracker?.snapshot();
-  const args = ["-u", cameraPath];
-  if (tracker) args.push("--private-native-witness-fd=3");
+  const privateEntry = approvalFd !== undefined;
+  const entry = privateEntry ? join(dirname(cameraPath), "private_camera_entry.py") : cameraPath;
+  const args = ["-u", entry];
+  if (tracker && !privateEntry) args.push("--private-native-witness-fd=3");
+  const stdio: StdioOptions | undefined = privateEntry
+    ? ["pipe", "pipe", "pipe", "pipe", approvalFd]
+    : tracker ? ["pipe", "pipe", "pipe", "pipe"] : undefined;
   const child = spawnProcess("python3", args, {
-    ...(tracker ? {stdio: ["pipe", "pipe", "pipe", "pipe"] satisfies StdioOptions} : {}),
+    ...(stdio ? { stdio } : {}),
     env: {
       ...process.env,
       ...(process.env.PIXELATED_N5_CAMPAIGN_DIRECTORY
