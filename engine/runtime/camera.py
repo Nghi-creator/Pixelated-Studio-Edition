@@ -535,6 +535,15 @@ def disconnect(*_reason):
     GLib.idle_add(close_disconnected_peers)
 
 
+# Only the dedicated operator entry can inject this factory. Normal startup
+# does not look for an approval socket, flag, environment setting, or file.
+private_campaign_factory = globals().get("_operator_private_campaign_factory")
+if private_campaign_factory is not None and (
+    not N5_CAMPAIGN_DIRECTORY or N5_RECEIPT is None or STAGE_TRACE is None
+    or not callable(globals().get("private_native_execution"))
+):
+    raise ValueError("private camera requires configured tracing, receipt and witness")
+
 sio.connect('http://localhost:8080', auth={'token': ENGINE_TOKEN})
 GLib.timeout_add_seconds(1, publish_encoder_telemetry)
 loop = GLib.MainLoop()
@@ -548,7 +557,8 @@ if N5_CAMPAIGN_DIRECTORY:
     from research.scenario_harness.campaign import CampaignService
     if STAGE_TRACE is None:
         raise ValueError("N5 campaign requires explicitly enabled tracing")
-    campaign_service = CampaignService(sys.modules[__name__], N5_CAMPAIGN_DIRECTORY)
+    factory = private_campaign_factory or CampaignService
+    campaign_service = factory(sys.modules[__name__], N5_CAMPAIGN_DIRECTORY)
     campaign_service.start()
 install_trace_shutdown(STAGE_TRACE, GLib, loop)
 try:

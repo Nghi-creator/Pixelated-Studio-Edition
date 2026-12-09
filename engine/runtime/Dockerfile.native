@@ -77,7 +77,7 @@ COPY --from=app-builder /app/dist /app/dist
 COPY --from=app-builder /app/node_modules /app/node_modules
 COPY --from=python-builder /out /usr/local/lib/pixelated-python
 COPY research /app/research
-COPY camera.py camera_config.py camera_protocol.py camera_state.py input_gamepad.py input_keyboard.py /app/
+COPY camera.py private_camera_entry.py camera_config.py camera_protocol.py camera_state.py input_gamepad.py input_keyboard.py /app/
 COPY native-runtime.lock.json /app/native-runtime.lock.json
 
 RUN install -d -o 10001 -g 10001 -m 0700 /n5 /n5/control
