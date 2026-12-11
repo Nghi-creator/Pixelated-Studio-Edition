@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual as same} from 'node:util';
 import {PRIVATE_PHASE} from './privateHealthyAcquisition.mjs';
+import {bindPrivateCapturePlayerMode} from './privateCapturePlayerMode.mjs';
 import {createResearchRunExportArtifacts} from '../../../../../apps/web/src/features/player/research/researchRunExportArtifacts.ts';
 import {createResearchRunBundleTar} from '../../../../../apps/web/src/features/player/research/researchRunBundle.ts';
 import {createResearchRunSummary} from '../../../../../apps/web/src/features/player/research/researchRunSummary.ts';
@@ -68,7 +69,7 @@ function serialize(snapshot, {trial, sessionId, metadata, context, provenance, c
   const summary = createResearchRunSummary({events, samples, engineSamples, runId, sessionId,
     generatedAt:recordedAt, requiresComputeTelemetry:true});
   const files = createResearchRunExportArtifacts({events, samples, engineSamples, runId, phase,
-    comparisonCaseId:runId, recordedAt, graphPng:null, metadataJson:JSON.stringify(metadata),
+    comparisonCaseId:runId, recordedAt, graphPng:null, metadataJson:JSON.stringify(bindPrivateCapturePlayerMode(metadata,samples)),
     summaryJson:JSON.stringify(summary)});
   const file = files.find(f => f.name === 'bundle-manifest.json');
   const manifest = JSON.parse(file.data);
