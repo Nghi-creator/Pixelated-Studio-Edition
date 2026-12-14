@@ -13,14 +13,20 @@ test('a reader cannot see an empty/partial final marker while its bytes are bein
  const blocked=new Promise(resolve=>{release=resolve;}),opening=new Promise(resolve=>{started=resolve;});
  const io={...fs,writeFile:async(file,bytes,options)=>{
   const handle=await fs.open(file,options.flag,options.mode);
-  try {started();await blocked;await handle.writeFile(bytes);}finally{await handle.close();}
+  try {started((await handle.stat()).size);await blocked;await handle.writeFile(bytes);}finally{await handle.close();}
  }};
- const publication=publishCompletionMarker(dir,name,{io});await opening;
- const temporary=(await fs.readdir(dir))[0];assert.equal((await fs.stat(path.join(dir,temporary))).size,0);
- await assert.rejects(fs.stat(target),{code:'ENOENT'});
- release();await publication;
+ const publication=publishCompletionMarker(dir,name,{io});
+ try {
+  assert.equal(await Promise.race([opening,publication]),0);
+  const entries=await fs.readdir(dir);
+  assert.equal(entries.length,1);
+  assert.match(entries[0],/^\.n11-marker-.*\.tmp$/);
+ } finally {
+  release();
+  await publication;
+ }
  assert.equal(await fs.readFile(target,'utf8'),'{"complete":true}');
- assert.equal((await fs.stat(target)).size,17);assert.deepEqual(await fs.readdir(dir),[name]);
+ assert.deepEqual(await fs.readdir(dir),[name]);
 });
 test('exclusive publication never replaces an existing marker',async t=>{
  const dir=await directory(t),name='n11-prime-degraded.json';

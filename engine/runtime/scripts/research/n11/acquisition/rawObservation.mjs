@@ -40,7 +40,7 @@ export async function freezeSourceFiles(directory, sources) {
 function argumentsMap(args, allowed) {
   const result={};
   for(let i=0;i<args.length;i+=2){
-    if(!allowed.includes(args[i])||args[i] in result||!args[i+1])throw Error('invalid raw arguments');
+    if (!allowed.includes(args[i]) || (args[i] in result) || !args[i + 1])throw Error('invalid raw arguments');
     result[args[i]]=args[i+1];
   }
   if(Object.keys(result).length!==allowed.length)throw Error('explicit raw arguments required');
