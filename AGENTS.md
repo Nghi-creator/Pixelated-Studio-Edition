@@ -3,6 +3,7 @@
 Commit subjects use `[type] summary`, for example `[fix] correct counter sampling`,
 `[feature] add a scenario adapter`, or `[docs] update runtime acceptance`.
 Follow the existing bracket prefixes for other change types.
+Start the summary with a lowercase word after the prefix; capitalize proper nouns and acronyms as needed.
 
 # Documentation scope
 
