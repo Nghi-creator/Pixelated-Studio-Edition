@@ -22,7 +22,7 @@
     "cors": "^2.8.6",
     "express": "^5.2.1",
     "multer": "^2.4.0",
-    "socket.io": "^4.8.3"
+    "socket.io": "^4.8.4"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",
@@ -32,12 +32,17 @@
     "@types/node": "^24.10.13",
     "eslint": "^9.39.4",
     "globals": "^16.5.0",
-    "socket.io-client": "^4.8.3",
+    "socket.io-client": "^4.8.4",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.62.1"
   },
   "overrides": {
-    "minimatch@>=7.0.0 <11.0.1": "11.0.1",
-    "glob@>=9.0.0 <=14.0.1": "14.0.2"
+    "glob@>=9.0.0 <=14.0.1": "14.0.2",
+    "minimatch@>=7.0.0 <11.0.13": "11.0.13",
+    "cross-spawn@>=7.0.0 <7.1.1": "7.1.1",
+    "ws@>=8.0.0 <8.23.0": "8.23.2",
+    "socket.io": {
+      "engine.io": "6.6.13"
+    }
   }
 }

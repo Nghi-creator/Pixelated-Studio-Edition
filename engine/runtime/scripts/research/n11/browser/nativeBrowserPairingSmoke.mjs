@@ -38,6 +38,15 @@ const token = randomBytes(32).toString("hex");
 const call = (args, env = process.env) =>
   execFileSync(docker, args, {env, encoding:"utf8", timeout:10000}).trim();
 
+function removeSmokeContainer() {
+  const list = () => call(["ps", "-a", "--filter", "name=^/" + name + "$", "--format", "{{.Names}}"]);
+  if (list()) {
+    try { call(["rm", "-f", name]); }
+    catch (error) { if (list()) throw error; }
+  }
+  assert.equal(list(), "", "smoke container must be gone");
+}
+
 let browser;
 try {
   call(["run", "-d", "--rm", "--name", name, "--pull", "never", "--read-only",
@@ -55,7 +64,7 @@ try {
   const page = await context.newPage();
   await page.goto(origin, {timeout:5000});
   const check = (auth) => page.evaluate((auth) => new Promise((resolve, reject) => {
-    const socket = window.io({auth, transports:["websocket"], reconnection:false, timeout:2000});
+    const socket = globalThis.io({auth, transports:["websocket"], reconnection:false, timeout:2000});
     const timer = setTimeout(() => finish(reject, Error("pairing timed out")), 2500);
     function finish(callback, result) {
       clearTimeout(timer);
@@ -72,12 +81,7 @@ try {
 } finally {
   try { await browser?.close(); }
   finally {
-    const list = () => call(["ps", "-a", "--filter", "name=^/" + name + "$", "--format", "{{.Names}}"]);
-    if (list()) {
-      try { call(["rm", "-f", name]); }
-      catch (error) { if (list()) throw error; }
-    }
-    assert.equal(list(), "", "smoke container must be gone");
+    removeSmokeContainer();
   }
 }
 console.log("Browser pairing passed: valid token joined demo lobby; missing/wrong tokens rejected. Container removed.");

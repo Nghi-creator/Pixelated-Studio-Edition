@@ -12,9 +12,9 @@ test("standalone workspace installs must retain the root security overrides", (t
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "workspace-lock-test-"));
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
   const overrides = {
-    "minimatch@>=7.0.0 <11.0.1": "11.0.1",
+    "minimatch@>=7.0.0 <11.0.13": "11.0.13",
     "glob@>=9.0.0 <=14.0.1": "14.0.2",
-    "typescript-eslint": { "minimatch@>=7.0.0 <11.0.1": "11.0.1" },
+    "typescript-eslint": { "minimatch@>=7.0.0 <11.0.13": "11.0.13" },
   };
   fs.mkdirSync(path.join(cwd, "workspace"));
   fs.writeFileSync(path.join(cwd, "package.json"), JSON.stringify({ workspaces: ["workspace"], overrides }));

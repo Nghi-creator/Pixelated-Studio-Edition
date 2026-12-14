@@ -14,12 +14,13 @@ function procStat(user = "100", system = "50") {
 }
 
 function mockProc(context: TestContext, stat: string, uptime = "11 0") {
-  context.mock.method(fs, "readFileSync", ((file: unknown) => {
+  context.mock.method(fs, "readFileSync", ((file: unknown, encoding: unknown) => {
+    assert.equal(encoding, "utf8");
     if (file === "/proc/42/stat") return stat;
     if (file === "/proc/42/statm") return "100  256\n";
     if (file === "/proc/uptime") return uptime;
     throw new Error("process unavailable");
-  }) as typeof fs.readFileSync);
+  }) as unknown as typeof fs.readFileSync);
 }
 
 test("health and interval telemetry share whitespace-safe process counter parsing", (context) => {
