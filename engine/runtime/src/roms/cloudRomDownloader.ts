@@ -153,7 +153,18 @@ export function createCloudRomDownloader(options: CloudRomDownloaderOptions) {
       );
     }
 
-    const deadlineAt = performance.now() + timeoutMs;
+    const startedAt = performance.now();
+    const deadlineAt = startedAt + timeoutMs;
+    const expectedSize = validation.expectedSizeBytes;
+    // Only verified catalogue sizes can buy more transfer time. Do not
+    // extend the DNS, headers, first-byte or socket-idle deadlines.
+    const transferBudgetMs =
+      typeof expectedSize === "number" &&
+      Number.isSafeInteger(expectedSize) &&
+      expectedSize >= 8 * 1024 * 1024 &&
+      expectedSize <= maxCloudRomSizeBytes
+        ? Math.max(timeoutMs, Math.min(90_000, Math.ceil(expectedSize / (400 * 1024) * 1000)))
+        : timeoutMs;
     let resolutionTimer: ReturnType<typeof setTimeout> | undefined;
     const addresses = await Promise.race([
       resolveHost(parsedUrl.hostname, { all: true, verbatim: true }),
@@ -185,9 +196,10 @@ export function createCloudRomDownloader(options: CloudRomDownloaderOptions) {
       let downloadedBytes = 0;
       let settled = false;
       let request: ReturnType<typeof https.get> | undefined;
-      const deadline = setTimeout(() => {
-        fail(new Error("Cloud ROM download deadline exceeded"));
-      }, Math.max(1, deadlineAt - performance.now()));
+      let phase = "waiting for response headers";
+      const expire = () =>
+        fail(new Error(`Cloud ROM download deadline exceeded (${phase})`));
+      let deadline = setTimeout(expire, Math.max(1, deadlineAt - performance.now()));
 
       const fail = (err: Error) => {
         if (settled) return;
@@ -236,6 +248,7 @@ export function createCloudRomDownloader(options: CloudRomDownloaderOptions) {
               response.destroy();
               return;
             }
+            phase = "receiving response body";
             if (response.statusCode !== 200) {
               response.resume();
               fail(new Error(`Failed to download cloud ROM: status ${response.statusCode}`));
@@ -250,6 +263,16 @@ export function createCloudRomDownloader(options: CloudRomDownloaderOptions) {
             }
 
             response.on("data", (chunk: Buffer) => {
+              if (downloadedBytes === 0 && chunk.length > 0 && transferBudgetMs > timeoutMs) {
+                const now = performance.now();
+                if (now >= deadlineAt) {
+                  response.destroy();
+                  expire();
+                  return;
+                }
+                clearTimeout(deadline);
+                deadline = setTimeout(expire, Math.max(1, startedAt + transferBudgetMs - now));
+              }
               downloadedBytes += chunk.length;
               if (downloadedBytes > maxCloudRomSizeBytes) {
                 response.destroy(new Error(`Cloud ROM exceeded max size of ${maxCloudRomSizeBytes} bytes.`));
