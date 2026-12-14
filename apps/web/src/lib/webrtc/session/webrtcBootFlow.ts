@@ -52,7 +52,7 @@ export async function handleWebRTCSocketConnect({
     return;
   }
 
-  const startBootReadyTimer = () => {
+  const startBootReadyTimer = (timeoutMs = STREAM_BOOT_READY_TIMEOUT_MS) => {
     if (runtime.bootReadyTimeoutId !== null) {
       window.clearTimeout(runtime.bootReadyTimeoutId);
     }
@@ -64,7 +64,7 @@ export async function handleWebRTCSocketConnect({
             "The engine started the game but the video bridge did not become ready. Retry the stream; if this is a native Linux game, check the desktop runtime log for launch errors.",
         );
       });
-    }, STREAM_BOOT_READY_TIMEOUT_MS);
+    }, timeoutMs);
   };
 
   if (config.seamlessRestart) {
@@ -115,6 +115,7 @@ export async function handleWebRTCSocketConnect({
       });
       return;
     }
+    const { largeCloudRom, ...bootPayload } = bootTarget;
     runtime.socket.emit("start-game", {
       sessionId: params.sessionId,
       iceServers: runtime.iceServersForSession,
@@ -123,7 +124,7 @@ export async function handleWebRTCSocketConnect({
         fps: config.activeStreamProfile.fps,
         id: config.activeStreamProfile.id,
       },
-      ...bootTarget,
+      ...bootPayload,
     });
     params.onResearchEvent?.("start_game_emitted", {
       mode: bootTarget.mode,
@@ -131,7 +132,8 @@ export async function handleWebRTCSocketConnect({
         "runtimeId" in bootTarget ? bootTarget.runtimeId || null : null,
       streamProfileId: config.activeStreamProfile.id,
     });
-    startBootReadyTimer();
+    // Allow the capped ROM transfer plus the usual video startup budget.
+    startBootReadyTimer(largeCloudRom ? STREAM_BOOT_READY_TIMEOUT_MS + 90_000 : undefined);
   } catch (err) {
     console.error("Failed to boot game:", err);
     if (

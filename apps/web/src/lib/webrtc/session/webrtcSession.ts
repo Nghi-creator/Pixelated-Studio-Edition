@@ -72,7 +72,7 @@ export const resolveGameBootTarget = async (
     console.log(
       `[WebRTC] Local Vault game detected. Booting directly: ${gameId} for user ${userId}`,
     );
-    return { mode: "local", romFilename: gameId, userId };
+    return { mode: "local", romFilename: gameId, userId, largeCloudRom: false };
   }
 
   await ensurePlayAuthSession();
@@ -112,6 +112,11 @@ export const resolveGameBootTarget = async (
 
   return {
     mode: "cloud",
+    largeCloudRom:
+      !backendSession.boot.launchManifestId &&
+      typeof backendSession.boot.artifactSize === "number" &&
+      Number.isSafeInteger(backendSession.boot.artifactSize) &&
+      backendSession.boot.artifactSize >= 8 * 1024 * 1024,
     romFilename,
     sessionId: backendSession.sessionId,
     sessionToken: backendSession.sessionToken,

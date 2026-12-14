@@ -44,6 +44,16 @@ Cloudflare Turnstile protects creation of the anonymous Supabase user.
    Redis is required in production so IP limits remain effective across API
    instances. Deploy the API after applying the migration.
 
+## Local verification
+
+The checked-in Supabase CLI config allows anonymous sign-ins in the local
+development stack, with the existing IP limit for guest creation. Restart the
+local stack after changing its configuration, then point the web and API at
+that same local Supabase project. In a fresh browser session, run the verification
+below against the local test stack. For a CAPTCHA-enabled test, configure
+Turnstile using its test credentials. The CLI config does not change hosted
+Supabase settings; follow the deployment order before enabling hosted guests.
+
 ## Expected flow
 
 On the first catalog Play without a permanent account, the browser obtains a
