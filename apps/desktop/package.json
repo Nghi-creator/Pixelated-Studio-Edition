@@ -28,8 +28,8 @@
     "tailwindcss": "^4.3.3",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.62.1",
-    "@tailwindcss/postcss": "4.3.3",
-    "postcss": "8.5.25"
+    "@tailwindcss/postcss": "4.3.5",
+    "postcss": "8.5.34"
   },
   "dependencies": {
     "qrcode": "^1.5.4",
