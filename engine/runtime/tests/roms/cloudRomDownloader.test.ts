@@ -125,8 +125,36 @@ test("enforces a total deadline even when the transport never responds", async (
       path.join(downloadTestRoot, "deadline.nes"),
       validation,
     ),
-    /deadline exceeded/,
+    /deadline exceeded \(waiting for response headers\)/,
   );
+});
+
+test("reports a stalled response body at the total deadline and cleans up", async () => {
+  const request = ((_url: unknown, _options: unknown, onResponse: (response: IncomingMessage) => void) => {
+    const body = Object.assign(new PassThrough(), {
+      statusCode: 200,
+      headers: {},
+    });
+    queueMicrotask(() => onResponse(body as unknown as IncomingMessage));
+    return {
+      setTimeout() { return this; },
+      on() { return this; },
+      destroy() { body.destroy(); return this; },
+    };
+  }) as unknown as typeof https.get;
+  const downloader = createCloudRomDownloader({
+    allowedRomHosts: ["roms.example"],
+    maxCloudRomSizeBytes: 1024,
+    timeoutMs: 50,
+    resolveHost: async () => [{ address: "1.1.1.1", family: 4 }],
+    request,
+  });
+  const destination = path.join(downloadTestRoot, "body-deadline.nes");
+  await assert.rejects(
+    downloader.downloadCloudRom("https://roms.example/game.nes", destination, validation),
+    /deadline exceeded \(receiving response body\)/,
+  );
+  assert.equal(fs.existsSync(destination), false);
 });
 
 test("a stalled DNS lookup rejects before creating an artifact or transport", async () => {
@@ -207,4 +235,36 @@ test("successful cloud downloads finish and validate the artifact", async () => 
     "https://roms.example/game.nes", destination, validation,
   );
   assert.deepEqual(fs.readFileSync(destination), Buffer.from([0x4e, 0x45, 0x53, 0x1a]));
+});
+
+test("a known large ROM can keep transferring after the initial deadline", async () => {
+  const size = 8 * 1024 * 1024;
+  const payload = Buffer.alloc(size);
+  payload.set([0x4e, 0x45, 0x53, 0x1a]);
+  const destination = path.join(downloadTestRoot, "large.nes");
+  const request = ((_url: unknown, _options: unknown, onResponse: (response: IncomingMessage) => void) => {
+    const body = Object.assign(new PassThrough(), { statusCode: 200, headers: {} });
+    queueMicrotask(() => {
+      onResponse(body as unknown as IncomingMessage);
+      body.write(payload.subarray(0, 4));
+      setTimeout(() => body.end(payload.subarray(4)), 85);
+    });
+    return {
+      setTimeout() { return this; },
+      on() { return this; },
+      destroy() { body.destroy(); return this; },
+    };
+  }) as unknown as typeof https.get;
+  const downloader = createCloudRomDownloader({
+    allowedRomHosts: ["roms.example"],
+    maxCloudRomSizeBytes: size,
+    timeoutMs: 60,
+    resolveHost: async () => [{ address: "1.1.1.1", family: 4 }],
+    request,
+  });
+  await downloader.downloadCloudRom("https://roms.example/game.nes", destination, {
+    ...validation,
+    expectedSizeBytes: size,
+  });
+  assert.equal(fs.statSync(destination).size, size);
 });
