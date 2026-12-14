@@ -16,5 +16,5 @@
     "strict": true,
     "target": "ES2022"
   },
-  "exclude": ["dist", "node_modules"]
+  "exclude": ["dist", "node_modules", "scripts/research/n5/privateHealthyOperator.tsx", "tests/python/support/healthy_player_fixture.tsx"]
 }

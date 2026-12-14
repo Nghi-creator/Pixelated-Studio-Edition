@@ -8,7 +8,7 @@ from pathlib import Path
 MAX_BUNDLE_BYTES = 64 * 1024 * 1024
 
 
-def write_atomic(path, payload):
+def write_atomic(path, payload, *, create_only=False):
     path = Path(path).absolute()
     directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     parent = os.open(path.anchor, directory_flags)
@@ -38,8 +38,12 @@ def write_atomic(path, payload):
                 os.fsync(target.fileno())
         finally:
             os.close(fd)
-        os.replace(temporary, path.name, src_dir_fd=parent, dst_dir_fd=parent)
-        created = False
+        if create_only:
+            os.link(temporary, path.name, src_dir_fd=parent, dst_dir_fd=parent)
+            os.fsync(parent)
+        else:
+            os.replace(temporary, path.name, src_dir_fd=parent, dst_dir_fd=parent)
+            created = False
     finally:
         try:
             if created:

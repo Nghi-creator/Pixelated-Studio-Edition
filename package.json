@@ -41,9 +41,31 @@
   },
   "devDependencies": {
     "playwright": "^1.55.0",
-    "socket.io-client": "^4.8.3"
+    "socket.io-client": "^4.8.4"
   },
   "overrides": {
-    "@electron/get": "5.1.0"
+    "@electron/get": "5.1.0",
+    "glob@>=9.0.0 <=14.0.1": "14.0.2",
+    "typescript-eslint": {
+      "minimatch@>=7.0.0 <11.0.13": "11.0.13",
+      "cross-spawn@>=7.0.0 <7.1.1": "7.1.1"
+    },
+    "minimatch@>=7.0.0 <11.0.13": "11.0.13",
+    "cross-spawn@>=7.0.0 <7.1.1": "7.1.1",
+    "app-builder-lib": {
+      "tar": "8.1.8"
+    },
+    "node-gyp": {
+      "tar": "8.1.8"
+    },
+    "ws@>=8.0.0 <8.23.0": "8.23.2",
+    "socket.io": {
+      "engine.io": "6.6.13"
+    },
+    "eslint": {
+      "cross-spawn@>=7.0.0 <7.1.1": "7.1.1",
+      "minimatch@>=7.0.0 <11.0.13": "11.0.13"
+    },
+    "tar@>=7.0.0 <8.0.2": "8.1.8"
   }
 }

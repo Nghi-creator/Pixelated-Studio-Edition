@@ -74,12 +74,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Scan for committed secret-like tokens
-        run: |
-          set -euo pipefail
-          if git grep -InE '(sk_live_[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,})' -- . ':!**/package-lock.json' ':!**/.env.example'; then
-            echo "::error::Potential committed secret detected. Rotate it if real, then remove it from the repository."
-            exit 1
-          fi
+        run: node scripts/security/scanTrackedSecrets.mjs
 
   container-image-security:
     name: Engine image security (${{ matrix.label }})
@@ -103,7 +98,8 @@ jobs:
         env:
           DOCKERFILE: ${{ matrix.dockerfile }}
           IMAGE: ${{ matrix.image }}:${{ github.sha }}
-        run: docker build --pull --file "$DOCKERFILE" --tag "$IMAGE" engine/runtime
+          SECURITY_REFRESH: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: docker build --pull --build-arg "SECURITY_REFRESH=$SECURITY_REFRESH" --file "$DOCKERFILE" --tag "$IMAGE" engine/runtime
 
       - name: Prepare security artifact directory
         run: mkdir -p .artifacts

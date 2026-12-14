@@ -1,3 +1,4 @@
+import type { HealthyRecorderCallbacks } from "../../research/healthyRecorderCallbacks";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   createEmptyResearchBaselineForm,
@@ -10,11 +11,13 @@ import {
 import { useResearchRunEvents } from "./useResearchRunEvents";
 
 export function useResearchRunState({
+  healthyRecorder,
   gameId,
   initialMetadataForm,
   playerMode,
   requestedRunId,
 }: {
+  healthyRecorder?: HealthyRecorderCallbacks;
   gameId: string | undefined;
   initialMetadataForm?: ResearchRunMetadataForm;
   playerMode: "guest" | "host";
@@ -39,6 +42,7 @@ export function useResearchRunState({
     events,
     recordEvent,
   } = useResearchRunEvents({
+    healthyRecorder,
     runId,
     sessionIdRef,
   });

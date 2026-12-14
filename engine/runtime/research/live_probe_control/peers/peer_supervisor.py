@@ -1,17 +1,20 @@
 """Opt-in exact-process supervisor. Call from an owner control thread, never media callbacks."""
 
+import copy
 import os
 import signal
 import subprocess
 import sys
 import time
 import uuid
+from collections import deque
 from dataclasses import asdict
 from pathlib import Path
+from threading import Lock
 
 from research.live_probe_control.control.contracts import Generation
 from research.live_probe_control.peers.peer_lifetime import ParentLease
-from research.live_probe_control.peers.peer_protocol import MAX_BUFFER, MAX_COMMANDS, Lines, command, decode, encode
+from research.live_probe_control.peers.peer_protocol import EVENT_TRACE_ENV, RECEIVER_TRACE_ENV, MAX_BUFFER, MAX_COMMANDS, Lines, command, decode, encode
 from research.live_probe_control.control.probe_transport import EngineeringControl
 
 SECOND = 1000000000
@@ -76,6 +79,8 @@ class PeerSupervisor:
         self.last_heartbeat = 0
         self.last_snapshot = None
         self.last_observation = None
+        self.observation_history = deque(maxlen=8)
+        self.observation_lock = Lock()
         self.observation_sequence = 0
         self.last_snapshot_received = None
         self.offer_hash = self.offer_sequence = None
@@ -86,6 +91,8 @@ class PeerSupervisor:
         self.control = None
         self.probe_sequence = self.probe_id = None
         self.probe_unresolved = False
+        self.encoded_trace_enabled = False
+        self.encoded_trace_reply = None
 
     def __enter__(self):
         if self.entered or self.state != "new":
@@ -107,6 +114,22 @@ class PeerSupervisor:
             raise ValueError("peer owner clock unavailable")
         self.last_clock = value
         return value
+
+    def observations_after(self, sequence):
+        """Detached bounded journal, including the last consumed entry for rewrite checks.
+
+        This preserves actual samples when a host reader is delayed. It never fills
+        sequence gaps or changes receipt clocks; an overrun still fails continuity.
+        """
+        with self.observation_lock:
+            history = tuple(self.observation_history)
+            if sequence is None:
+                return copy.deepcopy(history[-1:])
+            if type(sequence) is not int or sequence < 1:
+                raise ValueError("invalid native observation journal cursor")
+            if history and sequence > history[-1][2]:
+                raise ValueError("native observation journal regressed")
+            return copy.deepcopy(tuple(row for row in history if row[2] >= sequence))
 
     def _queue(self, kind, body, expected, timeout=5 * SECOND):
         if self.sequence >= MAX_COMMANDS or len(self.pending) >= 32:
@@ -149,6 +172,11 @@ class PeerSupervisor:
         command(self.generation, 0, "bootstrap", body)
         self.control = control
         environment = child_environment(os.environ)
+        self.encoded_trace_enabled = source == "isolated_game" and os.environ.get(EVENT_TRACE_ENV) == "1"
+        if self.encoded_trace_enabled:
+            environment[EVENT_TRACE_ENV] = "1"
+        if source == "isolated_game" and os.environ.get(RECEIVER_TRACE_ENV) == "1":
+            environment[RECEIVER_TRACE_ENV] = "1"
         try:
             self.child = subprocess.Popen(
                 [
@@ -246,6 +274,15 @@ class PeerSupervisor:
             raise ValueError("stale engineering cancellation")
         self._queue("probe_cancel", {"request_id": request_id}, "ack")
 
+    def request_encoded_trace(self):
+        if not self.encoded_trace_enabled or self.state != "playing":
+            raise ValueError("encoded trace diagnostic unavailable")
+        if self.encoded_trace_reply is not None or any(
+            pending[1] == "encoded_trace" for pending in self.pending.values()
+        ):
+            raise ValueError("encoded trace already requested")
+        self._queue("encoded_trace", {}, "encoded_trace", SECOND)
+
     def shutdown(self):
         if self.state not in ("starting", "ready", "answering", "playing"):
             raise ValueError("peer shutdown unavailable")
@@ -260,7 +297,7 @@ class PeerSupervisor:
         seq, kind = message["sequence"], message["kind"]
         if self.anchors.get(seq) != message["request_hash"]:
             raise ValueError("unbound private peer reply")
-        if kind in ("ready", "answer", "ack", "closed", "probe_result"):
+        if kind in ("ready", "answer", "ack", "closed", "probe_result", "encoded_trace"):
             pending = self.pending.get(seq)
             if pending is None or pending[1] != kind:
                 raise ValueError("duplicate or unexpected peer reply")
@@ -283,6 +320,8 @@ class PeerSupervisor:
                 if self.state == "answering":
                     self.state = "playing"
                 self.last_snapshot_received = now
+            elif kind == "encoded_trace":
+                self.encoded_trace_reply = message["body"]
             elif kind == "closed":
                 self.closed_reply = message["body"]["teardown"]
             if kind not in ("ready", "answer"):
@@ -298,8 +337,10 @@ class PeerSupervisor:
                 raise ValueError("peer snapshot clock regressed")
             self.last_snapshot = message["body"]
             self.last_snapshot_received = now
-            self.observation_sequence += 1
-            self.last_observation = (message["body"], now, self.observation_sequence)
+            with self.observation_lock:
+                self.observation_sequence += 1
+                self.last_observation = (message["body"], now, self.observation_sequence)
+                self.observation_history.append(copy.deepcopy(self.last_observation))
         elif kind == "ice":
             if seq != self.offer_sequence:
                 raise ValueError("peer ICE belongs to a stale negotiation")
@@ -331,9 +372,9 @@ class PeerSupervisor:
                 if not data:
                     eof = True
                     break
-                events.extend(self._event(m, now) for m in self.lines.feed(data))
+                events.extend(self._event(m, self._now()) for m in self.lines.feed(data))
             # Drain already buffered complete frames even without another read.
-            events.extend(self._event(m, now) for m in self.lines.feed(b""))
+            events.extend(self._event(m, self._now()) for m in self.lines.feed(b""))
             for _ in range(4):
                 try:
                     data = os.read(self.child.stderr.fileno(), 16384)
@@ -344,6 +385,7 @@ class PeerSupervisor:
                 self.stderr_bytes += len(data)
                 if self.stderr_bytes > 1048576:
                     raise ValueError("private peer stderr budget exceeded")
+            now = self._now()
             if any(now > value[2] for value in self.pending.values()):
                 raise ValueError("private peer reply deadline")
             if (

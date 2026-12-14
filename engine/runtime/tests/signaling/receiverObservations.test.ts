@@ -21,7 +21,9 @@ const offerHash = createHash("sha256").update("offer").digest("hex");
 const challenge = { peerId: "peer", bindingId, offerHash };
 const observation = { peerId: "peer", bindingId, clockId: "clock", sequence: 0, elapsedNs: 1, framesDecoded: 5, presentedFrames: 4 };
 
-function fixture() {
+type RelayTrace = NonNullable<NonNullable<Parameters<typeof registerSignalingRelayHandlers>[1]>["traceReceiver"]>;
+
+function fixture(traceReceiver?: RelayTrace, n5BrowserReceipt = false) {
   const registry = createSignalingPeerRegistry(2);
   let now = 1000;
   let allowed = true;
@@ -30,11 +32,11 @@ function fixture() {
   const camera = new Fake("camera"); camera.data.trustedCamera = true;
   const sockets = new Map([browser, foreign, camera].map((socket) => [socket.id, socket]));
   for (const socket of sockets.values()) socket.nsp.sockets = sockets;
-  for (const socket of [browser, foreign, camera]) registerSignalingRelayHandlers(socket as never, { peerRegistry: registry, now: () => now, canCreatePeer: () => allowed });
+  for (const socket of [browser, foreign, camera]) registerSignalingRelayHandlers(socket as never, { peerRegistry: registry, n5BrowserReceipt, now: () => now, canCreatePeer: () => allowed, traceReceiver });
   browser.emit("webrtc-offer", { peerId: "peer", type: "offer", sdp: "offer" });
   camera.emit("webrtc-receiver-bind", challenge);
   browser.relays = []; camera.relays = [];
-  return { registry, browser, foreign, camera, revoke: () => { allowed = false; }, tick: () => { now += 200; } };
+  return { registry, browser, foreign, camera, revoke: () => { allowed = false; }, tick: (ms = 200) => { now += ms; } };
 }
 
 test("receiver messages are closed, bounded data with no mutation or receipt fields", () => {
@@ -120,4 +122,74 @@ test("live lobby permission and camera role are rechecked before forwarding", ()
   changed.camera.data.trustedCamera = true; changed.tick();
   changed.browser.emit("webrtc-receiver-observation", { ...observation, sequence: 1, elapsedNs: 200000001 });
   assert.equal(changed.browser.relays.length, 0);
+});
+
+
+test("relay diagnostics identify a compacted arrival and the resulting lost binding", () => {
+  const trace: Array<Parameters<RelayTrace>[0]> = [];
+  const { browser, tick } = fixture((row) => trace.push(row));
+  browser.emit("webrtc-receiver-observation", observation);
+  tick(376);
+  browser.emit("webrtc-receiver-observation", { ...observation, sequence: 1, elapsedNs: 203400001 });
+  tick(28);
+  browser.emit("webrtc-receiver-observation", { ...observation, sequence: 2, elapsedNs: 406800001 });
+  tick();
+  browser.emit("webrtc-receiver-observation", { ...observation, sequence: 3, elapsedNs: 610200001 });
+  assert.equal(browser.relays.length, 2);
+  assert.deepEqual(trace, [
+    { sequence: 0, received_ms: 1000, decision: "forwarded" },
+    { sequence: 1, received_ms: 1376, decision: "forwarded" },
+    { sequence: 2, received_ms: 1404, decision: "minimum_arrival_interval" },
+    { sequence: 3, received_ms: 1604, decision: "unbound_receiver" },
+  ]);
+});
+
+test("forwarding receipts are bound to the sample and rejected arrivals revoke exactly once", () => {
+  const { browser, camera, tick } = fixture();
+  const receipts: unknown[] = [], unbound: unknown[] = [];
+  browser.on("webrtc-receiver-unbind", (value) => unbound.push(value));
+  browser.emit("webrtc-receiver-observation", observation, (value: unknown) => receipts.push(value));
+  tick(91);
+  browser.emit("webrtc-receiver-observation", { ...observation, sequence: 1, elapsedNs: 201900001 }, (value: unknown) => receipts.push(value));
+  assert.deepEqual(receipts, [
+    { bindingId, sequence: 0, accepted: true },
+    { bindingId, sequence: 1, accepted: false },
+  ]);
+  assert.deepEqual(unbound, [{ peerId: "peer", bindingId, reason: "observation_invalidated" }]);
+  tick();
+  browser.emit("webrtc-receiver-observation", { ...observation, sequence: 2, elapsedNs: 403800001 });
+  camera.emit("disconnect");
+  assert.equal(unbound.length, 1);
+  assert.equal(browser.relays.length, 1, "rejected samples still cannot reach the camera");
+});
+
+test("a foreign socket cannot revoke or acknowledge another browser's binding", () => {
+  const { browser, foreign } = fixture();
+  const unbound: unknown[] = [], receipts: unknown[] = [];
+  browser.on("webrtc-receiver-unbind", value => unbound.push(value));
+  foreign.emit("webrtc-receiver-observation", observation, (value: unknown) => receipts.push(value));
+  assert.deepEqual(receipts, [{ bindingId, sequence: 0, accepted: false }]);
+  assert.deepEqual(unbound, []);
+  browser.emit("webrtc-receiver-observation", observation);
+  assert.equal(browser.relays.length, 1);
+});
+
+test("N5 receipt is opt-in, offer-bound, private and single-use", () => {
+  const receipt = { peerId: "peer", bindingId, bundleSha256: "c".repeat(64), elapsedStartMs: 500, elapsedEndMs: 701 };
+  for (const mode of ["off", "matched", "changed", "revoked", "disconnected", "missing digest"]) {
+    const { camera, browser, foreign, revoke } = fixture(undefined, mode !== "off");
+    camera.emit("n5-browser-challenge", challenge);
+    assert.equal(camera.relays.length, mode === "off" ? 0 : 1);
+    foreign.emit("n5-browser-receipt", receipt);
+    assert.deepEqual(foreign.relays, []);
+    if (mode === "changed") browser.emit("webrtc-offer", {peerId:"peer", type:"offer", sdp:"changed"});
+    if (mode === "revoked") revoke();
+    if (mode === "disconnected") camera.emit("disconnect");
+    browser.relays = [];
+    const payload = mode === "missing digest" ? {...receipt, bundleSha256:undefined} : receipt;
+    browser.emit("n5-browser-receipt", payload);
+    browser.emit("n5-browser-receipt", payload);
+    assert.deepEqual(browser.relays, mode === "matched" ? [{ room:"camera", event:"n5-browser-receipt",
+      payload:{...receipt, offerHash, receiverSocketId:"browser"} }] : [], mode);
+  }
 });

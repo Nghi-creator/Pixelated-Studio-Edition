@@ -7,12 +7,52 @@ import threading
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from research.live_probe_control.capture.contained_capture import GameCaptureContext, PinnedGameCapture
-from research.live_probe_control.control.contracts import Generation, Policy, Request, Result, digest, integer
+from research.live_probe_control.capture.contained_capture import (
+    GameCaptureContext,
+    PinnedGameCapture,
+)
+from research.live_probe_control.control.contracts import (
+    Generation,
+    Policy,
+    Request,
+    Result,
+    digest,
+    failure_diagnostic,
+    health_checks_value,
+    integer,
+)
 from research.live_probe_control.control.journal import CadenceJournal
-
+from research.live_probe_control.control.admission_trace import admission_trace_value
 
 PROBE_REJECTIONS = ("disabled", "busy", "preconditions", "ledger_unavailable")
+REJECTION_STAGES = (
+    "fresh_source",
+    "journal_open",
+    "journal_identity",
+    "controller_execute",
+    "journal_close",
+)
+
+
+def rejection_details(body):
+    details = {}
+    if "admission_progress" in body:
+        if body["result"] is None and body["rejection"] != "ledger_unavailable":
+            raise ValueError("admission trace requires an attempted admission")
+        details["admission_progress"] = admission_trace_value(body["admission_progress"])
+    if "rejection_health_checks" in body:
+        if body.get("rejection_stage") != "fresh_source":
+            raise ValueError("health checks require fresh-source stage")
+        details["rejection_health_checks"] = health_checks_value(body["rejection_health_checks"])
+    if "rejection_stage" not in body:
+        return details
+    stage = body["rejection_stage"]
+    if body["rejection"] != "ledger_unavailable" or body["result"] is not None or (
+        type(stage) is not str or stage not in REJECTION_STAGES
+    ):
+        raise ValueError("unbound probe rejection stage")
+    return {**details, "rejection_stage": stage}
+
 
 def hash_value(value):
     if type(value) is not str or re.fullmatch(r"[a-f0-9]{64}", value) is None:
@@ -59,8 +99,13 @@ class EngineeringControl:
     def open(cls, directory, policy, *, scene=None):
         with CadenceJournal(directory) as store:
             info = os.fstat(store.directory_fd)
-            value = cls(str(directory), policy, info.st_dev, info.st_ino,
-                        GameCaptureContext.from_scene(scene) if scene is not None else None)
+            value = cls(
+                str(directory),
+                policy,
+                info.st_dev,
+                info.st_ino,
+                GameCaptureContext.from_scene(scene) if scene is not None else None,
+            )
             value.check(store)
             return value
 
@@ -93,7 +138,8 @@ class EngineeringControl:
 
     def matches_source(self, source):
         return (source == "isolated_synthetic" and self.capture is None) or (
-            source == "isolated_game" and type(self.capture) is GameCaptureContext)
+            source == "isolated_game" and type(self.capture) is GameCaptureContext
+        )
 
     def check_capture(self):
         if self.capture is not None:
@@ -146,6 +192,9 @@ class ProbeOperation:
         self.latest = None
         self.result = None
         self.rejection = None
+        self.rejection_details = {}
+        self.diagnostic = None
+        self.receiver_delivery = None
         self.status = "queued"
         self.publish(sample, True, observed_ns)
 
@@ -166,6 +215,22 @@ class ProbeOperation:
         with self.lock:
             return copy.deepcopy(self.latest)
 
+    def checkpoint(self):
+        """Passive terminal/pending state; no admission, retry or result authority."""
+        # finish()/lost() publish done only after their terminal fields. Do not
+        # expose partially published result fields while the operation is active.
+        done = self.done.is_set()
+        return dict(
+            method="n11-cadence-operation-checkpoint-v1",
+            request_id=self.request.request_id,
+            status=self.status if done else "pending",
+            done=done,
+            rejection=self.rejection if done else None,
+            result=asdict(self.result) if done and self.result is not None else None,
+            **(copy.deepcopy(self.rejection_details) if done else {}),
+            live_authority=False,
+        )
+
     def finish(self, body):
         if self.done.is_set():
             raise ValueError("duplicate probe outcome")
@@ -175,8 +240,18 @@ class ProbeOperation:
         ):
             raise ValueError("probe result identity mismatch")
         rejection = body["rejection"]
-        if (result is None and rejection not in PROBE_REJECTIONS) or (result is not None and rejection is not None):
+        if (result is None and rejection not in PROBE_REJECTIONS) or (
+            result is not None and rejection is not None
+        ):
             raise ValueError("invalid probe rejection/outcome")
+        diagnostic = body.get("diagnostic")
+        if "diagnostic" in body:
+            failure_diagnostic(diagnostic)
+            if result is None or result.outcome != "aborted":
+                raise ValueError("diagnostic requires aborted result")
+        self.rejection_details = copy.deepcopy(rejection_details(body))
+        self.diagnostic = copy.deepcopy(diagnostic)
+        self.receiver_delivery = copy.deepcopy(body.get("receiver_delivery"))
         self.rejection = rejection
         self.result = result
         self.status = "observed" if self.result is not None else "rejected"

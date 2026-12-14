@@ -19,6 +19,8 @@ import { startRuntimeHostProcesses } from "./runtimeHostProcesses";
 import { getRuntimeDefinition } from "../runtimeRegistry";
 import { validateGameArtifact } from "../../roms/artifactValidation";
 
+import type { PrivateNativeExecution } from "../launchers/privateNativeExecution";
+
 type IceServer = {
   credential?: string;
   urls: string | string[];
@@ -26,6 +28,7 @@ type IceServer = {
 };
 
 type ProcessManagerOptions = {
+  privateExecution?: PrivateNativeExecution;
   cameraPath: string;
   cameraPeerStatePath: string;
   cameraTelemetryStatePath: string;
@@ -111,6 +114,7 @@ export function createProcessManager(options: ProcessManagerOptions) {
   function cleanupActiveSession(sessionId?: string | null): void {
     if (sessionId && activeSessionId && sessionId !== activeSessionId) return;
 
+    options.privateExecution?.invalidate();
     if (cameraStartTimer) {
       clearTimeout(cameraStartTimer);
       cameraStartTimer = null;
@@ -235,6 +239,7 @@ export function createProcessManager(options: ProcessManagerOptions) {
             spawnProcess,
           })
         : launchNativeGame({
+            privateExecution: options.privateExecution,
             fileExists,
             launchManifestId: absoluteRomPath,
             runtime,
@@ -252,6 +257,7 @@ export function createProcessManager(options: ProcessManagerOptions) {
       cameraStartTimer = null;
       if (activeSessionId !== sessionId || !retroarchProcess) return;
       cameraProcess = launchCameraBridge({
+        privateExecution: options.privateExecution,
         cameraPath,
         cameraPeerStatePath,
         cameraTelemetryStatePath,
@@ -276,6 +282,7 @@ export function createProcessManager(options: ProcessManagerOptions) {
 
     const runtimeId = activeRuntimeId || "mesen";
 
+    options.privateExecution?.invalidate();
     if (cameraStartTimer) {
       clearTimeout(cameraStartTimer);
       cameraStartTimer = null;
@@ -288,6 +295,7 @@ export function createProcessManager(options: ProcessManagerOptions) {
     }
 
     cameraProcess = launchCameraBridge({
+      privateExecution: options.privateExecution,
       cameraPath,
       cameraPeerStatePath,
       cameraTelemetryStatePath,

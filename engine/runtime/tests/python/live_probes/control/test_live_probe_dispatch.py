@@ -4,6 +4,7 @@ import copy
 import signal
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from dataclasses import asdict
@@ -290,6 +291,10 @@ class DispatchTests(unittest.TestCase):
                 child = PeerControl(
                     SimpleNamespace(bootstrap={"body": {}}), lambda *_: None
                 )
+                child.lease = SimpleNamespace(
+                    delivery=[dict(sequence=1, observed_ns=1, received_ns=2)],
+                    lock=threading.Lock(),
+                )
                 child.config = SimpleNamespace(
                     directory=self.fixture.temp.name,
                     policy=fixtures.POLICY,
@@ -316,8 +321,13 @@ class DispatchTests(unittest.TestCase):
                     self.assertEqual(body["result"]["outcome"], "unknown")
                     self.assertEqual(body["result"]["restoration"], "unknown")
                     self.assertTrue(child.blocked)
+                    self.assertNotIn("rejection_stage", body)
                 else:
                     self.assertIsNone(body["result"])
+                    self.assertEqual(body["rejection_stage"], "controller_execute")
+                    envelope = command(fixtures.GEN, 1, "probe", self.body())
+                    reply = event(envelope, "probe_result", body)
+                    self.assertEqual(reply["body"]["rejection_stage"], "controller_execute")
 
     def test_intent_persisted_before_memory_update_is_unknown_not_rejected(self):
         self.fixture.ledger(active=True)
@@ -423,6 +433,18 @@ class ReceiverLeaseTests(unittest.TestCase):
         self.update()
         self.assertTrue(self.lease.healthy())
         self.now += 750000001
+        self.assertFalse(self.lease.healthy())
+
+    def test_delivery_trace_records_only_valid_updates_and_keeps_original_receipt(self):
+        self.lease = ReceiverLease(self.value, clock=lambda: self.now, delivery_trace=True)
+        self.update(observed_ns=self.now + 150000000)
+        self.assertEqual(list(self.lease.delivery), [
+            {"sequence": 1, "observed_ns": 1000000000, "received_ns": 1000000000},
+            {"sequence": 2, "observed_ns": 1150000000, "received_ns": 1200000000},
+        ])
+        with self.assertRaises(ValueError):
+            self.update(sequence=2)
+        self.assertEqual(len(self.lease.delivery), 2)
         self.assertFalse(self.lease.healthy())
 
     def test_repeated_counts_cannot_renew_progress_indefinitely(self):

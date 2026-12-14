@@ -1,15 +1,19 @@
 """Exercise main-loop adapter and real camera callback bodies without GI."""
 
 import ast
+import hashlib
+import json
+import tempfile
 import sys
 import threading
 import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
+from research.scenario_harness.browser_receipt import BrowserReceipt
 from camera_protocol import normalize_ice_candidate, normalize_peer_id, validate_offer
 from camera_state import write_encoder_telemetry
 from research.live_probe_control.peers.camera_workers import CameraWorkers, Slot, workers_enabled
@@ -197,6 +201,8 @@ class CameraCallbacks(unittest.TestCase):
             "publish_encoder_telemetry",
             "on_ice",
             "on_offer",
+            "issue_browser_receipt",
+            "on_browser_receipt",
             "on_receiver_bound",
             "on_receiver_observation",
             "on_peer_disconnect",
@@ -218,6 +224,7 @@ class CameraCallbacks(unittest.TestCase):
             poll=lambda: self.events,
         )
         ns = {
+            "N5_RECEIPT": None,
             "RECEIVERS": None,
             "PENDING_OFFERS": {},
             "MAX_ACTIVE_PEERS": 8,
@@ -249,6 +256,114 @@ class CameraCallbacks(unittest.TestCase):
             ns,
         )
         return ns
+
+    def test_existing_runner_record_blocks_issue_and_preserves_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            link = BrowserReceipt(lambda: 100, runner_directory=directory)
+            peer = {"pipeline": object()}
+            link.answered(link.offer("peer", "accepted offer"), peer)
+            nonce = "a" * 64
+            prior = Path(directory) / f"receipt-{nonce}-challenge_issued.json"
+            prior.write_bytes(b"previous evidence")
+            with patch("research.scenario_harness.browser_receipt.secrets.token_hex", return_value=nonce):
+                with self.assertRaises(FileExistsError):
+                    link.issue(peer, run_id="run", source_id="source", phase="healthy", deadline_ns=200)
+            self.assertIsNone(link.pending)
+            self.assertEqual(prior.read_bytes(), b"previous evidence")
+
+    def test_in_process_receipt_custody_across_queued_callbacks(self):
+        for mode in ("matched", "changed", "changed_back", "changed_after_reply",
+                     "disconnect", "peer_disconnect",
+                     "replacement", "late", "outside_healthy", "wrong_digest", "missing_digest",
+                     "offer_failed", "disabled"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
+                ns = self.namespace()
+                ns["WORKERS"] = None
+                queue = []
+                ns["GLib"].idle_add = lambda fn, *args: queue.append(lambda: fn(*args))
+                now = [101]
+                link = BrowserReceipt(lambda: now[0], runner_directory=directory)
+                ns["N5_RECEIPT"] = None if mode == "disabled" else link
+                gst, sdp, rtc = MagicMock(), MagicMock(), MagicMock()
+                sdp.SDPMessage.new_from_text.return_value = (sdp.SDPResult.OK, object())
+                callbacks = []
+                gst.Promise.new_with_change_func.side_effect = lambda fn, *_: callbacks.append(fn)
+                ns.update(Gst=gst, GstSdp=sdp, GstWebRTC=rtc, STREAM_PROFILE="", ICE_SERVERS="",
+                          parse_stream_profile=lambda _: {**PROFILE, "bitrate":1500000,
+                                                          "cpu_used":6, "max_quantizer":48},
+                          configure_ice_servers=lambda *_: None, install_host_trace=lambda *_: None,
+                          STAGE_TRACE=None, N5_CAMPAIGN_DIRECTORY="fixture")
+                offer = {"peerId": "peer", "type": "offer", "sdp": "offer"}
+                ns["on_offer"](offer)
+                queue.pop(0)()
+                peer = ns["peers"]["peer"]
+                promise = MagicMock()
+                promise.wait.return_value = gst.PromiseResult.REPLIED
+                promise.get_reply.return_value = MagicMock() if mode == "offer_failed" else None
+                callbacks.pop(0)(promise, None, None)
+                callbacks.pop(0)(MagicMock(), None, None)
+                self.sent.clear()
+                trial = dict(run_id="run-1", source_id="a"*32)
+                issue = dict(**trial, phase="healthy", deadline_ns=200)
+                if mode in ("disabled", "offer_failed"):
+                    with self.assertRaises(ValueError):
+                        ns["issue_browser_receipt"](peer, **issue)
+                    self.assertFalse(self.sent)
+                    continue
+                nonce = ns["issue_browser_receipt"](peer, **issue)
+                event, challenge = self.sent.pop()
+                self.assertEqual(event, "n5-browser-challenge")
+                self.assertEqual(challenge["offerHash"], hashlib.sha256(b"offer").hexdigest())
+                raw = b"offline frozen bytes"
+                report = dict(**challenge, bundleSha256=hashlib.sha256(raw).hexdigest(),
+                              receiverSocketId="socket", elapsedStartMs=5000, elapsedEndMs=9000)
+                if mode == "missing_digest":
+                    del report["bundleSha256"]
+                now[0] = 102
+                ns["on_browser_receipt"](report)
+                if mode in ("changed", "changed_back"):
+                    ns["on_offer"]({**offer, "sdp": "changed"})
+                    if mode == "changed_back":
+                        ns["on_offer"](offer)
+                elif mode == "disconnect":
+                    ns["disconnect"]()
+                elif mode == "peer_disconnect":
+                    ns["on_peer_disconnect"]({"peerId": "peer"})
+                elif mode == "replacement":
+                    ns["peers"]["peer"] = {"pipeline": object()}
+                elif mode == "late":
+                    now[0] = 201
+                queue.pop(0)()
+                if mode == "changed_after_reply":
+                    # A provisional reply has reached the camera. Replacing the offer
+                    # must invalidate it before the runner consumes the frozen bytes.
+                    self.assertIsNotNone(link.reply)
+                    ns["on_offer"]({**offer, "sdp": "changed"})
+                finish = dict(**trial, binding_id=nonce, healthy_bounds_ns=(100, 101 if mode == "outside_healthy" else 190), raw_bytes=b"wrong" if mode == "wrong_digest" else raw)
+                result = link.finish(ns["peers"]["peer"], **finish)
+                if mode == "matched":
+                    self.assertEqual(result, dict(**trial, phase="healthy", offer_hash=challenge["offerHash"],
+                                                 binding_id=nonce, bundle_sha256=report["bundleSha256"],
+                                                 browser_elapsed_ms=(5000, 9000), issued_ns=101,
+                                                 received_ns=102, receiver_socket_id="socket"))
+                else:
+                    self.assertIsNone(result)
+                records = Path(directory)
+                issue = json.loads((records / f"receipt-{nonce}-challenge_issued.json").read_bytes())
+                self.assertEqual(issue, dict(kind="challenge_issued", **trial, phase="healthy",
+                    peer_id="peer", binding_id=nonce, offer_hash=challenge["offerHash"],
+                    issued_ns=101, deadline_ns=200))
+                completion = records / f"receipt-{nonce}-completion_observed.json"
+                if mode == "matched":
+                    self.assertEqual(json.loads(completion.read_bytes()), dict(
+                        **{**result, "browser_elapsed_ms": [5000, 9000]}, kind="completion_observed",
+                        healthy_bounds_ns=[100, 190], peer_id="peer"))
+                else:
+                    self.assertFalse(completion.exists())
+                ns["on_browser_receipt"](report)
+                while queue:
+                    queue.pop(0)()
+                self.assertIsNone(link.finish(peer, **finish))
 
     def test_actual_offer_and_snapshot_callbacks_use_worker_path(self):
         ns = self.namespace()

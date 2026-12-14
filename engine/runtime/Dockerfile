@@ -1,5 +1,5 @@
 ARG UBUNTU_IMAGE=ubuntu:22.04@sha256:2edbbc5dc405e9612ba3584ce95480277e3eb374407b5505fe26f17df77c7dbc
-ARG NODE_IMAGE=node:24.22.1-bookworm-slim@sha256:be8204d4bd327363357f532187b752ff62759c31bedf98e9e18fc08c9cbd605c
+ARG NODE_IMAGE=node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
 
 FROM ${UBUNTU_IMAGE} AS mesen-builder
 
@@ -132,6 +132,9 @@ FROM ${UBUNTU_IMAGE} AS runtime
 
 ENV DEBIAN_FRONTEND=noninteractive
 
+# CI changes this value so cached builds still retrieve current OS security fixes.
+ARG SECURITY_REFRESH=manual
+
 RUN apt-get update \
     && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends \
@@ -168,7 +171,7 @@ COPY --from=bsnes-builder /out/bsnes_libretro.so /cores/bsnes_libretro.so
 COPY --from=picodrive-builder /out/picodrive_libretro.so /cores/picodrive_libretro.so
 COPY --from=python-builder /out /usr/local/lib/python3.10/dist-packages
 COPY research /app/research
-COPY camera.py camera_config.py camera_protocol.py camera_state.py input_gamepad.py input_keyboard.py /app/
+COPY camera.py private_camera_entry.py camera_config.py camera_protocol.py camera_state.py input_gamepad.py input_keyboard.py /app/
 
 RUN install -d -o 10001 -g 10001 -m 0700 /n5 /n5/control
 

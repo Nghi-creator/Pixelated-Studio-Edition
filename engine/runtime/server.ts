@@ -233,6 +233,7 @@ io.on("connection", (socket) => {
   registerSignalingRelayHandlers(socket, {
     canCreatePeer: lobby.canReceiveStream,
     peerRegistry: signalingPeers,
+    n5BrowserReceipt: process.env.PIXELATED_N5_BROWSER_RECEIPT === "1",
   });
   registerEngineErrorHandlers(socket);
   registerInputHandlers(socket, runtime, {

@@ -25,3 +25,11 @@ export function receiverObservation(value: unknown): ReceiverObservation | null 
   return { peerId: value.peerId, bindingId: value.bindingId, clockId: value.clockId, sequence: value.sequence,
     elapsedNs: value.elapsedNs, framesDecoded: value.framesDecoded, presentedFrames: value.presentedFrames };
 }
+
+export function browserBundleReceipt(value: unknown) {
+  if (!shape(value, ["peerId", "bindingId", "bundleSha256", "elapsedStartMs", "elapsedEndMs"]) ||
+      !alias(value.peerId) || !hash(value.bindingId) || !hash(value.bundleSha256) ||
+      !integer(value.elapsedStartMs) || !integer(value.elapsedEndMs) || value.elapsedEndMs <= value.elapsedStartMs) return null;
+  return { peerId: value.peerId, bindingId: value.bindingId, bundleSha256: value.bundleSha256,
+    elapsedStartMs: value.elapsedStartMs, elapsedEndMs: value.elapsedEndMs };
+}

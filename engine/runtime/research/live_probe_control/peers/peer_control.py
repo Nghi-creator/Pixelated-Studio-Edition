@@ -1,15 +1,30 @@
 """Child-only engineering controller runner; main IPC loop remains responsive."""
 
+import os
 import queue
 import sys
 import threading
 import time
+from collections import deque
 from dataclasses import asdict
 
-from research.live_probe_control.control.contracts import Generation, Result, Snapshot, digest
+from research.live_probe_control.control.contracts import (
+    HEALTH_CHECKS,
+    Generation,
+    Result,
+    Snapshot,
+    digest,
+)
 from research.live_probe_control.control.controller import CadenceController
+from research.live_probe_control.control.admission_trace import AdmissionTrace
 from research.live_probe_control.control.journal import CadenceJournal
-from research.live_probe_control.control.probe_transport import EngineeringControl, receiver_value, request_value
+from research.live_probe_control.control.probe_transport import (
+    EngineeringControl,
+    receiver_value,
+    request_value,
+)
+
+from research.live_probe_control.peers.peer_protocol import RECEIVER_TRACE_ENV, RECEIVER_TRACE_LIMIT
 
 SETTINGS = (
     "configured_fps",
@@ -24,14 +39,22 @@ LEASE_NS = 750000000
 
 
 class ReceiverLease:
-    def __init__(self, value, *, clock=time.monotonic_ns):
+    def __init__(self, value, *, clock=time.monotonic_ns, delivery_trace=False):
         self.clock, self.lock = clock, threading.Lock()
         self.valid = True
         self.value = dict(receiver_value(value))
         self.received = self.clock()
-        self.progress = dict.fromkeys(
-            ("frames_decoded", "presented_frames"), self.received
-        )
+        self.delivery = deque(maxlen=RECEIVER_TRACE_LIMIT) if delivery_trace else None
+        self._record_delivery()
+        self.progress = dict.fromkeys(("frames_decoded", "presented_frames"), self.received)
+
+    def _record_delivery(self):
+        if self.delivery is not None:
+            self.delivery.append({
+                "sequence": self.value["sequence"],
+                "observed_ns": self.value["observed_ns"],
+                "received_ns": self.received,
+            })
 
     def update(self, value):
         value = dict(receiver_value(value))
@@ -53,22 +76,22 @@ class ReceiverLease:
                     self.progress[key] = value["observed_ns"]
             self.valid = self.valid and value["healthy"]
             self.value, self.received = value, now
+            self._record_delivery()
 
     def healthy(self):
         with self.lock:
             now = self.clock()
-            return (
-                self.valid
-                and self.value["healthy"]
-                and all(
-                    0 <= now - stamp <= LEASE_NS
-                    for stamp in (
-                        self.received,
-                        self.value["observed_ns"],
-                        *self.progress.values(),
-                    )
-                )
+            self.last_health_checks = dict(
+                receiver_valid=self.valid,
+                receiver_reported_healthy=self.value["healthy"],
+                receiver_receipt_fresh=0 <= now - self.received <= LEASE_NS,
+                receiver_observation_fresh=0 <= now - self.value["observed_ns"] <= LEASE_NS,
+                receiver_decode_fresh=0 <= now - self.progress["frames_decoded"] <= LEASE_NS,
+                receiver_presentation_fresh=0
+                <= now - self.progress["presented_frames"]
+                <= LEASE_NS,
             )
+            return all(self.last_health_checks.values())
 
     def counts(self):
         with self.lock:
@@ -88,10 +111,16 @@ class WorkerProbePort:
         cached = media.latest_snapshot
         self.last = cached[0] if cached is not None else None
         self.progress_at = 0
+        self.counter_progress_at = dict.fromkeys(("capture_buffers", "encoded_buffers"))
         self.valid = True
         self.last_native = None
+        self.last_health_checks = None
+        self.admission_trace = None
 
     def snapshot(self):
+        trace = self.admission_trace
+        read_start = time.monotonic_ns() if trace is not None else None
+        previous = self.last
         value = self.media.snapshot()
         now = time.monotonic_ns()
         keys = ("capture_buffers", "encoded_buffers")
@@ -100,25 +129,45 @@ class WorkerProbePort:
         ):
             if any(value[k] < self.last[k] for k in keys):
                 self.valid = False
-            if all(value[k] > self.last[k] for k in keys):
-                self.progress_at = now
+            for key in keys:
+                if value[key] > self.last[key]:
+                    self.counter_progress_at[key] = now
+        progress = tuple(self.counter_progress_at.values())
+        self.progress_at = min(progress) if all(t is not None for t in progress) else 0
         self.last = self.last_native = value
         settings = {key: value[key] for key in SETTINGS[2:]}
         if any(v is None for v in settings.values()):
             self.valid = False
+        checks = dict(
+            native_valid=self.valid,
+            playing=value["state"] == "playing",
+            connected=value["connection_state"] == "connected",
+            ice_connected=value["ice_connection_state"] in ("connected", "completed"),
+            buffers_present=all(value[k] is not None and value[k] > 0 for k in keys),
+            native_progress_fresh=all(t is not None and 0 <= now - t <= LEASE_NS for t in progress),
+            **dict.fromkeys(HEALTH_CHECKS[6:]),
+        )
+        healthy = all(v for v in list(checks.values())[:6])
+        if healthy:
+            checks["receiver_healthy"] = self.lease.healthy()
+            healthy = checks["receiver_healthy"]
+            checks.update(getattr(self.lease, "last_health_checks", {}))
+        if healthy:
+            checks["capture_healthy"] = (
+                getattr(self.media, "capture_lease", None) is None
+                or self.media.capture_lease.healthy()
+            )
+            healthy = checks["capture_healthy"]
+        self.last_health_checks = checks
+        if trace is not None:
+            trace.record(read_start, now, previous, value, self.progress_at, healthy, checks,
+                         self.counter_progress_at)
         return Snapshot(
             self.generation,
             value["configured_fps"],
             value["negotiated_fps"],
             digest(settings),
-            self.valid
-            and value["state"] == "playing"
-            and value["connection_state"] == "connected"
-            and value["ice_connection_state"] in ("connected", "completed")
-            and all(value[k] is not None and value[k] > 0 for k in keys)
-            and 0 <= now - self.progress_at <= LEASE_NS
-            and self.lease.healthy()
-            and (getattr(self.media, "capture_lease", None) is None or self.media.capture_lease.healthy()),
+            healthy,
         )
 
     def set_fps(self, fps):
@@ -126,7 +175,9 @@ class WorkerProbePort:
             raise ValueError("setter outside exact request/preimage")
         if fps != self.prior_fps and time.monotonic_ns() > self.deadline:
             raise ValueError("probe admission expired before setter")
-        if getattr(self.media, "capture_lease", None) is not None and not self.media.capture_lease.healthy(force=True):
+        if getattr(
+            self.media, "capture_lease", None
+        ) is not None and not self.media.capture_lease.healthy(force=True):
             raise ValueError("owned capture identity lost before setter")
         current = self.media.snapshot()["configured_fps"]
         if current not in (self.prior_fps, self.request.target_fps):
@@ -157,10 +208,7 @@ class WorkerProbePort:
             if (
                 time.monotonic_ns() - started >= 200000000
                 and receiver["sequence"] >= initial["sequence"] + 2
-                and all(
-                    receiver[k] > initial[k]
-                    for k in ("frames_decoded", "presented_frames")
-                )
+                and all(receiver[k] > initial[k] for k in ("frames_decoded", "presented_frames"))
                 and all(
                     self.last_native[k] >= native[k] + 2
                     for k in ("capture_buffers", "encoded_buffers")
@@ -200,11 +248,15 @@ class PeerControl:
         else:
             native = self.media.snapshot()
             if (
-                (self.config.capture is not None and (getattr(self.media, "capture_lease", None) is None
-                    or not self.media.capture_lease.healthy(force=True)))
+                (
+                    self.config.capture is not None
+                    and (
+                        getattr(self.media, "capture_lease", None) is None
+                        or not self.media.capture_lease.healthy(force=True)
+                    )
+                )
                 or request.generation != Generation(**envelope["generation"])
-                or request.generation
-                != Generation(**self.media.bootstrap["generation"])
+                or request.generation != Generation(**self.media.bootstrap["generation"])
                 or self.media.offer is None
                 or body["offer_hash"] != digest(self.media.offer["body"])
                 or body["settings_hash"] != digest(tuple(native[k] for k in SETTINGS))
@@ -226,7 +278,13 @@ class PeerControl:
             return
         self.active = envelope
         self.cancelled.clear()
-        self.lease = ReceiverLease(body["receiver"])
+        self.lease = ReceiverLease(
+            body["receiver"],
+            delivery_trace=(
+                self.media.bootstrap["body"]["source"] == "isolated_game"
+                and os.environ.get(RECEIVER_TRACE_ENV) == "1"
+            ),
+        )
 
         class DedicatedPort(WorkerProbePort):
             dedicated_process = True
@@ -265,41 +323,63 @@ class PeerControl:
     def _execute(self, request):
         result, rejection = None, None
         control = None
+        stage = "fresh_source"
+        trace = AdmissionTrace() if self.lease is not None and self.lease.delivery is not None else None
+        self.port.admission_trace = trace
         try:
             # Establish actual fresh source progress before reserving any action.
             until = min(self.port.deadline, time.monotonic_ns() + 150000000)
-            while time.monotonic_ns() < until:
-                if self.port.snapshot().healthy:
-                    break
-                time.sleep(0.01)
-            else:
-                raise ValueError("fresh source/receiver preimage unavailable")
+            try:
+                while time.monotonic_ns() < until:
+                    snapshot = self.port.snapshot()
+                    if time.monotonic_ns() >= until:
+                        raise ValueError("fresh source read exceeded admission deadline")
+                    if snapshot.healthy:
+                        break
+                    time.sleep(0.01)
+                else:
+                    raise ValueError("fresh source/receiver preimage unavailable")
+            finally:
+                self.port.admission_trace = None
+            stage = "journal_open"
             with CadenceController(
                 self.config.directory, self.config.policy, self.port, enabled=True
             ) as control:
                 self.controller = control
+                stage = "journal_identity"
                 self.config.check(control.store)
+                stage = "controller_execute"
                 result = control.execute(request, cancelled=self.cancelled.is_set)
                 self.blocked = result.restoration == "unknown"
+                stage = "journal_close"
         except Exception:  # noqa: BLE001 -- unknown after intent is never a no-effect rejection
             if (
                 self.port.touched
                 or (control is not None and control.guard is not None)
                 or self._retained_intent(request, control)
             ):
-                result = Result(
-                    request.request_id, "unknown", "unknown", "journal_failed"
-                )
+                result = Result(request.request_id, "unknown", "unknown", "journal_failed")
                 self.blocked = True
             else:
                 rejection = "ledger_unavailable"
-        self.results.put_nowait(
-            {
-                "request_id": request.request_id,
-                "result": asdict(result) if result is not None else None,
-                "rejection": rejection,
-            }
-        )
+        body = {
+            "request_id": request.request_id,
+            "result": asdict(result) if result is not None else None,
+            "rejection": rejection,
+        }
+        diagnostic = getattr(control, "failure_diagnostic", None)
+        if result is not None and result.outcome == "aborted" and diagnostic is not None:
+            body["diagnostic"] = diagnostic
+        if self.lease is not None and self.lease.delivery is not None:
+            body["admission_progress"] = trace.value()
+            if rejection == "ledger_unavailable":
+                body["rejection_stage"] = stage
+                checks = getattr(self.port, "last_health_checks", None)
+                if stage == "fresh_source" and checks is not None:
+                    body["rejection_health_checks"] = dict(checks)
+            with self.lease.lock:
+                body["receiver_delivery"] = list(self.lease.delivery)
+        self.results.put_nowait(body)
 
     def heartbeat(self, body):
         if (
@@ -311,8 +391,7 @@ class PeerControl:
 
     def cancel(self, request_id=None):
         if request_id is not None and (
-            self.active is None
-            or request_id != self.active["body"]["request"]["request_id"]
+            self.active is None or request_id != self.active["body"]["request"]["request_id"]
         ):
             raise ValueError("stale probe cancellation")
         self.cancelled.set()

@@ -40,8 +40,20 @@ jobs:
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
         with:
           python-version: "3.13"
+      - name: Prepare pinned analyzer fixtures for engine regressions
+        env:
+          ANALYZER_REVISION: ac61037a37aca7ac6b04966bc0ad6712bba88731
+        run: |
+          analyzer_dir="$(dirname "$GITHUB_WORKSPACE")/latency_fingerprinting"
+          test ! -e "$analyzer_dir"
+          git init -q "$analyzer_dir"
+          git -C "$analyzer_dir" fetch --depth=1 https://github.com/Nghi-creator/latency_fingerprinting.git "$ANALYZER_REVISION"
+          git -C "$analyzer_dir" checkout --quiet --detach FETCH_HEAD
+          test "$(git -C "$analyzer_dir" rev-parse HEAD)" = "$ANALYZER_REVISION"
       - name: Install workspace dependencies
         run: npm ci
+      - name: Reject invalid installed dependency resolutions
+        run: npm ls --all > /dev/null
       - name: Lint, typecheck tooling and verify lockfiles
         run: npm run lint
       - name: Test every workspace and smoke helpers

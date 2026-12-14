@@ -5,6 +5,8 @@ import time
 import gi
 import socketio
 
+from research.scenario_harness.browser_receipt import BrowserReceipt
+
 from camera_config import (
     configure_ice_servers,
     parse_max_active_peers,
@@ -28,6 +30,10 @@ from gi.repository import GLib, Gst, GstSdp, GstWebRTC
 
 sio = socketio.Client()
 Gst.init(None)
+
+if "--private-native-witness-fd=3" in sys.argv[1:]:
+    from research.scenario_harness.native_execution_channel import native_execution_reader
+    private_native_execution = native_execution_reader(3)
 
 SESSION_ID = os.environ.get('PIXELATED_SESSION_ID', 'default-session')
 ENGINE_TOKEN = os.environ.get('PIXELATED_ENGINE_TOKEN', '')
@@ -72,6 +78,10 @@ WORKERS = (
 )
 
 RECEIVERS = BrowserReceiverBridge(WORKERS) if observation_enabled(os.environ, WORKERS) else None
+
+
+N5_RECEIPT = BrowserReceipt(runner_directory=N5_CAMPAIGN_DIRECTORY) if (N5_CAMPAIGN_DIRECTORY and WORKERS is None and
+    os.environ.get("PIXELATED_N5_BROWSER_RECEIPT") == "1") else None
 
 
 def poll_camera_workers():
@@ -128,6 +138,8 @@ def emit_engine_error(message, peer_id):
         print(f"[Python] Failed to emit engine-error: {exc}")
 
 def cleanup_peer(peer_id, reason="shutdown"):
+    if N5_RECEIPT is not None:
+        N5_RECEIPT.reset(peer_id)
     peer = peers.pop(peer_id, None)
     if not peer:
         return
@@ -159,7 +171,7 @@ def create_peer_recording_control(peer_id, config):
     peer['stage_trace'] = control
     return control
 
-def handle_offer(offer):
+def handle_offer(offer, receipt_generation=None):
     validation_error = validate_offer(offer)
     if validation_error:
         emit_engine_error(f"Invalid WebRTC offer: {validation_error}", normalize_peer_id(offer))
@@ -311,10 +323,14 @@ def handle_offer(offer):
         })
     webrtcbin.connect('on-ice-candidate', on_ice_candidate)
 
+    remote_offer_accepted = False
+
     def on_answer_created(promise, _, __):
         reply = promise.get_reply()
         answer = reply.get_value('answer')
         webrtcbin.emit('set-local-description', answer, None)
+        if remote_offer_accepted and answer is not None and peers.get(peer_id) is owned_peer:
+            N5_RECEIPT.answered(receipt_generation, owned_peer)
         sio.emit('webrtc-answer', {
             'sessionId': SESSION_ID,
             'peerId': peer_id,
@@ -323,12 +339,50 @@ def handle_offer(offer):
         })
     
     def on_offer_set(promise, _, __):
+        nonlocal remote_offer_accepted
+        if N5_RECEIPT is not None and receipt_generation is not None:
+            if promise.wait() == Gst.PromiseResult.REPLIED:
+                result = promise.get_reply()
+                remote_offer_accepted = result is None or not result.has_field("error")
         promise = Gst.Promise.new_with_change_func(on_answer_created, None, None)
         webrtcbin.emit('create-answer', None, promise)
 
     offer_sdp = GstWebRTC.WebRTCSessionDescription.new(GstWebRTC.WebRTCSDPType.OFFER, sdp_msg)
     promise = Gst.Promise.new_with_change_func(on_offer_set, None, None)
     webrtcbin.emit('set-remote-description', offer_sdp, promise)
+
+def issue_browser_receipt(peer, *, run_id, source_id, phase, deadline_ns):
+    """Explicit local campaign seam. No socket request can issue a challenge."""
+    if N5_RECEIPT is None:
+        raise ValueError("browser receipt disabled")
+    if len(peers) != 1 or not any(current is peer for current in peers.values()):
+        raise ValueError("one owned campaign peer required")
+    challenge = N5_RECEIPT.issue(peer, run_id=run_id, source_id=source_id,
+                                 phase=phase, deadline_ns=deadline_ns)
+    try:
+        sio.emit('n5-browser-challenge', challenge)
+    except Exception:
+        N5_RECEIPT.finish(peer, binding_id=challenge['bindingId'], run_id=run_id,
+                          source_id=source_id, raw_bytes=None, healthy_bounds_ns=(0, 0))
+        raise
+    return challenge['bindingId']
+
+
+@sio.on('n5-browser-receipt')
+def on_browser_receipt(payload):
+    if N5_RECEIPT is None or not isinstance(payload, dict):
+        return
+    peer_id = payload.get('peerId')
+    if not isinstance(peer_id, str):
+        return
+    peer = peers.get(peer_id)
+    if peer is None:
+        return
+    def deliver():
+        if peers.get(peer_id) is peer:
+            N5_RECEIPT.receive(peer, payload)
+    GLib.idle_add(deliver)
+
 
 @sio.on('webrtc-receiver-bound')
 def on_receiver_bound(payload):
@@ -368,7 +422,11 @@ def connect():
 @sio.on('webrtc-offer')
 def on_offer(offer):
     if WORKERS is None:
-        GLib.idle_add(handle_offer, offer)
+        if N5_RECEIPT is not None and not validate_offer(offer):
+            token = N5_RECEIPT.offer(normalize_peer_id(offer), offer["sdp"])
+            GLib.idle_add(handle_offer, offer, token)
+        else:
+            GLib.idle_add(handle_offer, offer)
         return
     epoch = SIGNALING_EPOCH
     peer_id = normalize_peer_id(offer)
@@ -436,6 +494,8 @@ def on_ice(payload):
 @sio.on('webrtc-peer-disconnect')
 def on_peer_disconnect(payload):
     peer_id = normalize_peer_id(payload)
+    if N5_RECEIPT is not None:
+        N5_RECEIPT.reset(peer_id)
     expected_peer = peers.get(peer_id)
     pending = PENDING_OFFERS.get(peer_id)
     epoch = SIGNALING_EPOCH
@@ -458,6 +518,8 @@ def on_peer_disconnect(payload):
 @sio.event
 def disconnect(*_reason):
     global SIGNALING_EPOCH, SIGNALING_CONNECTED
+    if N5_RECEIPT is not None:
+        N5_RECEIPT.reset()
     if WORKERS is None:
         return
     SIGNALING_CONNECTED = False
@@ -473,6 +535,15 @@ def disconnect(*_reason):
     GLib.idle_add(close_disconnected_peers)
 
 
+# Only the dedicated operator entry can inject this factory. Normal startup
+# does not look for an approval socket, flag, environment setting, or file.
+private_campaign_factory = globals().get("_operator_private_campaign_factory")
+if private_campaign_factory is not None and (
+    not N5_CAMPAIGN_DIRECTORY or N5_RECEIPT is None or STAGE_TRACE is None
+    or not callable(globals().get("private_native_execution"))
+):
+    raise ValueError("private camera requires configured tracing, receipt and witness")
+
 sio.connect('http://localhost:8080', auth={'token': ENGINE_TOKEN})
 GLib.timeout_add_seconds(1, publish_encoder_telemetry)
 loop = GLib.MainLoop()
@@ -486,7 +557,8 @@ if N5_CAMPAIGN_DIRECTORY:
     from research.scenario_harness.campaign import CampaignService
     if STAGE_TRACE is None:
         raise ValueError("N5 campaign requires explicitly enabled tracing")
-    campaign_service = CampaignService(sys.modules[__name__], N5_CAMPAIGN_DIRECTORY)
+    factory = private_campaign_factory or CampaignService
+    campaign_service = factory(sys.modules[__name__], N5_CAMPAIGN_DIRECTORY)
     campaign_service.start()
 install_trace_shutdown(STAGE_TRACE, GLib, loop)
 try:

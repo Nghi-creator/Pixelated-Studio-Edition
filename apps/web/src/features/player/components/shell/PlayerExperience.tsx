@@ -1,3 +1,5 @@
+import type {PrivateHealthyHandler} from "../../../../lib/webrtc/transport/privateHealthySocket";
+import type { HealthyRecorderCallbacks } from "../../research/healthyRecorderCallbacks";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { STREAM_PROFILES } from "../../../../lib/engine/streamProfiles";
@@ -58,10 +60,16 @@ function PlayerSectionLoading({ label }: { label: string }) {
 }
 
 export function PlayerExperience({
+  privateHealthyHandler,
+  waitForHealthyRecorder = false,
+  healthyRecorder,
   experience,
   gameId: id,
   researchConfig,
 }: {
+  privateHealthyHandler?: PrivateHealthyHandler;
+  waitForHealthyRecorder?: boolean;
+  healthyRecorder?: HealthyRecorderCallbacks;
   experience: PlayerExperienceKind;
   gameId: string | undefined;
   researchConfig: ResearchRunConfig | null;
@@ -101,6 +109,7 @@ export function PlayerExperience({
     volume: researchConfig?.audioVolume,
   });
   const researchState = useResearchRunState({
+    healthyRecorder,
     gameId: id,
     initialMetadataForm: researchConfig
       ? {
@@ -131,6 +140,7 @@ export function PlayerExperience({
     stop,
     telemetry,
   } = useWebRTC(id || "", streamProfile, {
+    privateHealthyHandler,
     displayName,
     videoElementRef: videoRef,
     mode: playerMode,
@@ -171,6 +181,8 @@ export function PlayerExperience({
 
   const shareInvite = usePlayerShareInvite({ location, sessionId, shareContext });
   const researchSession = usePlayerResearchSession({
+    waitForHealthyRecorder,
+    healthyRecorder,
     experience,
     firstFrameObserved: visibleFrameGameId === id,
     gameId: id,

@@ -4,10 +4,30 @@ import json
 import re
 from dataclasses import asdict
 
-from research.live_probe_control.control.contracts import Generation, Result, alias, digest, integer
-from research.live_probe_control.control.probe_transport import EngineeringControl, PROBE_REJECTIONS, hash_value, receiver_value, request_value
+from research.live_probe_control.peers.encoded_event_observer import MAX_EVENTS
 
-VERSION = "n10-peer-ipc-v3"
+from research.live_probe_control.control.contracts import (
+    Generation,
+    Result,
+    alias,
+    digest,
+    failure_diagnostic,
+    integer,
+)
+from research.live_probe_control.control.probe_transport import (
+    PROBE_REJECTIONS,
+    EngineeringControl,
+    hash_value,
+    receiver_value,
+    rejection_details,
+    request_value,
+)
+
+VERSION = "n10-peer-ipc-v4"
+RECEIVER_TRACE_ENV = "N11_RECEIVER_DELIVERY_DIAGNOSTICS"
+RECEIVER_TRACE_LIMIT = 128
+EVENT_TRACE_ENV = "N11_ENCODED_EVENT_DIAGNOSTICS"
+ENCODED_READ_METHOD = "native-encoded-counter-read-brackets-v1"
 MAX_LINE = 262144
 MAX_BUFFER = 524288
 MAX_COMMANDS = 256
@@ -145,20 +165,62 @@ def command_body(kind, body):
     elif kind == "probe_cancel":
         closed(body, ("request_id",))
         alias(body["request_id"])
-    elif kind == "shutdown":
+    elif kind in ("shutdown", "encoded_trace"):
         closed(body, ())
     else:
         raise ValueError("unsupported private peer command")
     return body
 
 
+def encoded_read_value(value, *, outer_start, outer_end, counter):
+    """Bind optional counter-specific timing to the unchanged outer snapshot."""
+    if value is None:
+        if counter is not None:
+            raise ValueError("missing encoded read for available counter")
+        return None
+    closed(value, ("method", "read_start_ns", "read_end_ns", "value"))
+    if value["method"] != ENCODED_READ_METHOD:
+        raise ValueError("invalid encoded counter read method")
+    integer(value["read_start_ns"], outer_start, outer_end)
+    integer(value["read_end_ns"], value["read_start_ns"], outer_end)
+    integer(value["value"], 0, 2**53 - 1)
+    if type(counter) is not int or value["value"] != counter:
+        raise ValueError("encoded counter read value mismatch")
+    return value
+
+
+def encoded_trace_value(body):
+    """Validate compact diagnostic rows before expanding them outside the worker."""
+    closed(body, ("origin_ns", "time_namespace", "identity_read", "observed", "buffer_list", "rows"))
+    integer(body["origin_ns"], 0, 2**63 - 1)
+    if type(body["time_namespace"]) is not str or re.fullmatch(r"time:\[[0-9]{1,20}\]", body["time_namespace"]) is None:
+        raise ValueError("invalid worker time namespace")
+    integer(body["observed"], 0, 2**53 - 1)
+    if type(body["buffer_list"]) is not bool:
+        raise ValueError("invalid event list status")
+    read = closed(body["identity_read"], ("start_ns", "end_ns", "count", "observed_before", "observed_after"))
+    integer(read["start_ns"], 0, 2**53 - 1)
+    integer(read["end_ns"], read["start_ns"], 2**53 - 1)
+    if read["count"] is not None:
+        integer(read["count"], 0, 2**53 - 1)
+    integer(read["observed_before"], 0, body["observed"])
+    integer(read["observed_after"], read["observed_before"], body["observed"])
+    rows = body["rows"]
+    if type(rows) is not list or len(rows) != min(MAX_EVENTS, body["observed"]):
+        raise ValueError("invalid encoded trace row count")
+    previous = -1
+    for ordinal, row in enumerate(rows, 1):
+        if type(row) is not list or len(row) != 3 or type(row[0]) is not int or row[0] != ordinal:
+            raise ValueError("invalid encoded trace ordinal")
+        integer(row[1], previous + 1, 2**53 - 1)
+        previous = integer(row[2], row[1], 2**53 - 1)
+    return body
+
+
 def event_body(kind, body):
     if kind == "ready":
         closed(body, ("live_authority", "mutation_available"))
-        if (
-            body["live_authority"] is not False
-            or body["mutation_available"] is not False
-        ):
+        if body["live_authority"] is not False or body["mutation_available"] is not False:
             raise ValueError("private transport cannot authorize mutation")
     elif kind == "answer":
         closed(body, ("sdp",))
@@ -178,6 +240,7 @@ def event_body(kind, body):
                 "state",
                 *SNAPSHOT_COUNTERS,
                 *SNAPSHOT_STATES,
+                *(("encoded_counter_read",) if "encoded_counter_read" in body else ()),
             ),
         )
         integer(body["read_start_ns"], 0, 2**53 - 1)
@@ -190,12 +253,45 @@ def event_body(kind, body):
         for key in SNAPSHOT_COUNTERS:
             if body[key] is not None:
                 integer(body[key], 0, 2**53 - 1)
+        if "encoded_counter_read" in body:
+            encoded_read_value(
+                body["encoded_counter_read"], outer_start=body["read_start_ns"],
+                outer_end=body["read_end_ns"], counter=body["encoded_buffers"],
+            )
+    elif kind == "encoded_trace":
+        encoded_trace_value(body)
     elif kind == "closed":
         closed(body, ("teardown",))
         if body["teardown"] not in ("null_observed", "unknown"):
             raise ValueError("invalid peer teardown")
     elif kind == "probe_result":
-        closed(body, ("request_id", "result", "rejection"))
+        closed(
+            body,
+            (
+                "request_id",
+                "result",
+                "rejection",
+                *(("diagnostic",) if "diagnostic" in body else ()),
+                *(("receiver_delivery",) if "receiver_delivery" in body else ()),
+                *(("rejection_stage",) if "rejection_stage" in body else ()),
+                *(("rejection_health_checks",) if "rejection_health_checks" in body else ()),
+                *(("admission_progress",) if "admission_progress" in body else ()),
+            ),
+        )
+        if "diagnostic" in body:
+            failure_diagnostic(body["diagnostic"])
+            if body["result"] is None or body["result"].get("outcome") != "aborted":
+                raise ValueError("diagnostic requires aborted result")
+        rejection_details(body)
+        if "receiver_delivery" in body:
+            rows = body["receiver_delivery"]
+            if type(rows) is not list or not 1 <= len(rows) <= RECEIVER_TRACE_LIMIT:
+                raise ValueError("invalid receiver delivery history")
+            for row in rows:
+                closed(row, ("sequence", "observed_ns", "received_ns"))
+                integer(row["sequence"], 0, 2**53 - 1)
+                integer(row["observed_ns"], 0, 2**63 - 1)
+                integer(row["received_ns"], row["observed_ns"], 2**63 - 1)
         alias(body["request_id"])
         if body["result"] is not None:
             value = Result(**body["result"])
@@ -290,10 +386,7 @@ def decode(line, *, incoming_command=False):
 
 def encode(value):
     data = (
-        json.dumps(
-            value, sort_keys=True, separators=(",", ":"), allow_nan=False
-        ).encode()
-        + b"\n"
+        json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode() + b"\n"
     )
     if len(data) > MAX_LINE:
         raise ValueError("private peer frame limit")

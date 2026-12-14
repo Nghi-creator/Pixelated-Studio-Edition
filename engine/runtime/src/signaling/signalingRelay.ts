@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { receiverChallenge, receiverObservation } from "./receiverObservations";
+import { browserBundleReceipt, receiverChallenge, receiverObservation } from "./receiverObservations";
 import { isSocketPayload } from "./socketPayload";
 import type { Socket } from "socket.io";
 import {
@@ -32,11 +32,32 @@ export type SignalingPeerRegistry = ReturnType<
   typeof createSignalingPeerRegistry
 >;
 
+type ReceiverRelayDecision =
+  | "signaling_budget"
+  | "trusted_camera"
+  | "invalid_observation_or_session"
+  | "ineligible_receiver"
+  | "unbound_receiver"
+  | "discontinuous_observation"
+  | "minimum_arrival_interval"
+  | "camera_unavailable"
+  | "forwarded";
+
+type ReceiverRelayTrace = (sample: {
+  sequence: number | null;
+  received_ms: number;
+  decision: ReceiverRelayDecision;
+}) => void;
+
+type ReceiverBindingOwner = { socketId: string; peerId: string; bindingId: string };
+
 type SignalingRelayOptions = {
   canCreatePeer?: (socket: Socket, sessionId: string) => boolean;
   eventLimitPerSecond?: number;
   now?: () => number;
   peerRegistry?: SignalingPeerRegistry;
+  traceReceiver?: ReceiverRelayTrace;
+  n5BrowserReceipt?: boolean;
 };
 
 export function createSignalingPeerRegistry(
@@ -49,6 +70,7 @@ export function createSignalingPeerRegistry(
   const peers = new Map<
     string,
     { peerId: string; sessionId: string; socketId: string; offerHash: string | null;
+      receipt?: { bindingId: string; cameraId: string; consumed: boolean };
       receiver?: { bindingId: string; cameraId: string; sequence: number; clockId: string | null; elapsedNs: number; decoded: number; presented: number; receivedAt: number } }
   >();
 
@@ -70,6 +92,7 @@ export function createSignalingPeerRegistry(
         if (offerHash && offerHash !== existing.offerHash) {
           existing.offerHash = offerHash;
           existing.receiver = undefined;
+          existing.receipt = undefined;
         }
         return true;
       }
@@ -86,6 +109,20 @@ export function createSignalingPeerRegistry(
     owns(sessionId: string, peerId: string, socketId: string) {
       return peers.get(peerKey(sessionId, peerId))?.socketId === socketId;
     },
+    bindReceipt(sessionId: string, peerId: string, bindingId: string, offerHash: string, cameraId: string) {
+      const peer = peers.get(peerKey(sessionId, peerId));
+      if (!peer || peer.offerHash !== offerHash || peer.socketId === cameraId ||
+          peer.receipt?.bindingId === bindingId) return null;
+      peer.receipt = { bindingId, cameraId, consumed: false };
+      return peer.socketId;
+    },
+    consumeReceipt(sessionId: string, peerId: string, socketId: string, bindingId: string) {
+      const peer = peers.get(peerKey(sessionId, peerId));
+      if (!peer || peer.socketId !== socketId || !peer.receipt || peer.receipt.consumed ||
+          peer.receipt.bindingId !== bindingId) return null;
+      peer.receipt.consumed = true;
+      return { cameraId: peer.receipt.cameraId, offerHash: peer.offerHash };
+    },
     bindReceiver(sessionId: string, peerId: string, bindingId: string, offerHash: string, cameraId: string) {
       const peer = peers.get(peerKey(sessionId, peerId));
       if (!peer || peer.offerHash !== offerHash || peer.socketId === cameraId) return null;
@@ -95,19 +132,34 @@ export function createSignalingPeerRegistry(
       peer.receiver = { bindingId, cameraId, sequence: -1, clockId: null, elapsedNs: -1, decoded: 0, presented: 0, receivedAt: -Infinity };
       return peer.socketId;
     },
-    observeReceiver(sessionId: string, socketId: string, sample: NonNullable<ReturnType<typeof receiverObservation>>, stamp: number) {
+    observeReceiver(
+      sessionId: string, socketId: string,
+      sample: NonNullable<ReturnType<typeof receiverObservation>>, stamp: number,
+      rejected?: (decision: ReceiverRelayDecision) => void,
+      revoked?: (binding: ReceiverBindingOwner) => void,
+    ) {
       const peer = peers.get(peerKey(sessionId, sample.peerId));
       const receiver = peer?.receiver;
-      if (!peer || peer.socketId !== socketId || !receiver || receiver.bindingId !== sample.bindingId) return null;
+      if (!peer || peer.socketId !== socketId || !receiver || receiver.bindingId !== sample.bindingId) {
+        rejected?.("unbound_receiver");
+        return null;
+      }
       if (stamp < receiver.receivedAt || sample.sequence !== receiver.sequence + 1 ||
           (receiver.clockId !== null && receiver.clockId !== sample.clockId) ||
           sample.elapsedNs <= receiver.elapsedNs || sample.framesDecoded < receiver.decoded || sample.presentedFrames < receiver.presented) {
         peer.receiver = undefined;
+        revoked?.({ socketId: peer.socketId, peerId: peer.peerId, bindingId: receiver.bindingId });
+        rejected?.("discontinuous_observation");
         return null;
       }
       // Bound forwarding rate before advancing sequence, so floods cannot silently
       // skip samples and resume a supposedly continuous observation stream.
-      if (stamp - receiver.receivedAt < 100) { peer.receiver = undefined; return null; }
+      if (stamp - receiver.receivedAt < 100) {
+        peer.receiver = undefined;
+        revoked?.({ socketId: peer.socketId, peerId: peer.peerId, bindingId: receiver.bindingId });
+        rejected?.("minimum_arrival_interval");
+        return null;
+      }
       receiver.sequence = sample.sequence;
       receiver.clockId = sample.clockId;
       receiver.elapsedNs = sample.elapsedNs;
@@ -118,11 +170,15 @@ export function createSignalingPeerRegistry(
     },
     invalidateReceiver(sessionId: string, peerId: string, socketId: string) {
       const peer = peers.get(peerKey(sessionId, peerId));
-      if (peer?.socketId === socketId) peer.receiver = undefined;
+      if (peer?.socketId !== socketId || !peer.receiver) return null;
+      const binding = { socketId, peerId, bindingId: peer.receiver.bindingId };
+      peer.receiver = undefined;
+      return binding;
     },
     dropReceiverCamera(cameraId: string) {
       const dropped: Array<{ socketId: string; peerId: string; bindingId: string }> = [];
       for (const peer of peers.values()) {
+        if (peer.receipt?.cameraId === cameraId) peer.receipt = undefined;
         if (peer.receiver?.cameraId === cameraId) {
           dropped.push({ socketId: peer.socketId, peerId: peer.peerId, bindingId: peer.receiver.bindingId });
           peer.receiver = undefined;
@@ -304,6 +360,35 @@ export function registerSignalingRelayHandlers(
     relayToSession(socket, "webrtc-offer", stripSessionId(offer));
   });
 
+  if (options.n5BrowserReceipt && options.canCreatePeer) {
+    socket.on("n5-browser-challenge", (payload: unknown) => {
+      if (!consumeSignalingBudget() || socket.data.trustedCamera !== true) return;
+      const c = receiverChallenge(payload);
+      const session = normalizeSessionId(socket.data.sessionId);
+      if (!c || !session) return;
+      const id = peerRegistry.bindReceipt(session, c.peerId, c.bindingId, c.offerHash, socket.id);
+      if (!id) return;
+      const owner = socket.nsp.sockets.get(id);
+      if (!owner || owner.data.trustedCamera === true || normalizeSessionId(owner.data.sessionId) !== session ||
+          !canCreatePeer(owner, session)) {
+        peerRegistry.consumeReceipt(session, c.peerId, id, c.bindingId);
+        return;
+      }
+      socket.to(id).emit("n5-browser-challenge", c);
+    });
+    socket.on("n5-browser-receipt", (payload: unknown) => {
+      if (!consumeSignalingBudget() || socket.data.trustedCamera === true) return;
+      const receipt = browserBundleReceipt(payload);
+      const session = normalizeSessionId(socket.data.sessionId);
+      if (!receipt || !session) return;
+      const target = peerRegistry.consumeReceipt(session, receipt.peerId, socket.id, receipt.bindingId);
+      if (!target || !canCreatePeer(socket, session)) return;
+      const camera = socket.nsp.sockets.get(target.cameraId);
+      if (!camera || camera.data.trustedCamera !== true || normalizeSessionId(camera.data.sessionId) !== session) return;
+      socket.to(camera.id).emit("n5-browser-receipt", { ...receipt, offerHash: target.offerHash, receiverSocketId: socket.id });
+    });
+  }
+
   socket.on("webrtc-receiver-bind", (payload: unknown) => {
     if (!consumeSignalingBudget() || socket.data.trustedCamera !== true) return;
     const challenge = receiverChallenge(payload);
@@ -321,25 +406,59 @@ export function registerSignalingRelayHandlers(
     socket.emit("webrtc-receiver-bound", { ...challenge, receiverSocketId });
   });
 
-  socket.on("webrtc-receiver-observation", (payload: unknown) => {
-    if (!consumeSignalingBudget() || socket.data.trustedCamera === true) return;
+  const notifyReceiverRevocation = (binding: ReceiverBindingOwner) => {
+    const receiver = socket.nsp.sockets.get(binding.socketId);
+    if (receiver && normalizeSessionId(receiver.data.sessionId) === normalizeSessionId(socket.data.sessionId)) {
+      receiver.emit("webrtc-receiver-unbind", {
+        peerId: binding.peerId, bindingId: binding.bindingId, reason: "observation_invalidated",
+      });
+    }
+  };
+
+  socket.on("webrtc-receiver-observation", (payload: unknown, acknowledge?: unknown) => {
+    const withinBudget = consumeSignalingBudget();
+    const trustedCamera = socket.data.trustedCamera === true;
     const sample = receiverObservation(payload);
-    const sessionId = normalizeSessionId(socket.data.sessionId);
-    if (!sample || !sessionId) return;
-    if (!canCreatePeer(socket, sessionId)) {
-      peerRegistry.invalidateReceiver(sessionId, sample.peerId, socket.id);
+    const reply = (accepted: boolean) => {
+      if (typeof acknowledge === "function") {
+        acknowledge({ bindingId: sample?.bindingId ?? null, sequence: sample?.sequence ?? null, accepted });
+      }
+    };
+    const stamp = options.traceReceiver ? now() : undefined;
+    const trace = stamp === undefined ? undefined : (decision: ReceiverRelayDecision) =>
+      options.traceReceiver?.({ sequence: sample?.sequence ?? null, received_ms: stamp, decision });
+    if (!withinBudget || trustedCamera) {
+      trace?.(withinBudget ? "trusted_camera" : "signaling_budget");
+      reply(false);
       return;
     }
-    const binding = peerRegistry.observeReceiver(sessionId, socket.id, sample, now());
-    if (!binding) return;
+    const sessionId = normalizeSessionId(socket.data.sessionId);
+    if (!sample || !sessionId) {
+      trace?.("invalid_observation_or_session");
+      reply(false);
+      return;
+    }
+    if (!canCreatePeer(socket, sessionId)) {
+      const revoked = peerRegistry.invalidateReceiver(sessionId, sample.peerId, socket.id);
+      if (revoked) notifyReceiverRevocation(revoked);
+      trace?.("ineligible_receiver");
+      reply(false);
+      return;
+    }
+    const binding = peerRegistry.observeReceiver(sessionId, socket.id, sample, stamp ?? now(), trace, notifyReceiverRevocation);
+    if (!binding) { reply(false); return; }
     const cameraSocket = socket.nsp.sockets.get(binding.cameraId);
     if (!cameraSocket || cameraSocket.data.trustedCamera !== true || normalizeSessionId(cameraSocket.data.sessionId) !== sessionId) {
-      peerRegistry.dropReceiverCamera(binding.cameraId);
+      for (const revoked of peerRegistry.dropReceiverCamera(binding.cameraId)) notifyReceiverRevocation(revoked);
+      trace?.("camera_unavailable");
+      reply(false);
       return;
     }
     socket.to(binding.cameraId).emit("webrtc-receiver-observation", {
       ...sample, offerHash: binding.offerHash, receiverSocketId: socket.id,
     });
+    trace?.("forwarded");
+    reply(true);
   });
 
   socket.on("webrtc-peer-disconnect", (payload: SessionPayload = {}) => {

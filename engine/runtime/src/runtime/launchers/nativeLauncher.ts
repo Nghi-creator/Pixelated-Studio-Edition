@@ -2,7 +2,10 @@ import type { spawn } from "child_process";
 import { getNativeLaunchManifest } from "./nativeLaunchManifests";
 import type { RuntimeDefinition } from "../runtimeRegistry";
 
+import type { PrivateNativeExecution } from "./privateNativeExecution";
+
 type LaunchNativeOptions = {
+  privateExecution?: PrivateNativeExecution;
   fileExists: (path: string) => boolean;
   launchManifestId: string;
   runtime: RuntimeDefinition;
@@ -45,6 +48,7 @@ export function launchNativeGame(options: LaunchNativeOptions) {
     `[Engine] Launching native manifest ${manifest.id} for session ${sessionId}`,
   );
 
+  const track = options.privateExecution?.prepare(manifest, sessionId);
   const child = spawnProcess(manifest.executable, manifest.args, {
     env: {
       ...process.env,
@@ -53,6 +57,8 @@ export function launchNativeGame(options: LaunchNativeOptions) {
       SDL_AUDIODRIVER: process.env.SDL_AUDIODRIVER || "dummy",
     },
   });
+
+  track?.(child);
 
   return {
     activeCloudRomPath: null,

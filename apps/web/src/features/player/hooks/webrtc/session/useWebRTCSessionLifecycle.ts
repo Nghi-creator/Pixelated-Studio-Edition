@@ -1,3 +1,4 @@
+import {bindPrivateHealthySocket} from "../../../../../lib/webrtc/transport/privateHealthySocket";
 import { useEffect } from "react";
 import { ensureEngineToken } from "../../../../../lib/engine/engineAuth";
 import { FALLBACK_ICE_SERVERS } from "../../../../../lib/webrtc/transport/webrtcConfig";
@@ -140,6 +141,9 @@ export function useWebRTCSessionLifecycle(params: UseWebRTCSessionLifecycleParam
       runtime,
     });
 
+    const detachHealthy = options.privateHealthyHandler && bindPrivateHealthySocket(
+      runtime, config.peerId, sessionId, options.privateHealthyHandler,
+    );
     bindWebRTCSocketEvents({
       config,
       failStream,
@@ -154,6 +158,7 @@ export function useWebRTCSessionLifecycle(params: UseWebRTCSessionLifecycleParam
     });
 
     const cleanup = () => {
+      detachHealthy?.();
       cleanupWebRTCSession({ config, params: lifecycleParams, runtime });
       if (cleanupRef.current === cleanup) cleanupRef.current = null;
     };
@@ -170,6 +175,7 @@ export function useWebRTCSessionLifecycle(params: UseWebRTCSessionLifecycleParam
     localParticipantRef,
     metricsDisabledRef,
     onResearchEvent,
+    options.privateHealthyHandler,
     options.displayName,
     options.videoElementRef,
     options.mode,

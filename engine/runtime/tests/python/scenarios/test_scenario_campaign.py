@@ -97,6 +97,22 @@ class CampaignTests(unittest.TestCase):
                 "campaign_failed",
             )
 
+    def test_prepare_one_healthy_only_writes_one_create_only_engineering_plan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp).resolve() / "plan.json"
+            args = ["prepare-one-healthy", "--output", str(path), "--core-version", "a"*40,
+                    "--producer-version", "b"*40, "--node-version", "24.0.0", "--source-id"]
+            self.assertNotEqual(main([*args, "invalid"]), 0)
+            self.assertFalse(path.exists())
+            self.assertEqual(main([*args, "c"*32]), 0)
+            self.assertEqual(decode(path.read_bytes())["trials"], [dict(
+                run_id="run-1", source_id="c"*32, scenario="healthy",
+                assignment="engineering", repeat_index=1)])
+            before = path.read_bytes()
+            self.assertNotEqual(main([*args, "d"*32]), 0)
+            self.assertEqual(path.read_bytes(), before)
+            self.assertEqual(list(path.parent.iterdir()), [path])
+
     def test_prepare_freezes_distinct_sources_and_declared_assignments(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp).resolve() / "plan.json"
