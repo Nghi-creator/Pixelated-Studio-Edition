@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -90,8 +91,12 @@ test("native TAR writer output can be inspected without extracting files", async
       ["engine-telemetry.csv", "header\nfixture\n"],
     ].map(([name, data]) => ({ name, data }));
     const filename = path.join(dir, "fixture.tar");
-    await fs.writeFile(filename, createResearchRunBundleTar(files));
-    assert.match((await inspectTar(filename, expected)).sha256, /^[a-f0-9]{64}$/);
+    const bytes = createResearchRunBundleTar(files);
+    await fs.writeFile(filename, bytes);
+    assert.equal((await inspectTar(filename, expected)).sha256, createHash("sha256").update(bytes).digest("hex"));
+    await fs.writeFile(filename, "");
+    await assert.rejects(inspectTar(filename, expected), /Invalid TAR size/);
+    await assert.rejects(inspectTar(dir, expected), /Invalid TAR size/);
     await fs.writeFile(filename, createResearchRunBundleTar(files.filter(x => x.name !== "engine-telemetry.csv")));
     await assert.rejects(inspectTar(filename, expected), /Missing native TAR member/);
   } finally { await fs.rm(dir, { recursive: true, force: true }); }

@@ -109,22 +109,39 @@ export function validateExport({ manifest, metadata, summary, events, expected }
 }
 
 export async function inspectTar(filename, expected) {
-  const file = await fs.stat(filename);
-  assert(file.isFile() && file.size > 0 && file.size <= 128 * 1024 * 1024, "Invalid TAR size");
-  // List/read only; never extract arbitrary paths to disk.
-  const tar = (args) => execFileSync("tar", args, { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
-  const files = tar(["-tf", filename]).trimEnd().split("\n");
+  // Open once, validate the opened descriptor, and take one bounded snapshot.
+  // Every TAR operation and the final hash consume these exact bytes, never a
+  // pathname that could be replaced between a check and later use.
+  const handle = await fs.open(filename, "r");
+  let snapshot;
+  try {
+    const file = await handle.stat();
+    assert(file.isFile() && file.size > 0 && file.size <= 128 * 1024 * 1024, "Invalid TAR size");
+    snapshot = Buffer.alloc(file.size);
+    let offset = 0;
+    while (offset < snapshot.length) {
+      const { bytesRead } = await handle.read(snapshot, offset, snapshot.length - offset, offset);
+      assert(bytesRead > 0, "TAR changed during snapshot read");
+      offset += bytesRead;
+    }
+    const after = await handle.stat();
+    assert(after.size === file.size && after.mtimeMs === file.mtimeMs && after.ctimeMs === file.ctimeMs,
+      "TAR changed during snapshot read");
+  } finally { await handle.close(); }
+  // List/read only from stdin; never extract arbitrary paths to disk.
+  const tar = (args) => execFileSync("tar", args, { input: snapshot, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
+  const files = tar(["-tf", "-"]).trimEnd().split("\n");
   assert(new Set(files).size === files.length, "Duplicate TAR members");
   assert(files.every(name => /^[A-Za-z0-9_.-]+$/.test(name) && ![".", ".."].includes(name)), "Invalid TAR member path");
   for (const name of REQUIRED_FILES) assert(files.includes(name), `Missing native TAR member: ${name}`);
-  const read = name => tar(["-xOf", filename, name]);
+  const read = name => tar(["-xOf", "-", name]);
   for (const name of ["stream-telemetry.csv", "engine-telemetry.csv"]) {
     assert(read(name).trimEnd().split(/\r?\n/).length > 1, `No telemetry rows: ${name}`);
   }
   const receipt = validateExport({ manifest: JSON.parse(read("bundle-manifest.json")),
     metadata: JSON.parse(read("run-metadata.json")), summary: JSON.parse(read("summary.json")),
     events: read("stream-events.csv"), expected });
-  return { ...receipt, sha256: createHash("sha256").update(await fs.readFile(filename)).digest("hex") };
+  return { ...receipt, sha256: createHash("sha256").update(snapshot).digest("hex") };
 }
 
 // One-time, explicit interactive pairing through the normal app. No password or
