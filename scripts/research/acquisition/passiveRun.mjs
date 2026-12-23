@@ -1,0 +1,328 @@
+#!/usr/bin/env node
+// Drive the existing production research player; never implement a second collector.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
+
+const WARMUP_MS = 15_000;
+const RECORDING_MS = 60_000;
+const REQUIRED_FILES = ["bundle-manifest.json", "run-metadata.json",
+  "stream-telemetry.csv", "engine-telemetry.csv", "stream-events.csv", "summary.json"];
+const PROFILES = { balanced: "Balanced", performance: "Performance", quality: "Quality" };
+const ID = /^[A-Za-z0-9_-]{1,100}$/;
+
+export function parseRunOptions(args) {
+  const { values } = parseArgs({ args, allowPositionals: false, strict: true, options: {
+    url: { type: "string" }, game: { type: "string" }, profile: { type: "string" },
+    output: { type: "string" }, "storage-state": { type: "string" }, channel: { type: "string" }, "allow-local-network": { type: "boolean", default: false },
+    execute: { type: "boolean", default: false }, "prepare-session": { type: "boolean", default: false }, "pair-local": { type: "boolean", default: false }, headed: { type: "boolean", default: false },
+    help: { type: "boolean", default: false },
+  } });
+  if (values.help) return { help: true };
+  assert(values.url && values.game, "--url and --game are required");
+  assert(!values["pair-local"] || values["prepare-session"], "--pair-local is only for explicit session preparation");
+  if (values["prepare-session"]) {
+    assert(values["storage-state"] && !values.execute && !values.output && !values.profile,
+      "--prepare-session requires --storage-state, not --execute, --output or --profile");
+  } else {
+    assert(values.profile && values.output, "--profile and --output are required");
+  }
+  const url = new URL(values.url);
+  assert(["http:", "https:"].includes(url.protocol) && !url.username && !url.password &&
+    !url.search && !url.hash && (url.pathname === "/" || url.pathname === ""),
+    "--url must be an HTTP(S) app origin, without credentials, path, query or fragment");
+  assert(ID.test(values.game), "--game must be a valid game ID");
+  assert(!values.channel || values.channel === "chrome", "--channel must be chrome or omitted");
+  if (!values["prepare-session"]) assert(Object.hasOwn(PROFILES, values.profile), "--profile must be balanced, performance or quality");
+  return { origin: url.origin, game: values.game, profile: values.profile,
+    output: values.output ? path.resolve(values.output) : undefined, execute: values.execute, headed: values.headed,
+    prepareSession: values["prepare-session"], pairLocal: values["pair-local"],
+    channel: values.channel, allowLocalNetwork: values["allow-local-network"], storageState: values["storage-state"] ? path.resolve(values["storage-state"]) : undefined };
+}
+
+function outputPlan(options, attemptId) {
+  return { attemptId, condition: "normal_playback", role: "engineering_validation",
+    game: options.game, profile: options.profile, browser: options.headed ? "headed" : "headless",
+    browserChannel: options.channel || "playwright-bundled-chromium", localNetworkPermission: Boolean(options.allowLocalNetwork),
+    warmupMs: WARMUP_MS, recordingMs: RECORDING_MS, output: options.output,
+    execute: options.execute, scientificAcceptance: "not_assessed" };
+}
+
+export function validateExport({ manifest, metadata, summary, events, expected }) {
+  assert.equal(manifest.bundleType, "pixelated_research_run");
+  assert.equal(manifest.schemaVersion, 2);
+  assert.equal(manifest.runId, expected.runId);
+  assert.equal(manifest.comparisonCaseId, expected.attemptId);
+  assert.equal(manifest.phase, "healthy");
+  assert.equal(manifest.privacy?.sanitized, true);
+  assert.equal(metadata.runId, expected.runId);
+  assert.equal(metadata.game?.id, expected.game);
+  assert.equal(metadata.streamProfile?.id, expected.profile);
+  assert.equal(metadata.playerMode, "host");
+  assert.equal(metadata.scenario, "localhost");
+  assert.equal(metadata.runConfiguration?.warmupDurationMs, WARMUP_MS);
+  assert.equal(metadata.runConfiguration?.recordingDurationMs, RECORDING_MS);
+  assert.equal(metadata.runConfiguration?.interventionLabel, "none");
+  assert.equal(metadata.runConfiguration?.phase, "healthy");
+  assert.equal(metadata.runConfiguration?.streamProfileId, expected.profile);
+  assert(typeof metadata.sessionId === "string" && metadata.sessionId.length > 0);
+  assert.equal(summary.runId, expected.runId);
+  assert.equal(summary.sessionId, metadata.sessionId);
+  assert(Number.isFinite(summary.recording?.durationMs) && summary.recording.durationMs >= 58_000 &&
+    summary.recording.durationMs <= 62_000, "Native recording duration outside 60s engineering tolerance");
+  assert(summary.recording.sampleCount > 0, "No recorded browser samples");
+  for (const source of ["browser_webrtc", "engine_runtime", "encoder_pipeline"]) {
+    assert.equal(manifest.telemetrySources?.[source], "supported", `Unsupported telemetry source: ${source}`);
+  }
+  // Native event CSV uses a fixed first five fields followed by quoted JSON. Parse
+  // those fields only; never trust free-form metadata as proof of physical truth.
+  const lines = events.trimEnd().split(/\r?\n/);
+  assert.equal(lines.shift(), "captured_at,elapsed_ms,run_id,session_id,event,details_json");
+  const rows = lines.map(line => {
+    const [capturedAt, elapsed, runId, sessionId, name] = line.split(",", 5);
+    return { capturedAt, elapsed: Number(elapsed), runId, sessionId, name };
+  });
+  const one = name => {
+    const matches = rows.filter(row => row.name === name);
+    assert.equal(matches.length, 1, `Expected one ${name} event`);
+    const row = matches[0];
+    assert.equal(row.runId, expected.runId);
+    assert.equal(row.sessionId, metadata.sessionId);
+    assert(Number.isFinite(row.elapsed) && Number.isFinite(Date.parse(row.capturedAt)));
+    return row.elapsed;
+  };
+  const first = one("first_non_black_frame");
+  const warmup = one("research_warmup_started");
+  const start = one("research_recording_started");
+  const end = one("research_recording_completed");
+  assert(first <= warmup && warmup <= start && start <= end, "Event order invalid");
+  assert(start - warmup >= 14_900 && start - warmup <= 17_000, "Warm-up timing invalid");
+  assert(end - start >= 59_900 && end - start <= 62_000, "Recording timing invalid");
+  assert(!rows.some(row => ["research_run_cancelled", "research_run_invalidated", "connection_failed",
+    "connection_disconnected"].includes(row.name)), "Run has invalidation or disconnect evidence");
+  return { runId: expected.runId, sampleCount: summary.recording.sampleCount,
+    durationMs: end - start, sourceSupport: manifest.telemetrySources };
+}
+
+export async function inspectTar(filename, expected) {
+  const file = await fs.stat(filename);
+  assert(file.isFile() && file.size > 0 && file.size <= 128 * 1024 * 1024, "Invalid TAR size");
+  // List/read only; never extract arbitrary paths to disk.
+  const tar = (args) => execFileSync("tar", args, { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
+  const files = tar(["-tf", filename]).trimEnd().split("\n");
+  assert(new Set(files).size === files.length, "Duplicate TAR members");
+  assert(files.every(name => /^[A-Za-z0-9_.-]+$/.test(name) && ![".", ".."].includes(name)), "Invalid TAR member path");
+  for (const name of REQUIRED_FILES) assert(files.includes(name), `Missing native TAR member: ${name}`);
+  const read = name => tar(["-xOf", filename, name]);
+  for (const name of ["stream-telemetry.csv", "engine-telemetry.csv"]) {
+    assert(read(name).trimEnd().split(/\r?\n/).length > 1, `No telemetry rows: ${name}`);
+  }
+  const receipt = validateExport({ manifest: JSON.parse(read("bundle-manifest.json")),
+    metadata: JSON.parse(read("run-metadata.json")), summary: JSON.parse(read("summary.json")),
+    events: read("stream-events.csv"), expected });
+  return { ...receipt, sha256: createHash("sha256").update(await fs.readFile(filename)).digest("hex") };
+}
+
+// One-time, explicit interactive pairing through the normal app. No password or
+// token is read from another browser or printed. The private storage-state file
+// is user-provided, exclusive, and never part of an exported capture bundle.
+export async function prepareSession(options) {
+  assert(options.prepareSession && options.storageState, "Explicit prepare-session mode required");
+  const { chromium } = await import("playwright");
+  let pairToken;
+  if (options.pairLocal) {
+    assert(["https://pixelated-studio-edition.vercel.app", "http://127.0.0.1:5173", "http://localhost:5173"].includes(options.origin),
+      "Automatic local pairing is restricted to the official app or local development origin");
+    pairToken = process.env.PIXELATED_PAIRING_TOKEN;
+    delete process.env.PIXELATED_PAIRING_TOKEN;
+    assert(pairToken && /^[A-Za-z0-9_-]{16,128}$/.test(pairToken), "Provide the current desktop host-local pairing token through PIXELATED_PAIRING_TOKEN");
+  }
+  const parent = await fs.stat(path.dirname(options.storageState));
+  assert(parent.isDirectory(), "Storage-state parent directory does not exist");
+  // Check existing destination before opening a browser; wx below closes race.
+  try { await fs.lstat(options.storageState); throw new Error("Storage-state file already exists"); }
+  catch (error) { if (error.code !== "ENOENT") throw error; }
+  const browser = await chromium.launch({ headless: Boolean(options.pairLocal && !options.headed), ...(options.channel ? { channel: options.channel } : {}) });
+  const close = () => { void browser.close().catch(() => {}); };
+  process.once("SIGINT", close);
+  process.once("SIGTERM", close);
+  try {
+    const context = await browser.newContext();
+    if (options.allowLocalNetwork) {
+      assert(["https://pixelated-studio-edition.vercel.app", "http://127.0.0.1:5173", "http://localhost:5173"].includes(options.origin), "Local-network access must be scoped to Pixelated");
+      await context.grantPermissions(["local-network-access"], { origin: options.origin });
+    }
+    const page = await context.newPage();
+    const setupPath = `/research/games/${options.game}/setup`;
+    await page.goto(options.origin + setupPath, { waitUntil: "domcontentloaded" });
+    if (pairToken) {
+      await page.waitForURL(url => url.origin === options.origin && url.pathname === "/engine", { timeout: 30_000 });
+      await page.getByLabel("Engine URL", { exact: true }).fill("http://127.0.0.1:8080");
+      await page.getByPlaceholder("Desktop app token", { exact: true }).fill(pairToken);
+      pairToken = undefined;
+      await page.getByRole("button", { name: "Pair", exact: true }).click();
+      // Some deployment versions remain on the pairing page after success.
+      // Recognize only the normal connection status, never fabricate local state.
+      const setup = page.getByRole("button", { name: "Open research player", exact: true });
+      const connected = page.getByText("The desktop engine is connected.", { exact: true });
+      try {
+        await setup.or(connected).waitFor({ timeout: 25_000 });
+      } catch {
+        const localFailure = await page.getByText(/Could not reach the local engine|browser could not reach Pixelated Desktop/i).first().isVisible().catch(() => false);
+        const rejected = await page.getByText(/token.*rejected|invalid.*token|unauthorized|invalid credential/i).first().isVisible().catch(() => false);
+        throw new Error(localFailure ? "Pairing blocked: browser cannot reach the local engine; check browser local-network permission." :
+          rejected ? "Pairing blocked: the engine rejected the local token." : "Pairing did not reach the normal connected state; check the visible browser's permission or login prompt.");
+      }
+      if (!(await setup.isVisible())) {
+        const continueButton = page.getByRole("button", { name: "Continue", exact: true });
+        if (await continueButton.isVisible()) await continueButton.click();
+        else await page.goto(options.origin + setupPath, { waitUntil: "domcontentloaded" });
+      }
+    }
+    // The normal engine guard redirects to /engine when unpaired. User completes
+    // that existing workflow, then returns to setup. Don't click Open research player.
+    console.log("Complete the standard Pixelated login/pairing in the opened browser, then return to the research setup page. No game will start.");
+    await page.getByRole("button", { name: "Open research player", exact: true }).waitFor({ timeout: 300_000 });
+    assert.equal(new URL(page.url()).origin, options.origin);
+    assert.equal(new URL(page.url()).pathname, setupPath);
+    const state = await context.storageState();
+    await fs.writeFile(options.storageState, JSON.stringify(state), { flag: "wx", mode: 0o600 });
+    return { sessionPrepared: true, browserVersion: browser.version(), captureStarted: false };
+  } finally {
+    process.removeListener("SIGINT", close);
+    process.removeListener("SIGTERM", close);
+    await browser.close();
+  }
+}
+
+export async function acquire(options, attemptId = `automation-${randomUUID()}`) {
+  const plan = outputPlan(options, attemptId);
+  assert(!options.prepareSession, "Session preparation is not an acquisition");
+  if (!options.execute) return plan; // No browser or filesystem writes on dry run.
+  await fs.mkdir(options.output, { mode: 0o700 }); // exclusive: never overwrite an attempt
+  const write = (filename, value) => fs.writeFile(path.join(options.output, filename),
+    JSON.stringify(value, null, 2) + "\n", { flag: "wx", mode: 0o600 });
+  let browser, context, page, runId, result, failure, browserVersion, browserClosed = false;
+  let interrupted = false;
+  const interrupt = () => { interrupted = true; void browser?.close().catch(() => {}); };
+  process.once("SIGINT", interrupt);
+  process.once("SIGTERM", interrupt);
+  let stage = "prepare";
+  try {
+    await write("plan.json", { ...plan, output: undefined, execute: undefined });
+    if (options.storageState) assert((await fs.stat(options.storageState)).isFile(), "Storage-state file unavailable");
+    const { chromium } = await import("playwright");
+    browser = await chromium.launch({ headless: !options.headed, ...(options.channel ? { channel: options.channel } : {}) });
+    browserVersion = browser.version();
+    assert(!interrupted, "Attempt interrupted");
+    context = await browser.newContext({ acceptDownloads: true,
+      ...(options.storageState ? { storageState: options.storageState } : {}) });
+    if (options.allowLocalNetwork) {
+      assert(["https://pixelated-studio-edition.vercel.app", "http://127.0.0.1:5173", "http://localhost:5173"].includes(options.origin), "Local-network access must be scoped to Pixelated");
+      await context.grantPermissions(["local-network-access"], { origin: options.origin });
+    }
+    page = await context.newPage();
+    page.setDefaultTimeout(15_000);
+    const setupPath = `/research/games/${options.game}/setup`;
+    const playerPath = `/research/play/${options.game}`;
+    stage = "setup";
+    await page.goto(options.origin + setupPath, { waitUntil: "domcontentloaded" });
+    const setupButton = page.getByRole("button", { name: "Open research player", exact: true });
+    const connected = page.getByText("The desktop engine is connected.", { exact: true });
+    const credentialRejected = page.getByText("The saved engine credential expired or was rejected. Pair again from the desktop app.", { exact: true });
+    await setupButton.or(connected).or(credentialRejected).waitFor({ timeout: 20_000 });
+    assert(!(await credentialRejected.isVisible()), "Saved engine credential is no longer valid; re-pair with the current desktop engine before starting any run");
+    if (!(await setupButton.isVisible())) {
+      const continueButton = page.getByRole("button", { name: "Continue", exact: true });
+      if (await continueButton.isVisible()) await continueButton.click();
+      else await page.goto(options.origin + setupPath, { waitUntil: "domcontentloaded" });
+      await setupButton.waitFor();
+    }
+    assert.equal(new URL(page.url()).origin, options.origin, "Unexpected origin; pairing/sign-in must be prepared");
+    assert.equal(new URL(page.url()).pathname, setupPath, "Engine pairing/sign-in or setup unavailable");
+    const select = async (label, choice) => {
+      await page.getByRole("button", { name: label, exact: true }).click();
+      await page.getByRole("button", { name: choice }).click();
+    };
+    stage = "setup-identity";
+    await page.getByLabel("Comparison case ID", { exact: true }).fill(attemptId);
+    stage = "setup-phase";
+    await select("Research run phase", /^Healthy$/);
+    stage = "setup-profile";
+    await select("Research stream profile", new RegExp(`^${PROFILES[options.profile]} ·`));
+    stage = "setup-scenario";
+    await select("Research scenario", /^Localhost$/);
+    stage = "setup-timing";
+    await page.getByLabel("Warm-up seconds", { exact: true }).fill("15");
+    await page.getByLabel("Recording seconds", { exact: true }).fill("60");
+    await page.getByLabel("Intervention label", { exact: true }).fill("none");
+    runId = await page.getByLabel("Run ID", { exact: true }).inputValue();
+    assert(ID.test(runId), "Missing generated run ID");
+    stage = "playback";
+    await page.getByRole("button", { name: "Open research player", exact: true }).click();
+    await page.waitForURL(url => url.origin === options.origin && url.pathname === playerPath);
+    // The controller waits for real playback and performs its own warm-up and recording.
+    const accepted = page.getByRole("heading", { name: "Capture completed", exact: true });
+    const rejected = page.getByRole("heading", { name: "Capture not accepted", exact: true });
+    const bootFailure = page.getByText("Stream could not start", { exact: true });
+    const verification = page.locator('[aria-label="Human verification"]');
+    await accepted.or(rejected).or(bootFailure).or(verification).waitFor({ timeout: 150_000 });
+    if (await verification.isVisible()) {
+      stage = "human-verification-required";
+      throw new Error("Pixelated requires its normal human verification or an already signed-in session");
+    }
+    if (await bootFailure.isVisible()) {
+      const runtime = await page.getByText(/could not switch runtimes|runtime.*match|native runtime/i).first().isVisible().catch(() => false);
+      const auth = await page.getByText(/human verification|guest session|sign in/i).first().isVisible().catch(() => false);
+      stage = runtime ? "runtime-switch-required" : auth ? "play-authentication-required" : "player-boot-error";
+      throw new Error("The native player reported a boot problem");
+    }
+    stage = "export";
+    const downloadButton = page.getByRole("button", { name: "Download TAR", exact: true });
+    if (await downloadButton.isEnabled()) {
+      const [download] = await Promise.all([page.waitForEvent("download", { timeout: 30_000 }), downloadButton.click()]);
+      await download.saveAs(path.join(options.output, "bundle.tar"));
+    }
+    assert(await accepted.isVisible(), "Native player rejected capture");
+    result = await inspectTar(path.join(options.output, "bundle.tar"),
+      { attemptId, runId, game: options.game, profile: options.profile });
+  } catch (error) {
+    // Do not store arbitrary exception text: browser errors can contain session credentials.
+    failure = { stage, error: interrupted ? "interrupted" : error instanceof assert.AssertionError ? "validation_failed" :
+      error?.name === "TimeoutError" ? "timeout" : "operation_failed" };
+  } finally {
+    if (page && !page.isClosed()) {
+      // Cancel a still-active run before leaving; never click Retake or rerun a failed attempt.
+      const cancel = page.getByRole("button", { name: "Cancel research run", exact: true });
+      if (await cancel.isVisible().catch(() => false)) await cancel.click({ timeout: 2_000 }).catch(() => {});
+      const library = page.getByRole("button", { name: "Research Library", exact: true });
+      if (await library.isVisible().catch(() => false)) await library.click({ timeout: 2_000 }).catch(() => {});
+    }
+    if (browser) {
+      try { await browser.close(); browserClosed = true; } catch { browserClosed = false; }
+    }
+    // Browser closure isn't proof that the engine or fault state was restored.
+    process.removeListener("SIGINT", interrupt);
+    process.removeListener("SIGTERM", interrupt);
+    if (interrupted) failure ??= { stage, error: "interrupted" };
+    await write("receipt.json", { attemptId, runId, browserVersion, status: failure ? "failed" : "export_inspected",
+      failure, result, browserClosed, engineRestoration: "not_verified", scientificAcceptance: "not_assessed" });
+  }
+  if (failure || !browserClosed) throw new Error(`Attempt not qualified: ${failure?.stage || "cleanup"}; see receipt.json`);
+  return { ...plan, result, engineRestoration: "not_verified" };
+}
+
+const help = "Usage: npm run research:acquire -- --url <app-origin> --game <id> --profile <balanced|performance|quality> --output <new-attempt-dir> [--storage-state <private-file>] [--headed] [--channel chrome] [--allow-local-network] [--execute]\nWithout --execute, only prints the engineering plan; no browser or capture. Normal playback only.\nOne-time pairing: npm run research:acquire -- --prepare-session --url <app-origin> --game <id> --storage-state <private-new-file> [--channel chrome] [--pair-local (token via PIXELATED_PAIRING_TOKEN, no command-line token)]. Keep that credential file outside tracked source, do not share, and remove it when finished.";
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  try {
+    const options = parseRunOptions(process.argv.slice(2));
+    console.log(options.help ? help : JSON.stringify(options.prepareSession ? await prepareSession(options) : await acquire(options), null, 2));
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}
