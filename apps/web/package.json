@@ -11,9 +11,9 @@
     "test": "node --test --experimental-strip-types \"tests/unit/**/*.test.ts\""
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.100.0",
+    "@supabase/supabase-js": "^2.120.1",
     "@tanstack/react-query": "^5.101.2",
-    "lucide-react": "^1.6.0",
+    "lucide-react": "^1.93.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-easy-crop": "^5.5.7",
