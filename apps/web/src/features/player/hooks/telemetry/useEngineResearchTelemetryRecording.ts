@@ -12,6 +12,8 @@ import {
   type EngineResearchTelemetrySample,
 } from "../../telemetry/engineResearchTelemetry";
 
+import { isRecoveredSnapshotContinuous, readResearchTelemetryWithRetry, ResearchTelemetryHttpError } from "../../telemetry/researchTelemetryPoll";
+
 const POLL_INTERVAL_MS = 1_000;
 
 export function useEngineResearchTelemetryRecording({
@@ -51,6 +53,7 @@ export function useEngineResearchTelemetryRecording({
     let active = true;
     let pollInFlight = false;
     let lastCapturedAt: string | null = null;
+    let lastSampleSequence: number | undefined;
 
     const append = (samples: EngineResearchTelemetrySample[]) => {
       if (!active) return;
@@ -67,15 +70,19 @@ export function useEngineResearchTelemetryRecording({
       pollInFlight = true;
       const finishOriginal = healthyRecorder?.beginPoll?.(recordingStartedAt);
       try {
-        const response = await engineFetch(
-          engineEndpoint(
-            `/research/telemetry?sessionId=${encodeURIComponent(sessionId)}`,
-          ),
-          { headers: engineAuthHeaders() },
-          3_000,
-        );
-        if (!response.ok) throw new Error(`Engine telemetry HTTP ${response.status}`);
-        const original: unknown = await response.json();
+        const { value: original, retried } = await readResearchTelemetryWithRetry({
+          // Preserve the single-original-response custody contract for the old bound recorder.
+          allowRetry: !healthyRecorder,
+          stillActive: () => active && recordingStartedAtRef.current === recordingStartedAt,
+          read: async (timeoutMs) => {
+            const response = await engineFetch(
+              engineEndpoint(`/research/telemetry?sessionId=${encodeURIComponent(sessionId)}`),
+              { headers: engineAuthHeaders() }, timeoutMs,
+            );
+            if (!response.ok) throw new ResearchTelemetryHttpError(response.status);
+            return await response.json() as unknown;
+          },
+        });
         if (!active) {
           if (finishOriginal) healthyRecorder?.invalidate();
           return;
@@ -83,10 +90,20 @@ export function useEngineResearchTelemetryRecording({
         finishOriginal?.(original);
         const parsed = parseEngineResearchTelemetryResponse(original, sessionId);
         if (!parsed) throw new Error("Engine telemetry response was invalid");
+        // A retry is accepted only when it actually recovers the missing snapshot.
+        // Never turn a duplicate, skipped sequence, or pre-recording snapshot into success.
+        if (retried && (Date.parse(parsed.capturedAt) < recordingStartedAt ||
+          parsed.capturedAt === lastCapturedAt ||
+          !isRecoveredSnapshotContinuous({ previousCapturedAt: lastCapturedAt,
+            previousSequence: lastSampleSequence, capturedAt: parsed.capturedAt,
+            sequence: parsed.sampleSequence }))) {
+          throw new Error("The missing engine telemetry snapshot could not be recovered");
+        }
         // Fixed-cadence snapshots can predate capture or repeat across polls.
         if (Date.parse(parsed.capturedAt) < recordingStartedAt ||
             parsed.capturedAt === lastCapturedAt) return;
         lastCapturedAt = parsed.capturedAt;
+        lastSampleSequence = parsed.sampleSequence;
         const elapsedMs = elapsedMsFromCapturedAt(
           parsed.capturedAt,
           recordingStartedAt,
