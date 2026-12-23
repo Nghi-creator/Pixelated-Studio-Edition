@@ -22,7 +22,7 @@ its data into the producer.
 | [Candidate independent container CPU observation](resource-observation.md) | Producer contract and opt-in operator procedure |
 | [Historical physical challenge source and acquisition](../../../legacy/docs/research/n11/physical-challenges.md) | Archived matched-control, mixture and transition collector; use the matching historical checkout for reproduction |
 
-The old paired-observation, capacity, contention, pacing and short-effect/stage-observer experiment guides are preserved in the [historical N11 guides](../../../legacy/docs/research/n11/). The active raw and condition-witness workflows use separate current launchers; historical commands must not be interpreted as current passive calibration.
+The old paired-observation, capacity, contention, pacing and short-effect/stage-observer experiment guides are preserved in the [historical N11 guides](../../../legacy/docs/research/n11/). The standalone cadence-compatibility launcher is also retired; its [shared stage-binding helpers](cadence-stage-compatibility.md) support retained fault-cadence code. Standalone paired, pacing, pacing-contrast, capacity-grid, contention, physical-challenge and observer-only measurement modes are also retired. The retained condition-witness workflow reuses shared phase observation, native read brackets, pacing ownership and pressure cleanup. The active raw and condition-witness workflows use separate current launchers; historical commands must not be interpreted as current passive calibration.
 
 Runtime scripts are grouped in [the research tool layout](../../../engine/runtime/scripts/research/README.md).
 Private acquisition receipts and personal plans stay in ignored `local/`.

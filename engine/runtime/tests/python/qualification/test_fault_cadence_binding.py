@@ -208,7 +208,7 @@ class PacingFaultTests(unittest.TestCase):
         from unittest.mock import patch
 
         with patch(
-            "scripts.research.observations.native.cadence_compatibility.namespace",
+            "scripts.research.observations.native.stage_binding.namespace",
             return_value={},
         ):
             binding.recording.streams = []

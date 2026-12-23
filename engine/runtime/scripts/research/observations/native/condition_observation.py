@@ -3,12 +3,11 @@ from dataclasses import asdict
 from scripts.research.observations.native.condition_protocol import METHOD, condition_variant
 from scripts.research.observations.native.contained_pressure import ContainedPressure, cgroup_counters
 from scripts.research.observations.native.pacing_fixture import PacingHandle
-from scripts.research.observations.native.pacing_observation import PacingContrastObservation
+from scripts.research.observations.native.pacing_observation import BracketedPacingObservation
 
 
-class ConditionObservation(PacingContrastObservation):
+class ConditionObservation(BracketedPacingObservation):
     method=METHOD
-    contrast=False
 
     def __init__(self,*args,condition):
         self.variant=condition_variant(condition)

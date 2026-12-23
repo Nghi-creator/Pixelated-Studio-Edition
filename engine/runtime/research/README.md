@@ -8,7 +8,6 @@ modules does not enable probes or change the current qualification scope.
 | --- | --- |
 | `tracing/` | Camera stage trace configuration, hooks, recording and export |
 | `resource_observation/` | Candidate independent private-cgroup CPU reads and opt-in condition observer seam |
-| `physical_challenges/` | Separate joint-condition lifecycle primitives and synthetic checks; peer/collector integration pending |
 | `scenario_harness/` | Bounded N5 workloads, campaign lifecycle and evidence export |
 | `live_probe_control/control/` | Contracts, cadence controller, ownership/binding, transport, journal and watchdog |
 | `live_probe_control/peers/` | Camera workers, peer protocol/supervision/lifetime and receiver bridge |
@@ -65,3 +64,6 @@ the port's lifetime. Admission rechecks its original deadline after each native
 read, so a slow healthy getter cannot authorize journal/controller execution
 after the 150 ms budget or request expiry. An in-flight getter is not preempted;
 this check prevents late admission rather than bounding getter execution time.
+
+The historical mixed/transition challenge package, launcher, and observer-only
+measurement screens are in [legacy](../../../legacy/README.md).

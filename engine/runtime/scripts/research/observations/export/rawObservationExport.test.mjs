@@ -56,35 +56,10 @@ test('source-local export is opt-in and binds the original phase/evidence bytes'
 });
 
 
-test('contrast phase exports carry an exact separate acquisition/context partition',async()=>{
-  const acquisition=source();acquisition.method='n11-contained-paired-phase-v1';acquisition.role='engineering_pair_phase_no_label';
-  Object.assign(acquisition.raw_observation,{version:'n11-contained-raw-samples-v1',phase:'degraded',comparison_case_id:plan.acquisition_id});
-  acquisition.raw_observation.browser_samples=acquisition.raw_observation.browser_samples.slice(0,4);
-  const contrastPlan={...plan,temporal_contract:'source_local_stable_phase_v1',schema_version:'n11-contained-pacing-contrast-plan-v1',
-    mode:'engineering-n11-pacing-contrast',fault:{method:'owned_identity_pacing_contrast_v1',delay_us:37500}};
-  const result=await exportObservedPhase(runtime,acquisition,contrastPlan);
-  assert.equal(result.context.compatibilityGroup,'contained-native-contrast-source-local-v1');
-  assert.equal(result.context.versions.pixelatedAcquisitionProtocol,'n11-contained-contrast-phase-v1');
-  assert.equal(result.context.versions.n11ContrastProtocol,'fixed-pacing-37500-cadence-30-24-v1');
-  await assert.rejects(()=>exportObservedPhase(runtime,acquisition,{...contrastPlan,fault:{...contrastPlan.fault,delay_us:50000}}));
-});
-
-test('capacity grid and confirmation exports share protocol without dose context leakage',async()=>{
- const {CAPACITY_GRID,pacingVariant}=await import('../protocols/pacingVariants.mjs');
- const contexts=[];
- for(const confirmation of [false,true])for(const index of [0,3,7]){
-  const variant=pacingVariant({calibrationIndex:index,confirmation}),role=confirmation?'confirmation':'calibration';
-  const acquisition=source();acquisition.method='n11-contained-paired-phase-v1';acquisition.role='engineering_pair_phase_no_label';
-  Object.assign(acquisition.raw_observation,{version:'n11-contained-raw-samples-v1',phase:'degraded',comparison_case_id:plan.acquisition_id});
-  acquisition.raw_observation.browser_samples=acquisition.raw_observation.browser_samples.slice(0,4);
-  const capacityPlan={...plan,temporal_contract:'source_local_stable_phase_v1',schema_version:'n11-contained-pacing-capacity-'+role+'-plan-v1',
-   capacity:{method:'n11-capacity-calibration-v1',grid_index:index,role},fault:{method:variant.ownedMethod,delay_us:variant.delay}};
-  const result=await exportObservedPhase(runtime,acquisition,capacityPlan);contexts.push(result.context);
-  assert.equal(result.context.versions.n11CapacityProtocol,'fixed-grid-'+CAPACITY_GRID.join('-')+'-cadence-30-24-v1');
-  assert.equal(result.context.compatibilityGroup,'contained-capacity-source-local-v1');
-  await assert.rejects(()=>exportObservedPhase(runtime,acquisition,{...capacityPlan,capacity:{...capacityPlan.capacity,grid_index:null}}));
- }
- assert.ok(contexts.every(c=>JSON.stringify(c)===JSON.stringify(contexts[0])));
+test('retired capacity and contrast plans cannot enter current phase export',async()=>{
+ const acquisition=source();
+ for(const schema_version of ['n11-contained-pacing-contrast-plan-v1','n11-contained-pacing-capacity-calibration-plan-v1','n11-contained-pacing-capacity-confirmation-plan-v1'])
+  await assert.rejects(()=>exportObservedPhase(runtime,acquisition,{...plan,schema_version}),/retired pacing capacity or contrast export/);
 });
 
 test('condition arms export one common context without active condition leakage',async()=>{

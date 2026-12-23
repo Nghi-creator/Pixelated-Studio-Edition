@@ -3,7 +3,6 @@ import path from 'node:path';
 import {isDeepStrictEqual as same} from 'node:util';
 import {RESOURCE_METHOD,resourceMode,resourceDeclaration} from '../protocols/resourceProtocol.mjs';
 import {conditionVariant,CONDITION_MARKER,CONDITION_PROTOCOL} from '../protocols/conditionProtocol.mjs';
-import {pacingVariant,CAPACITY_GRID} from '../protocols/pacingVariants.mjs';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {observedPhaseOptions} from '../receipts/observedPhase.mjs';
@@ -20,24 +19,11 @@ export async function exportObservedPhase(runtime, acquisition, plan) {
   // Snapshot before the first await: later caller edits cannot invalidate the
   // checked settings or change the bytes bound by the declaration.
   const evidence=structuredClone(acquisition),frozenPlan=structuredClone(plan);
+  if(/^n11-contained-pacing-(?:contrast|capacity-(?:calibration|confirmation))-plan-v1$/.test(frozenPlan.schema_version||''))throw Error('retired pacing capacity or contrast export');
   const options=observedPhaseOptions(evidence,frozenPlan);
   const result=await exportObservation(runtime,evidence,frozenPlan,options);
   result.context.versions.pixelatedAcquisitionProtocol='n11-contained-paired-phase-v1';
   result.context.compatibilityGroup='contained-native-paired-source-local-v1';
-  if(frozenPlan.schema_version==='n11-contained-pacing-contrast-plan-v1'){
-    if(frozenPlan.mode!=='engineering-n11-pacing-contrast'||frozenPlan.fault?.method!=='owned_identity_pacing_contrast_v1'||frozenPlan.fault.delay_us!==37500)
-      throw Error('fixed contrast context required');
-    result.context.versions.pixelatedAcquisitionProtocol='n11-contained-contrast-phase-v1';
-    result.context.versions.n11ContrastProtocol='fixed-pacing-37500-cadence-30-24-v1';
-    result.context.compatibilityGroup='contained-native-contrast-source-local-v1';
-  }
-  if(/^n11-contained-pacing-capacity-(calibration|confirmation)-plan-v1$/.test(frozenPlan.schema_version||'')){
-    const capacity=frozenPlan.capacity,variant=pacingVariant({calibrationIndex:capacity?.grid_index,confirmation:capacity?.role==='confirmation'});
-    if(capacity?.grid_index===null||capacity?.grid_index===undefined||!['calibration','confirmation'].includes(capacity?.role)||frozenPlan.schema_version!=='n11-contained-pacing-capacity-'+capacity.role+'-plan-v1'||capacity?.method!=='n11-capacity-calibration-v1'||frozenPlan.fault?.delay_us!==variant.delay||frozenPlan.fault.method!==variant.ownedMethod)throw Error('fixed capacity context required');
-    result.context.versions.pixelatedAcquisitionProtocol='n11-contained-capacity-phase-v1';
-    result.context.versions.n11CapacityProtocol='fixed-grid-'+CAPACITY_GRID.join('-')+'-cadence-30-24-v1';
-    result.context.compatibilityGroup='contained-capacity-source-local-v1';
-  }
   if(['n11-contained-condition-plan-v1','n11-contained-resource-condition-plan-v1'].includes(frozenPlan.schema_version)){
     const resource=frozenPlan.schema_version==='n11-contained-resource-condition-plan-v1';
     const condition=frozenPlan.condition,variant=conditionVariant(condition?.name);

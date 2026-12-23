@@ -1,15 +1,12 @@
 """Whole paired phases under a separately owned pacing property, no accepted labels."""
 from dataclasses import asdict
-from scripts.research.observations.native.pacing_fixture import PacingHandle, read_marker, pacing_variant
+from scripts.research.observations.native.pacing_fixture import PacingHandle, read_marker
 from research.live_probe_control.control.contracts import digest
 from scripts.research.observations.native.paired_observation import PairedObservation
 
 
 class PacingObservation(PairedObservation):
     method="n11-contained-pacing-paired-v1"
-    contrast=False
-    calibration_index=None
-    confirmation=False
     condition=None
 
     def __init__(self,*args):
@@ -73,7 +70,7 @@ class PacingObservation(PairedObservation):
             if not self.reference(now):return False
             if self.pacing_stage=='post':self.pacing_stage='done';return True
             slot=self.service.active['first']
-            self.pacer=PacingHandle(self.local,slot,contrast=self.contrast,calibration_index=self.calibration_index,confirmation=self.confirmation,condition=self.condition)
+            self.pacer=PacingHandle(self.local,slot,condition=self.condition)
             state=self.pacer.start()
             self.emit('n11_pacing_started',at_ns=self.pacer.started_at-self.origin,maximum_active_ns=20000000000,observation=state)
             self.pacing_stage='establish'
@@ -91,10 +88,8 @@ class PacingObservation(PairedObservation):
         return False
 
 
-class PacingContrastObservation(PacingObservation):
-    method="n11-contained-pacing-contrast-v1"
-    contrast=True
-
+class BracketedPacingObservation(PacingObservation):
+    """Shared condition-witness native counter read evidence."""
 
     def native_read_evidence(self, slot, observation):
         start,end=observation['read_start_ns'],observation['read_end_ns']
@@ -103,14 +98,3 @@ class PacingContrastObservation(PacingObservation):
         return dict(native_read=dict(method='native-counter-read-brackets-v1',
                     clock_id='worker-monotonic-'+digest(asdict(slot.owner.generation)),
                     basis='worker_elapsed_monotonic_ns',read_start_ns=start,read_end_ns=end))
-
-
-class PacingCapacityObservation(PacingContrastObservation):
-    contrast=False
-
-    def __init__(self,*args,calibration_index,confirmation=False):
-        pacing_variant(calibration_index=calibration_index,confirmation=confirmation)
-        self.calibration_index,self.confirmation=calibration_index,confirmation
-        kind='confirmation' if confirmation else 'calibration'
-        self.method='n11-contained-pacing-capacity-'+kind+'-v1'
-        super().__init__(*args)

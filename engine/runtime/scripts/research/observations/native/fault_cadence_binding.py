@@ -10,7 +10,7 @@ from research.live_probe_control.control.contracts import Generation
 from research.scenario_harness.contracts import SECOND, Resource
 from research.scenario_harness.pacing_runtime import CapturePacer
 from research.scenario_harness.pressure import PressureWorkers
-from scripts.research.observations.native.cadence_compatibility import (
+from scripts.research.observations.native.stage_binding import (
     StageBinding,
     bind_stage,
     prepare_null,

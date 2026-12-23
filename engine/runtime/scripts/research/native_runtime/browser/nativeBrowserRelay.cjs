@@ -74,7 +74,7 @@ server.listen(8080, "0.0.0.0", () => {
   const lines = readline.createInterface({ input: camera.stdout });
   lines.on("line", (line) => {
     let event;
-    try { event = parseAcceptanceLine(line, process.env.N10_BROWSER_ACCEPTANCE_MODE); }
+    try { event = parseAcceptanceLine(line); }
     catch {
       process.stdout.write('N10_ACCEPTANCE '+JSON.stringify({kind:'camera_line_rejected',
         reason:'bounded_acceptance_line_required',characters:line.length,bytes:Buffer.byteLength(line,'utf8')})+'\n');
@@ -94,7 +94,6 @@ server.listen(8080, "0.0.0.0", () => {
     // There is deliberately no socket handler accepting an injection request.
     if (event) {
       try {
-        if (process.env.N10_BROWSER_ACCEPTANCE_MODE === "observer-static-diagnostic" && event.kind === "diagnostic_observer_stop") io.to("session:native_acceptance").emit("acceptance-observer-stop");
         if (wholeCamera && event.kind === "camera_death_armed") death.start();
         if (shouldForwardReconnect(process.env.N10_BROWSER_ACCEPTANCE_MODE, event)) io.to("session:native_acceptance").emit("acceptance-peer-reconnect");
       } catch { camera.kill(); }

@@ -24,6 +24,10 @@ sys.path.insert(0, str(RUNTIME))
 def main():
     if sys.argv[1:] != ["--isolated-browser-acceptance"] or os.environ.get("N10_BROWSER_ACCEPTANCE") != "1":
         raise ValueError("explicit disposable acceptance opt-in required")
+    if "N11_STAGE_OBSERVER_CONTRAST" in os.environ:
+        raise ValueError("retired stage-observer contrast")
+    if "N11_CADENCE_COMPATIBILITY" in os.environ:
+        raise ValueError("retired cadence compatibility fixture")
     from scripts.research.native_runtime.cost.game_failure_acceptance import MODES as GAME_FAILURE_MODES
     from scripts.research.native_runtime.cost.fault_cost import COST_MODES as FAULT_COST_MODES
     from research.live_probe_control.qualification.action_cost_protocol import MODES, MODES_V2, MODES_V3
@@ -31,18 +35,9 @@ def main():
 
     import re
     mode = os.environ.get("N10_BROWSER_ACCEPTANCE_MODE", "production-admission")
-    from scripts.research.observations.native.cadence_compatibility import compatibility_enabled
-    cadence_compatibility = compatibility_enabled(os.environ, mode)
-    from scripts.research.observations.native.stage_observer_protocol import contrast_arm
-    observer_arm = contrast_arm(os.environ, mode)
     from scripts.research.observations.native.fault_cadence_fixture import selection as fault_selection
     fault_condition = fault_selection(os.environ, mode)
-    from scripts.research.observations.native.short_effect_fixture import selection as short_selection
-    short_condition = short_selection(os.environ, mode)
-    observer_fixture = cadence_compatibility or observer_arm is not None or fault_condition is not None or short_condition is not None
     from research.resource_observation.modes import condition_mode, condition_observer_class
-    from research.physical_challenges.modes import physical_challenge_mode
-    physical_recipe = physical_challenge_mode(mode)
     selected_condition=condition_mode(mode)
     condition_match=selected_condition is not None
     condition_name=selected_condition["condition"] if condition_match else None
@@ -52,41 +47,29 @@ def main():
         raise ValueError("explicit resource timing diagnostic mode required")
     resource_timing=timing_flag=="1"
     trace_flag = os.environ.get("N11_ENCODED_EVENT_DIAGNOSTICS")
-    if trace_flag not in (None, "1") or trace_flag and not (resource_condition or physical_recipe):
+    if trace_flag not in (None, "1") or trace_flag and not resource_condition:
         raise ValueError("explicit resource encoded event diagnostic mode required")
     encoded_trace = trace_flag == "1"
     control_flag = os.environ.get("N11_ENCODED_EVENT_CONTROL")
     if control_flag not in (None, "1") or control_flag and (not resource_condition or encoded_trace):
         raise ValueError("exclusive resource encoded event control required")
     delivery_flag = os.environ.get("N11_RECEIVER_DELIVERY_DIAGNOSTICS")
-    if delivery_flag not in (None, "1") or delivery_flag and not (resource_condition or physical_recipe):
+    if delivery_flag not in (None, "1") or delivery_flag and not resource_condition:
         raise ValueError("explicit resource receiver delivery diagnostic required")
     delivery_trace = delivery_flag == "1"
-    if physical_recipe and not (encoded_trace and delivery_trace):
-        raise ValueError("physical challenge requires receiver delivery and encoded event diagnostics")
     event_timing = encoded_trace or control_flag == "1"
-    capacity = re.fullmatch(r"engineering-n11-capacity-(calibration|confirmation)-([0-7])",mode)
-    if not capacity and not condition_match and not physical_recipe and mode not in ("production-admission", "engineering-complete", "engineering-receiver-loss", "observer-off", "observer-on", "observer-static-diagnostic", "observer-moving-off", "observer-moving-on", "engineering-disturbance", "engineering-game-disturbance", "n11-raw-observation", "engineering-n11-paired-observation", "engineering-n11-contention-paired", "engineering-n11-pacing-paired", "engineering-n11-pacing-contrast", *GAME_FAILURE_MODES, *FAULT_COST_MODES, *ACTION_COST_MODES):
+    if not condition_match and mode not in ("production-admission", "engineering-complete", "engineering-receiver-loss", "engineering-disturbance", "engineering-game-disturbance", "n11-raw-observation", *GAME_FAILURE_MODES, *FAULT_COST_MODES, *ACTION_COST_MODES):
         raise ValueError("closed acceptance mode required")
-    capacity_index=int(capacity.group(2)) if capacity else None
-    capacity_confirmation=bool(capacity and capacity.group(1)=="confirmation")
-    contrast_mode = mode == "engineering-n11-pacing-contrast"
-    pacing_mode = bool(condition_match) or bool(capacity) or contrast_mode or mode == "engineering-n11-pacing-paired"
-    contention_mode = mode == "engineering-n11-contention-paired"
-    paired_mode = bool(physical_recipe) or pacing_mode or contention_mode or mode == "engineering-n11-paired-observation"
+    paired_mode = condition_match
     raw_mode = mode == "n11-raw-observation"
     fault_cost = mode in FAULT_COST_MODES
     game_failure = mode in GAME_FAILURE_MODES or fault_cost
     cost_mode = mode in ACTION_COST_MODES
     game_control = paired_mode or mode == "engineering-game-disturbance" or game_failure or cost_mode
     control_mode = paired_mode or mode in ("engineering-disturbance", "engineering-game-disturbance") or cost_mode
-    moving_mode = mode in ("observer-moving-off", "observer-moving-on")
-    observer_off = mode in ("observer-off", "observer-moving-off")
-    diagnostic_mode = mode == "observer-static-diagnostic"
-    screen_mode = paired_mode or raw_mode or mode in ("observer-off", "observer-on") or diagnostic_mode or moving_mode or control_mode
+    screen_mode = paired_mode or raw_mode or control_mode
     import gi
     import socketio
-    from scripts.research.native_runtime.observers.observer_native_screen import NativeScreen
 
     gi.require_version("GLib", "2.0")
     from gi.repository import GLib
@@ -115,7 +98,7 @@ def main():
                     pulse_reaped=pulse.poll() is not None, workers_closed=bool(service and service.closed),
                     active_peers=len(service.active) if service else -1)
         cleanup.callback(finish_container_cost)
-        scene = GameScene(defer_script=moving_mode or cost_mode, fixed_seed=True)
+        scene = GameScene(defer_script=cost_mode, fixed_seed=True)
         def close_scene():
             emit("host_shutdown", stage="scene_close_start")
             if not scene.close():
@@ -138,7 +121,7 @@ def main():
         cleanup.enter_context(patch.dict(os.environ, {
             "PULSE_SERVER": "127.0.0.1", "XDG_RUNTIME_DIR": directory,
             "XDG_CONFIG_HOME": directory + "/config", "PIXELATED_DEDICATED_PEER_WORKERS": "1",
-            "PIXELATED_RECEIVER_OBSERVATIONS": "0" if observer_off else "1", "PIXELATED_MAX_STREAM_PEERS": "3",
+            "PIXELATED_RECEIVER_OBSERVATIONS": "1", "PIXELATED_MAX_STREAM_PEERS": "3",
             "PIXELATED_SESSION_ID": "native_acceptance", "PIXELATED_STREAM_PROFILE": json.dumps(ACCEPTANCE_PROFILE),
             "PIXELATED_CAMERA_PEER_STATE_PATH": directory + "/peers.json",
             "PIXELATED_CAMERA_TELEMETRY_STATE_PATH": directory + "/telemetry.json",
@@ -180,42 +163,32 @@ def main():
             return original_connect(instance, *args, **kwargs)
 
         ledger = cleanup.enter_context(tempfile.TemporaryDirectory())
-        if short_condition is not None:
-            from scripts.research.observations.native.fault_cadence_fixture import peer_subprocess_proxy
-            cleanup.enter_context(patch("research.live_probe_control.peers.peer_supervisor.subprocess", peer_subprocess_proxy(short_effect=True)))
-        elif fault_condition is not None:
+        if fault_condition is not None:
             from scripts.research.observations.native.fault_cadence_fixture import peer_subprocess_proxy
             cleanup.enter_context(patch("research.live_probe_control.peers.peer_supervisor.subprocess", peer_subprocess_proxy()))
-        elif observer_fixture:
-            from scripts.research.observations.native.cadence_compatibility import peer_subprocess_proxy
-            cleanup.enter_context(patch("research.live_probe_control.peers.peer_supervisor.subprocess", peer_subprocess_proxy(stage_observer=observer_arm)))
         if mode in ("engineering-game-controller-thread-exit-cost", "engineering-game-controller-thread-block-cost"):
             from scripts.research.native_runtime.cost.game_thread_fault import peer_subprocess_proxy
             kind = "block" if mode == "engineering-game-controller-thread-block-cost" else "exit"
             cleanup.enter_context(patch("research.live_probe_control.peers.peer_supervisor.subprocess", peer_subprocess_proxy(kind)))
-        if physical_recipe:
-            from research.physical_challenges.worker import peer_subprocess_proxy
-            cleanup.enter_context(patch("research.live_probe_control.peers.peer_supervisor.subprocess", peer_subprocess_proxy(physical_recipe)))
-        elif pacing_mode:
+        if condition_match:
             from scripts.research.observations.native.pacing_fixture import peer_subprocess_proxy
-            cleanup.enter_context(patch("research.live_probe_control.peers.peer_supervisor.subprocess",peer_subprocess_proxy(contrast=contrast_mode,calibration_index=capacity_index,confirmation=capacity_confirmation,condition=condition_name)))
+            cleanup.enter_context(patch("research.live_probe_control.peers.peer_supervisor.subprocess",peer_subprocess_proxy(condition=condition_name)))
         policy = Policy(24, 60, (5 if control_mode else 2) * 10**9, 3, 12 * 10**9, 10**9, 20, 100000000)
 
         def step():
             nonlocal worker_observation
             try:
-                if not (state.get("diagnostic") and state["diagnostic"].frozen):
-                    scene.tick()
-                if time.monotonic() - origin > (30 if diagnostic_mode else 26):
+                scene.tick()
+                if time.monotonic() - origin > 26:
                     raise ValueError("integrated acceptance deadline: " + state["phase"])
                 service, bridge = captured.get("workers"), captured.get("bridge")
-                if service is None or (bridge is None and not observer_off):
+                if service is None or bridge is None:
                     return True
                 if state["phase"] == "startup":
-                    if not observer_off and not raw_mode:
+                    if not raw_mode:
                         state["local"] = cleanup.enter_context(LocalProbeOwner(service, ledger, policy, enabled=True))
                         state["capability"] = state["local"].claim()
-                    state["phase"] = "paired" if paired_mode else "raw-warmup" if raw_mode else "game-failure" if game_failure else ("control-screen" if control_mode else ("observer-diagnostic" if diagnostic_mode else ("observer-warmup" if screen_mode else "admission")))
+                    state["phase"] = "paired" if paired_mode else "raw-warmup" if raw_mode else "game-failure" if game_failure else ("control-screen" if control_mode else "admission")
                     if mode in MODES_V3 or fault_cost or event_timing:
                         from scripts.research.native_runtime.cost.container_cost import ContainerCost
                         state["container_cost"] = ContainerCost(emit)
@@ -227,36 +200,17 @@ def main():
                         slot = service.active.get("first")
                         if slot is None or slot.owner is None or not slot.owner.last_observation:
                             return True
-                        from scripts.research.observations.native.paired_observation import PairedObservation
-                        if physical_recipe:
-                            from research.physical_challenges.observer import ChallengeObservation
-                            from research.physical_challenges.trace import ChallengeEncodedPhaseTrace
-                            state["encoded_phase_trace"] = ChallengeEncodedPhaseTrace(emit)
-                            state["paired"] = ChallengeObservation(service, scene, bridge, local, capability,
-                                                                   state["encoded_phase_trace"].observe,
-                                                                   recipe=physical_recipe)
-                            cleanup.callback(state["paired"].stop_challenge)
-                        elif pacing_mode:
-                            from scripts.research.observations.native.pacing_observation import PacingObservation, PacingContrastObservation, PacingCapacityObservation
-                            if condition_match:
-                                Observer=condition_observer_class(resource_condition,timing=resource_timing)
-                                observer_emit = emit
-                                if encoded_trace:
-                                    from research.resource_observation.encoded_phase_trace import EncodedPhaseTrace
-                                    state["encoded_phase_trace"] = EncodedPhaseTrace(emit)
-                                    observer_emit = state["encoded_phase_trace"].observe
-                                state['paired']=Observer(service,scene,bridge,local,capability,observer_emit,condition=condition_name, **({'encoded_event_trace': True} if event_timing else {}))
-                            elif capacity:
-                                state["paired"] = PacingCapacityObservation(service,scene,bridge,local,capability,emit,calibration_index=capacity_index,confirmation=capacity_confirmation)
-                            else:
-                                state["paired"] = (PacingContrastObservation if contrast_mode else PacingObservation)(service, scene, bridge, local, capability, emit)
+                        if condition_match:
+                            Observer=condition_observer_class(resource_condition,timing=resource_timing)
+                            observer_emit = emit
+                            if encoded_trace:
+                                from research.resource_observation.encoded_phase_trace import EncodedPhaseTrace
+                                state["encoded_phase_trace"] = EncodedPhaseTrace(emit)
+                                observer_emit = state["encoded_phase_trace"].observe
+                            state['paired']=Observer(service,scene,bridge,local,capability,observer_emit,condition=condition_name, **({'encoded_event_trace': True} if event_timing else {}))
                             cleanup.callback(state["paired"].stop_pacing)
-                        elif contention_mode:
-                            from scripts.research.observations.native.contention_observation import ContentionObservation
-                            state["paired"] = ContentionObservation(service, scene, bridge, local, capability, emit)
-                            cleanup.callback(state["paired"].stop_pressure)
                         else:
-                            state["paired"] = PairedObservation(service, scene, bridge, local, capability, emit)
+                            raise ValueError("closed condition observer required")
                         emit("n11_raw_identity", game_pid=scene.game.pid,
                              telemetry_path=os.environ["PIXELATED_CAMERA_TELEMETRY_STATE_PATH"])
                     if delivery_trace:
@@ -305,23 +259,6 @@ def main():
                             controller_namespace=os.readlink("/proc/self/ns/time"),
                         )
                         emit("n11_encoded_event_trace", **report)
-                    if physical_recipe:
-                        from research.physical_challenges.receiver_quiescence import ReceiverQuiescence
-
-                        state["receiver_quiescence"] = ReceiverQuiescence("/acceptance")
-                        state["phase"] = "receiver-quiescing"
-                        emit("n11_challenge_receiver_quiescence_requested", live_authority=False)
-                        return True
-                    state["slots"] = list(service.active.values())
-                    state["phase"] = "disconnected"
-                    state["disconnect_thread"] = threading.Thread(target=captured["client"].disconnect, daemon=True)
-                    state["disconnect_thread"].start()
-                    return True
-                if state["phase"] == "receiver-quiescing":
-                    receipt = state["receiver_quiescence"].poll(bridge)
-                    if receipt is None:
-                        return True
-                    emit("n11_challenge_receiver_quiesced", receipt=receipt, live_authority=False)
                     state["slots"] = list(service.active.values())
                     state["phase"] = "disconnected"
                     state["disconnect_thread"] = threading.Thread(target=captured["client"].disconnect, daemon=True)
@@ -388,12 +325,7 @@ def main():
                         from scripts.research.native_runtime.observers.control_disturbance import ControlDisturbance, GameControlDisturbance
                         if cost_mode:
                             from scripts.research.native_runtime.cost.action_cost import GameActionCost
-                            if short_condition is not None:
-                                from scripts.research.observations.native.short_effect_fixture import ShortEffectSchedule
-                                state["control_screen"] = ShortEffectSchedule(service, scene, bridge, local, capability, emit,
-                                    condition="unchanged", effect_condition=short_condition)
-                                cleanup.callback(state["control_screen"].close)
-                            elif fault_condition is not None:
+                            if fault_condition is not None:
                                 from scripts.research.observations.native.fault_cadence_fixture import FaultCadenceSchedule
                                 state["control_screen"] = FaultCadenceSchedule(service, scene, bridge, local, capability, emit,
                                     condition=ACTION_COST_MODES[mode], fault_condition=fault_condition)
@@ -407,87 +339,11 @@ def main():
                                 state["control_screen"] = GameActionCost(service, scene, bridge, local, capability, emit,
                                                                       condition=ACTION_COST_MODES[mode],
                                                                       version="v2" if mode in MODES_V2 else "v1")
-                            if observer_fixture:
-                                from scripts.research.observations.native.cadence_compatibility import CompatibilityNativeScreen
-                                state["control_screen"].sampler_factory = CompatibilityNativeScreen
                         else:
                             screen_class = GameControlDisturbance if game_control else ControlDisturbance
                             state["control_screen"] = screen_class(service, scene, bridge, local, capability, emit)
                     if not state["control_screen"].tick():
                         return True
-                    state["slots"] = list(service.active.values())
-                    state["phase"] = "disconnected"
-                    state["disconnect_thread"] = threading.Thread(target=captured["client"].disconnect, daemon=True)
-                    state["disconnect_thread"].start()
-                    return True
-                if state["phase"] == "observer-diagnostic":
-                    if "diagnostic" not in state:
-                        from scripts.research.native_runtime.observers.observer_static_diagnostic import ObserverStaticDiagnostic
-                        state["diagnostic"] = ObserverStaticDiagnostic(service, scene, bridge, local, capability, emit, captured["client"])
-                        cleanup.callback(state["diagnostic"].close)
-                    if not state["diagnostic"].tick():
-                        return True
-                    if (Path(ledger) / "journal.json").exists():
-                        raise ValueError("diagnostic created action journal")
-                    state["slots"] = list(service.active.values())
-                    state["phase"] = "disconnected"
-                    state["disconnect_thread"] = threading.Thread(target=captured["client"].disconnect, daemon=True)
-                    state["disconnect_thread"].start()
-                    return True
-                if state["phase"] == "observer-warmup" and moving_mode:
-                    from scripts.research.native_runtime.observers.observer_moving_gate import MovingObserverGate
-                    if "moving_gate" not in state:
-                        state["moving_gate"] = MovingObserverGate(scene, emit)
-                    slots = [service.active.get(peer) for peer in ("first", "second")]
-                    ready = all(slot is not None and slot.owner is not None and slot.owner.last_snapshot
-                                and slot.owner.last_snapshot["connection_state"] == "connected"
-                                and slot.owner.last_snapshot["encoded_buffers"] > 0
-                                and slot.owner.last_observation is not None
-                                and 0 <= time.monotonic_ns() - slot.owner.last_observation[1] <= 1500000000 for slot in slots)
-                    if ready and not observer_off:
-                        for peer, slot in zip(("first", "second"), slots, strict=True):
-                            record = bridge.records.get(peer)
-                            if record is None or not record.receiver_socket_id:
-                                ready = False
-                                continue
-                            if peer not in state["scopes"]:
-                                state["scopes"][peer] = bridge.attach(local, capability, peer, slot.token)
-                        ready = ready and len(state["scopes"]) == 2 and all(
-                            local.inspect(scope)["status"] == "ready_for_dry_run" for scope in state["scopes"].values())
-                    if not state["moving_gate"].tick(ready):
-                        return True
-                    state["screen"] = NativeScreen(service, scene, record_phase=True)
-                    state["phase"] = "observer-measuring"
-                    emit("screen_started")
-                if state["phase"] == "observer-warmup":
-                    slots = [service.active.get(peer_id) for peer_id in ("first", "second")]
-                    if any(slot is None or slot.owner is None or slot.owner.last_snapshot is None for slot in slots):
-                        return True
-                    if any(slot.owner.last_snapshot["connection_state"] != "connected" or not slot.owner.last_snapshot["encoded_buffers"] for slot in slots):
-                        return True
-                    if mode == "observer-on":
-                        for peer_id, slot in zip(("first", "second"), slots, strict=True):
-                            record = bridge.records.get(peer_id)
-                            if record is None or not record.receiver_socket_id:
-                                return True
-                            if peer_id not in state["scopes"]:
-                                state["scopes"][peer_id] = bridge.attach(local, capability, peer_id, slot.token)
-                    state.setdefault("warmup_start", time.monotonic_ns())
-                    if time.monotonic_ns() - state["warmup_start"] < 3 * 10**9:
-                        return True
-                    if mode == "observer-on" and any(local.inspect(scope)["status"] != "ready_for_dry_run" for scope in state["scopes"].values()):
-                        raise ValueError("observer local admission unavailable after fixed warmup")
-                    state["screen"] = NativeScreen(service, scene)
-                    state["phase"] = "observer-measuring"
-                    emit("screen_started")
-                if state["phase"] == "observer-measuring":
-                    if not state["screen"].sample():
-                        return True
-                    if (Path(ledger) / "journal.json").exists():
-                        raise ValueError("read-only screen created action journal")
-                    emit("screen_native", **state["screen"].report())
-                    if moving_mode:
-                        emit("moving_phase", **state["moving_gate"].report())
                     state["slots"] = list(service.active.values())
                     state["phase"] = "disconnected"
                     state["disconnect_thread"] = threading.Thread(target=captured["client"].disconnect, daemon=True)
@@ -602,15 +458,9 @@ def main():
                     if not screen_mode and (not state["old"].done.is_set() or not state["old"].cleanup_ok):
                         raise ValueError("failed worker not reaped")
                     state["phase"] = "complete"
-                    if short_condition is not None:
-                        from scripts.research.observations.native.fault_cadence_fixture import emit_receipts
-                        emit_receipts(ledger, state["slots"], emit, state["control_screen"].origin, short_condition=short_condition)
-                    elif fault_condition is not None:
+                    if fault_condition is not None:
                         from scripts.research.observations.native.fault_cadence_fixture import emit_receipts
                         emit_receipts(ledger, state["slots"], emit, state["control_screen"].origin)
-                    elif observer_fixture:
-                        from scripts.research.observations.native.cadence_compatibility import emit_receipts
-                        emit_receipts(ledger, state["slots"], emit, state["control_screen"].origin, stage_observer=observer_arm)
                     emit("complete", live_authority=False, worker_cleanup=True, game_alive=scene.game.poll() is None)
                     state["timer_finished"] = True
                     os.kill(os.getpid(), signal.SIGTERM)
@@ -618,8 +468,6 @@ def main():
                 return True
             except Exception as exc:  # noqa: BLE001 -- fail the owned acceptance run, never repair observations
                 state["failure"] = type(exc).__name__ + ": " + str(exc)
-                if state.get("diagnostic"):
-                    emit("diagnostic_trace", **state["diagnostic"].trace())
                 if delivery_trace and state["phase"] == "paired":
                     workers = captured.get("workers")
                     slot = workers.active.get("first") if workers is not None else None
