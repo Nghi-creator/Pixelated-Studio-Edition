@@ -283,21 +283,25 @@ export function useResearchRunExports({
     ],
   );
 
-  const exportBundle = useCallback(async () => {
+  const buildBundleArtifact = useCallback(() => {
     const recordedAt = new Date();
-
-    await downloadBlob(
-      createResearchRunBundleFilename({ gameId, phase, recordedAt, runId }),
-      new Blob([createResearchRunBundleTar(buildExportArtifacts(recordedAt), recordedAt)], {
+    return {
+      filename: createResearchRunBundleFilename({ gameId, phase, recordedAt, runId }),
+      blob: new Blob([createResearchRunBundleTar(buildExportArtifacts(recordedAt), recordedAt)], {
         type: "application/x-tar",
       }),
-    );
+    };
   }, [
     buildExportArtifacts,
     gameId,
     phase,
     runId,
   ]);
+
+  const exportBundle = useCallback(async () => {
+    const { filename, blob } = buildBundleArtifact();
+    return downloadBlob(filename, blob);
+  }, [buildBundleArtifact]);
 
   const exportCsvFiles = useCallback(async () => {
     const recordedAt = new Date();
@@ -330,6 +334,7 @@ export function useResearchRunExports({
     canExportGraph: recordedCsvSamples.length > 0 || history.length > 0,
     canExportSummary: events.length > 0 || recordedCsvSamples.length > 0,
     bundleMetadataJson,
+    buildBundleArtifact,
     exportBaseline,
     exportBundle,
     exportCsvFiles,

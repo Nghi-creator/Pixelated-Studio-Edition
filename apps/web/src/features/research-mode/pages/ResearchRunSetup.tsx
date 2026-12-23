@@ -2,6 +2,8 @@ import { ArrowLeft, FlaskConical, Play } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { useGameMetadata } from "../../player/hooks/data/useGameMetadata";
+import { createResearchRunId } from "../../player/research/researchRunMetadata";
+import { armAutomaticResearchExport, clearAutomaticResearchExport } from "../run/automaticResearchExport";
 import { ResearchRunSetupForm } from "../components/ResearchRunSetupForm";
 import { getResearchPlayerDestination } from "../navigation/researchRoutes";
 import {
@@ -23,13 +25,14 @@ export default function ResearchRunSetup() {
   );
   const [errors, setErrors] = useState<string[]>([]);
 
-  const startRun = () => {
-    const validationErrors = validateResearchRunConfig(config);
+  const [choosingDirectory, setChoosingDirectory] = useState(false);
+  const launchRun = (runConfig: typeof config) => {
+    const validationErrors = validateResearchRunConfig(runConfig);
     if (validationErrors.length > 0) {
       setErrors(validationErrors);
       return;
     }
-    if (!writeActiveResearchRun(window.sessionStorage, config)) {
+    if (!writeActiveResearchRun(window.sessionStorage, runConfig)) {
       setErrors([
         "The browser could not save this run configuration for the player.",
       ]);
@@ -41,6 +44,41 @@ export default function ResearchRunSetup() {
         backText: "Back to Research Setup",
       },
     });
+    return true;
+  };
+  const startRun = () => launchRun(config);
+  const startAutomaticRun = async () => {
+    const pick = (window as Window & { showDirectoryPicker?: (options: { mode: "readwrite" }) => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker;
+    if (!pick) {
+      setErrors(["Automatic export requires a browser supporting local directory selection, such as Chrome."]);
+      return;
+    }
+    // This is a bounded engineering pilot, not a new fault-injection implementation.
+    const runConfig = {
+      ...config,
+      runId: createResearchRunId(),
+      comparisonCaseId: `engineering-normal-${crypto.randomUUID()}`,
+      phase: "healthy" as const,
+      scenario: "localhost" as const,
+      streamProfileId: "balanced" as const,
+      interventionLabel: "none",
+      networkType: "Localhost",
+      warmupDurationMs: 15_000,
+      recordingDurationMs: 60_000,
+    };
+    const validationErrors = validateResearchRunConfig(runConfig);
+    if (validationErrors.length) { setErrors(validationErrors); return; }
+    setChoosingDirectory(true);
+    try {
+      const directory = await pick.call(window, { mode: "readwrite" });
+      armAutomaticResearchExport(runConfig.runId, directory);
+      if (!launchRun(runConfig)) clearAutomaticResearchExport(runConfig.runId);
+    } catch (error) {
+      clearAutomaticResearchExport(runConfig.runId);
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        setErrors(["Could not access the selected output directory. No capture started."]);
+      }
+    } finally { setChoosingDirectory(false); }
   };
 
   return (
@@ -92,6 +130,15 @@ export default function ResearchRunSetup() {
             Cancel
           </button>
           <button
+            className="rounded-lg border border-synth-border bg-synth-bg px-5 py-2.5 font-semibold text-white disabled:opacity-50"
+            disabled={choosingDirectory}
+            onClick={() => void startAutomaticRun()}
+            type="button"
+          >
+            {choosingDirectory ? "Selecting folder…" : "Run and save automatically (normal pilot)"}
+          </button>
+          <button
+            disabled={choosingDirectory}
             className="inline-flex items-center gap-2 rounded-lg border border-synth-action-hover bg-synth-action px-5 py-2.5 font-bold text-white transition-colors hover:brightness-110"
             onClick={startRun}
             type="button"
