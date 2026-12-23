@@ -102,11 +102,11 @@ class HealthyHandoffTests(unittest.TestCase):
     def check_core_reader(self, archive_path, run_id, expected_times, archive, mode):
         from latency_fingerprinting.adapters.pixelated_bundle_contract import READABLE_FILES
         from latency_fingerprinting.adapters.pixelated_measurement_samples import load_pixelated_measurement_samples
-        from latency_fingerprinting.models import ContextKey, WindowPhase
+        from latency_fingerprinting.models import ContextKey, PassiveWindowPhase
 
         context = ContextKey.model_validate_json((archive_path.parent / "context.json").read_bytes())
         raw = load_pixelated_measurement_samples(
-            archive_path, context=context, phase=WindowPhase.BASELINE, comparison_case_id=run_id,
+            archive_path, context=context, phase=PassiveWindowPhase.BASELINE, comparison_case_id=run_id,
             include_adoption_metadata=True,
         )
         self.assertEqual((raw.elapsed_start_ms, raw.elapsed_end_ms), (expected_times[0], expected_times[-1]))

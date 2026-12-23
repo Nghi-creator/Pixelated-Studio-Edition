@@ -8,7 +8,7 @@ import {
   type EncoderResearchMetrics,
   type EngineResearchMetrics,
   type ResearchTelemetrySource,
-} from "../../research-mode/researchTelemetryContract.ts";
+} from "../../research-mode/run/researchTelemetryContract.ts";
 
 export type EngineResearchTelemetrySample = EngineResearchMetrics &
   EncoderResearchMetrics & {

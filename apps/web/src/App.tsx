@@ -14,7 +14,7 @@ import { useEngineConnectionMonitor } from "./hooks/engine/useEngineConnectionMo
 import { useDesktopLaunchPairing } from "./hooks/engine/useDesktopLaunchPairing";
 
 import { RequireEngineConnection } from "./features/local-engine/RequireEngineConnection";
-import { ResearchModeProvider } from "./features/research-mode/ResearchModeProvider";
+import { ResearchModeProvider } from "./features/research-mode/mode/ResearchModeProvider";
 
 const AccessLogs = lazy(() => import("./pages/admin/AccessLogs"));
 const CatalogCandidates = lazy(() => import("./pages/admin/CatalogCandidates"));

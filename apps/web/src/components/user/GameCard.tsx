@@ -6,8 +6,8 @@ import {
   GameArtworkFallback,
 } from "./GameArtworkFallback";
 import { isGeneratedCatalogArtworkUrl } from "./gameArtworkUtils";
-import { getGameDestination } from "../../features/research-mode/researchRoutes";
-import type { PlayerExperience } from "../../features/research-mode/researchRoutes";
+import { getGameDestination } from "../../features/research-mode/navigation/researchRoutes";
+import type { PlayerExperience } from "../../features/research-mode/navigation/researchRoutes";
 
 interface GameCardProps {
   destination?: string;

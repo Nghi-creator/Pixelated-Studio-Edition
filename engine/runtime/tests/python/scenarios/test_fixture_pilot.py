@@ -102,7 +102,7 @@ class PilotTests(unittest.TestCase):
     @staticmethod
     def operator_module():
         import importlib.util
-        path = Path(__file__).resolve().parents[3] / "scripts/research/n5/fixture_pilot.py"
+        path = Path(__file__).resolve().parents[3] / "scripts/research/scenario_fixtures/fixture_pilot.py"
         spec = importlib.util.spec_from_file_location("fixture_pilot_operator", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)

@@ -1,4 +1,4 @@
-import type { ResearchRunConfig } from "../../research-mode/researchRunConfig.ts";
+import type { ResearchRunConfig } from "../../research-mode/run/researchRunConfig.ts";
 export const RESEARCH_RUN_SCHEMA_VERSION = 1;
 
 export type ResearchRunScenario =

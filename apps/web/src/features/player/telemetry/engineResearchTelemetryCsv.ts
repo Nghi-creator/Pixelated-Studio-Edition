@@ -1,4 +1,4 @@
-import { ENCODER_RESEARCH_METRIC_KEYS, ENGINE_RESEARCH_METRIC_KEYS } from "../../research-mode/researchTelemetryContract.ts";
+import { ENCODER_RESEARCH_METRIC_KEYS, ENGINE_RESEARCH_METRIC_KEYS } from "../../research-mode/run/researchTelemetryContract.ts";
 import type { EngineResearchTelemetrySample } from "./engineResearchTelemetry.ts";
 
 export const ENGINE_TELEMETRY_CSV_HEADERS = [

@@ -2,14 +2,14 @@
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
 import { PlayerExperience } from "../../../../../apps/web/src/features/player/components/shell/PlayerExperience";
-import { createDefaultResearchRunConfig } from "../../../../../apps/web/src/features/research-mode/researchRunConfig";
-import { HealthyRecordingGeneration, bindHealthyPlayerRecorder } from "../../../scripts/research/n5/healthyRecordingGeneration.mjs";
-import { syntheticObservation } from "../../../scripts/research/n11/export/syntheticObservationFixture.mjs";
+import { createDefaultResearchRunConfig } from "../../../../../apps/web/src/features/research-mode/run/researchRunConfig";
+import { HealthyRecordingGeneration, bindHealthyPlayerRecorder } from "../../../scripts/research/scenario_fixtures/healthyRecordingGeneration.mjs";
+import { syntheticObservation } from "../../../scripts/research/observations/export/syntheticObservationFixture.mjs";
 
 import {bindPrivateHealthySocket} from "../../../../../apps/web/src/lib/webrtc/transport/privateHealthySocket";
-import {preparePrivateHealthyPlayer} from "../../../scripts/research/n5/privateHealthyPlayer.mjs";
+import {preparePrivateHealthyPlayer} from "../../../scripts/research/scenario_fixtures/privateHealthyPlayer.mjs";
 
-import {mountPrivateHealthyOperator} from "../../../scripts/research/n5/privateHealthyOperator";
+import {mountPrivateHealthyOperator} from "../../../scripts/research/scenario_fixtures/privateHealthyOperator";
 
 const {trial, mode} = window.fixture;
 const raw = syntheticObservation().raw_observation;

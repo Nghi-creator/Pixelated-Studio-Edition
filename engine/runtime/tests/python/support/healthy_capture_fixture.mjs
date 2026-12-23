@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {join} from 'node:path';
 import {readFileSync, readSync, writeSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {HealthyRecordingGeneration} from '../../../scripts/research/n5/healthyRecordingGeneration.mjs';
-import {bindPrivateHealthyWriter, retainHealthyBrowserCapture} from '../../../scripts/research/n5/healthyBrowserCapture.mjs';
-import {syntheticObservation} from '../../../scripts/research/n11/export/syntheticObservationFixture.mjs';
+import {HealthyRecordingGeneration} from '../../../scripts/research/scenario_fixtures/healthyRecordingGeneration.mjs';
+import {bindPrivateHealthyWriter, retainHealthyBrowserCapture} from '../../../scripts/research/scenario_fixtures/healthyBrowserCapture.mjs';
+import {syntheticObservation} from '../../../scripts/research/observations/export/syntheticObservationFixture.mjs';
 import {createEngineResearchTelemetrySamples, parseEngineResearchTelemetryResponse}
   from '../../../../../apps/web/src/features/player/telemetry/engineResearchTelemetry.ts';
 import {createResearchRunExportArtifacts}

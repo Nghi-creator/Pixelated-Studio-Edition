@@ -4,7 +4,7 @@ import {
   type ResearchBundleManifest,
 } from "./researchBundleManifest.ts";
 import type { ResearchRunBundleFile } from "./researchRunBundle.ts";
-import type { ResearchRunPhase } from "../../research-mode/researchRunConfig.ts";
+import type { ResearchRunPhase } from "../../research-mode/run/researchRunConfig.ts";
 
 function mediaType(name: string) {
   if (name.endsWith(".json")) return "application/json";

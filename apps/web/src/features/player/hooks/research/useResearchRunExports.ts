@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from "react";
 import type { StreamProfile } from "../../../../lib/engine/streamProfiles";
-import type { ResearchRunConfig, ResearchRunPhase } from "../../../research-mode/researchRunConfig";
+import type { ResearchRunConfig, ResearchRunPhase } from "../../../research-mode/run/researchRunConfig";
 import { downloadBlob, downloadText } from "../../downloadFile";
 import {
   createResearchBaseline,

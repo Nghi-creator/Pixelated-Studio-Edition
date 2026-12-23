@@ -4,26 +4,26 @@ These guides describe the producer's opt-in research behavior, evidence
 contracts and reusable operator procedures. Personal plans and acquisition
 receipts belong in ignored `local/`.
 
-| Slice | Scope and starting points |
+| Area | Scope and starting points |
 | --- | --- |
-| [N4](n4/) | [Host tracing](n4/n4-host-stage-tracing.md), [browser tracing](n4/n4-browser-stage-tracing.md) and [standalone trace export](n4/n4-stage-trace-export.md) |
-| [N5](n5/) | [Scenario harness](n5/n5-scenario-harness.md), [lifecycle](n5/n5-lifecycle.md), [adapters](n5/n5-adapters.md), [export](n5/n5-experiment-export.md), [reproduction](n5/n5-experiment-reproduction.md) and [live test procedure](n5/n5-live-test-procedure.md) |
-| [N10](n10/) | [Capability inventory](n10/runtime/n10-capability-inventory.md), [local owner](n10/runtime/n10-local-owner.md), [native acceptance](n10/experiments/n10-browser-native-acceptance.md), [resource/fault evidence](n10/cost/n10-full-span-cost.md) and [qualification protocol](n10/cost/n10-qualification-protocol.md) |
+| [Stage tracing](stage-tracing/) | [Host tracing](stage-tracing/host-stage-tracing.md), [browser tracing](stage-tracing/browser-stage-tracing.md) and [standalone trace export](stage-tracing/stage-trace-export.md) |
+| [Scenario harness](scenario-harness/) | [Scenario harness](scenario-harness/scenario-harness.md), [lifecycle](scenario-harness/lifecycle.md), [adapters](scenario-harness/adapters.md), [export](scenario-harness/experiment-export.md), [reproduction](scenario-harness/experiment-reproduction.md) and [live test procedure](scenario-harness/live-test-procedure.md) |
+| [Native runtime](native-runtime/) | [Native acceptance](native-runtime/experiments/browser-native-acceptance.md), [dedicated workers](native-runtime/runtime/peer-workers.md), and [observations](native-runtime/measurement/browser-observations.md) reused by current contained acquisition. |
 
-[N10 guide index](n10/README.md) groups runtime, experiment, measurement and cost
-procedures. [N11 producer results and contracts](n11/README.md) include the
-[interim fixture evaluation](n11/results/interim-fixture-study.md), with its
+[Native runtime guide index](native-runtime/README.md) groups runtime, experiment, measurement and cost
+procedures. [Observation results and contracts](observations/README.md) include the
+[interim fixture evaluation](observations/results/interim-fixture-study.md), with its
 single-session and abstention limits.
-The N11 index also identifies the canonical mixed/changing result in the core
-and the implemented [physical-challenge collector](n11/physical-challenges.md).
+The observation index also identifies the canonical mixed/changing result in the core
+and the [historical physical-challenge collector](../../legacy/docs/research/n11/physical-challenges.md).
 
-Slice numbers follow the sibling Python core's roadmap. N6–N9 contracts are
-owned by that core and do not require duplicate producer guides here.
+Historical slice numbers remain in old evidence and versioned contracts.
+The sibling Python core owns its calibration and matching contracts; the active
+guide layout is organized by responsibility.
 
 Runtime modules are indexed in the [research layout](../../engine/runtime/research/README.md),
 and tests in the [Python test inventory](../../engine/runtime/tests/python/README.md).
-Moving guides does not change their evidence limits, acceptance requirements or
-control defaults.
+Historical guides for retired trials and paired/action studies are preserved in the [legacy research documents](../../legacy/docs/research/). Do not use those historical launch commands against the current checkout. Moving guides does not change their evidence limits, acceptance requirements or control defaults.
 
-The [N11 contained raw-observation collector](n11/n11-raw-observation.md) records
+The [N11 contained raw-observation collector](observations/raw-observation.md) records
 read-only engineering samples through the existing camera/native fixture.

@@ -3,11 +3,8 @@ import { AdminSelect } from "../../../components/ui/AdminSelect";
 import { STREAM_PROFILES } from "../../../lib/engine/streamProfiles";
 import { ResearchMetadataFields } from "../../player/components/research/ResearchMetadataFields";
 import type { ResearchRunMetadataForm } from "../../player/research/researchRunMetadata";
-import {
-  researchRunConfigForPhase,
-  type ResearchRunConfig,
-  type ResearchRunPhase,
-} from "../researchRunConfig";
+import type { ResearchRunConfig } from "../run/researchRunConfig";
+import { PHASE_OPTIONS, researchRunConfigForPhase } from "../run/manualPhasePresets";
 
 const FIELD_CLASS =
   "mt-1 h-10 w-full rounded-lg border border-synth-border bg-synth-bg px-3 text-sm font-medium normal-case text-white outline-hidden transition placeholder:text-gray-500 focus:border-synth-primary";
@@ -15,13 +12,6 @@ const SELECT_BUTTON_CLASS =
   "flex h-10 w-full items-center justify-between gap-4 rounded-lg border border-synth-border bg-synth-bg pl-3 pr-6 text-left text-sm font-semibold normal-case text-white outline-hidden transition hover:border-synth-primary focus:border-synth-primary";
 const SELECT_MENU_CLASS =
   "absolute left-0 top-full z-50 mt-2 w-full overflow-hidden rounded-lg border border-synth-border bg-synth-bg py-1 shadow-card";
-
-const PHASE_OPTIONS: Array<{ label: string; value: ResearchRunPhase }> = [
-  { label: "Healthy", value: "healthy" },
-  { label: "Degraded", value: "degraded" },
-  { label: "Relief", value: "relief" },
-  { label: "Custom", value: "custom" },
-];
 
 export function ResearchRunSetupForm({
   config,

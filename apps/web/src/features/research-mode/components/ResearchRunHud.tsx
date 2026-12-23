@@ -1,6 +1,6 @@
 import { FlaskConical, Square, X } from "lucide-react";
-import type { ResearchRunConfig } from "../researchRunConfig";
-import type { ResearchRunControllerState } from "../researchRunController";
+import type { ResearchRunConfig } from "../run/researchRunConfig";
+import type { ResearchRunControllerState } from "../run/researchRunController";
 
 const STAGE_LABELS: Record<ResearchRunControllerState["stage"], string> = {
   cancelled: "Cancelled",

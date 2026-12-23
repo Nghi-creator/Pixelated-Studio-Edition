@@ -12,7 +12,7 @@ import {
   LibraryGamePicker,
   type SavedGame,
 } from "../../features/favorites/components/LibraryGamePicker";
-import { useResearchMode } from "../../features/research-mode/useResearchMode";
+import { useResearchMode } from "../../features/research-mode/mode/useResearchMode";
 
 export default function Favorites() {
   const { isResearchMode } = useResearchMode();

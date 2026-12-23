@@ -1,5 +1,5 @@
-import type { ResearchRunPhase } from "../../research-mode/researchRunConfig";
-import type { ResearchTelemetrySource } from "../../research-mode/researchTelemetryContract";
+import type { ResearchRunPhase } from "../../research-mode/run/researchRunConfig";
+import type { ResearchTelemetrySource } from "../../research-mode/run/researchTelemetryContract";
 
 export const RESEARCH_BUNDLE_V1_REQUIRED_FILES = [
   "run-metadata.json",

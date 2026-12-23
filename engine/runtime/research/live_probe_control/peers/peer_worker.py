@@ -59,7 +59,7 @@ class PeerMedia:
         gi.require_version("GstVideo", "1.0")
         from gi.repository import Gst, GstSdp, GstVideo, GstWebRTC
 
-        from camera_config import configure_ice_servers
+        from camera_bridge.camera_config import configure_ice_servers
 
         self.gst, self.sdp, self.rtc, self.video = Gst, GstSdp, GstWebRTC, GstVideo
         Gst.init(None)

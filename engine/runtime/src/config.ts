@@ -96,8 +96,8 @@ export const HEALTH_PATHS = {
     runtimeStateDirectory,
     "camera-telemetry.json",
   ),
-  gamepadBridge: path.join(process.cwd(), "input_gamepad.py"),
-  keyboardBridge: path.join(process.cwd(), "input_keyboard.py"),
+  gamepadBridge: path.join(process.cwd(), "input_bridge", "input_gamepad.py"),
+  keyboardBridge: path.join(process.cwd(), "input_bridge", "input_keyboard.py"),
   gstreamerBinary: "/usr/bin/gst-launch-1.0",
   libretroCores: [
     "/cores/mesen_libretro.so",

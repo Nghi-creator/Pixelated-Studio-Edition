@@ -3,15 +3,15 @@ import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { useGameMetadata } from "../../player/hooks/data/useGameMetadata";
 import { ResearchRunSetupForm } from "../components/ResearchRunSetupForm";
-import { getResearchPlayerDestination } from "../researchRoutes";
+import { getResearchPlayerDestination } from "../navigation/researchRoutes";
 import {
   createDefaultResearchRunConfig,
   validateResearchRunConfig,
-} from "../researchRunConfig";
+} from "../run/researchRunConfig";
 import {
   readActiveResearchRun,
   writeActiveResearchRun,
-} from "../researchRunConfigStorage";
+} from "../run/researchRunConfigStorage";
 
 export default function ResearchRunSetup() {
   const { id = "" } = useParams<{ id: string }>();

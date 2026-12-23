@@ -9,7 +9,7 @@ from unittest.mock import Mock
 from research.live_probe_control.control.contracts import Generation
 from research.scenario_harness import Budget, RuntimeLease, Timeline
 from research.scenario_harness.contracts import SECOND, RunFailure
-from scripts.research.n11.native.fault_cadence_binding import (
+from scripts.research.observations.native.fault_cadence_binding import (
     PacingStageBinding,
     PressureFault,
     bind_pacing_stage,
@@ -208,7 +208,7 @@ class PacingFaultTests(unittest.TestCase):
         from unittest.mock import patch
 
         with patch(
-            "scripts.research.n11.native.cadence_compatibility.namespace",
+            "scripts.research.observations.native.stage_binding.namespace",
             return_value={},
         ):
             binding.recording.streams = []

@@ -5,12 +5,12 @@ import type {
   StreamProfileId,
 } from "../../../../lib/engine/streamProfiles";
 import type { WebRTCTelemetry } from "../../../../lib/webrtc/telemetry/webrtcTelemetry";
-import type { PlayerExperience } from "../../../research-mode/researchRoutes";
+import type { PlayerExperience } from "../../../research-mode/navigation/researchRoutes";
 import {
   createDefaultResearchRunConfig,
   type ResearchRunConfig,
-} from "../../../research-mode/researchRunConfig";
-import { useResearchRunController } from "../../../research-mode/useResearchRunController";
+} from "../../../research-mode/run/researchRunConfig";
+import { useResearchRunController } from "../../../research-mode/run/useResearchRunController";
 import { useEngineResearchTelemetryRecording } from "../telemetry/useEngineResearchTelemetryRecording";
 import { useStreamTelemetryRecording } from "../telemetry/useStreamTelemetryRecording";
 import { useResearchRunExports } from "./useResearchRunExports";

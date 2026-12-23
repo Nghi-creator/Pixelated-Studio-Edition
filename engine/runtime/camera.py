@@ -7,16 +7,15 @@ import socketio
 
 from research.scenario_harness.browser_receipt import BrowserReceipt
 
-from camera_config import (
+from camera_bridge.camera_config import (
     configure_ice_servers,
     parse_max_active_peers,
     parse_stream_profile,
 )
-from research.live_probe_control.peers.camera_workers import CameraWorkers, workers_enabled
-from research.live_probe_control.peers.receiver_bridge import BrowserReceiverBridge, observation_enabled, valid_bound, valid_report
+from research.camera_options import observation_enabled, workers_enabled
 
-from camera_protocol import normalize_ice_candidate, normalize_peer_id, validate_offer
-from camera_state import write_encoder_telemetry, write_peer_state
+from camera_bridge.camera_protocol import normalize_ice_candidate, normalize_peer_id, validate_offer
+from camera_bridge.camera_state import write_encoder_telemetry, write_peer_state
 from research.tracing.camera_trace import HostTraceRecording
 from research.tracing.camera_trace_export import export_camera_trace
 from research.tracing.camera_trace_config import parse_trace_config
@@ -72,12 +71,19 @@ MAX_ACTIVE_PEERS = parse_max_active_peers(
     os.environ.get("PIXELATED_MAX_STREAM_PEERS", "8")
 )
 
-WORKERS = (
-    CameraWorkers(parse_stream_profile(STREAM_PROFILE), ICE_SERVERS, MAX_ACTIVE_PEERS)
-    if workers_enabled(os.environ) else None
-)
+WORKERS = None
+if workers_enabled(os.environ):
+    from research.live_probe_control.peers.camera_workers import CameraWorkers
 
-RECEIVERS = BrowserReceiverBridge(WORKERS) if observation_enabled(os.environ, WORKERS) else None
+    WORKERS = CameraWorkers(parse_stream_profile(STREAM_PROFILE), ICE_SERVERS, MAX_ACTIVE_PEERS)
+
+RECEIVERS = None
+if observation_enabled(os.environ, WORKERS):
+    from research.live_probe_control.peers.receiver_bridge import (
+        BrowserReceiverBridge, valid_bound, valid_report,
+    )
+
+    RECEIVERS = BrowserReceiverBridge(WORKERS)
 
 
 N5_RECEIPT = BrowserReceipt(runner_directory=N5_CAMPAIGN_DIRECTORY) if (N5_CAMPAIGN_DIRECTORY and WORKERS is None and

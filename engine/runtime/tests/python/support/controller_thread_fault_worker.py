@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from research.live_probe_control import CadenceController, Generation, Policy, Request, Snapshot
-from research.live_probe_control.capture.webrtc_worker import exact_fps
+from research.live_probe_control.capture.caps_validation import exact_fps
 
 GENERATION = Generation(
     "thread-fault-owner", "thread-fault-pipeline", "thread-fault-peer"
