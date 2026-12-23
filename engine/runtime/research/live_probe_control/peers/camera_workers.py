@@ -12,20 +12,9 @@ from dataclasses import dataclass, field
 from research.live_probe_control.control.contracts import SECOND, Generation
 from research.live_probe_control.peers.peer_protocol import RECEIVER_TRACE_ENV, RECEIVER_TRACE_LIMIT, command
 from research.live_probe_control.peers.peer_supervisor import PeerSupervisor
+from research.live_probe_control.control.probe_delivery import ProbeDelivery
 from research.live_probe_control.control.probe_transport import EngineeringControl, ProbeOperation
-
-
-def workers_enabled(environment):
-    value = environment.get("PIXELATED_DEDICATED_PEER_WORKERS", "0")
-    if value not in ("0", "1"):
-        raise ValueError("PIXELATED_DEDICATED_PEER_WORKERS requires 0 or 1")
-    if value == "0":
-        return False
-    if environment.get("PIXELATED_STAGE_TRACE", "0") != "0" or environment.get(
-        "PIXELATED_N5_CAMPAIGN_DIRECTORY"
-    ):
-        raise ValueError("dedicated peers do not yet support N4/N5 tracing")
-    return True
+from research.camera_options import workers_enabled as workers_enabled
 
 
 @dataclass
@@ -212,10 +201,7 @@ class CameraWorkers:
                 )
                 offered = False
                 closing_at = None
-                operation = None
-                last_receiver_sequence = None
-                last_receiver_sent_ns = 0
-                cancel_sent = False
+                delivery = None
                 trace_sent = False
                 while True:
                     now = time.monotonic_ns()
@@ -232,53 +218,10 @@ class CameraWorkers:
                         if owner.state == "ready" and not offered:
                             owner.offer(slot.sdp)
                             offered = True
-                        if (
-                            slot.operation is not None
-                            and slot.operation is not operation
-                        ):
-                            operation = slot.operation
-                            cancel_sent = False
-                            if (
-                                now > operation.expires_ns
-                                or operation.cancelled.is_set()
-                            ):
-                                operation.finish({
-                                    "request_id": operation.request.request_id,
-                                    "result": None,
-                                    "rejection": "preconditions",
-                                })
-                            else:
-                                receiver = operation.lease()
-                                if slot.receiver_delivery_sent is not None:
-                                    slot.receiver_delivery_sent.append({
-                                        "sequence": receiver["sequence"],
-                                        "observed_ns": receiver["observed_ns"],
-                                        "queued_ns": time.monotonic_ns(),
-                                    })
-                                owner.probe(dict(operation.body, receiver=receiver))
-                                last_receiver_sequence = receiver["sequence"]
-                                last_receiver_sent_ns = now
-                                operation.status = "running"
-                        if operation is not None and not operation.done.is_set():
-                            if operation.cancelled.is_set() and not cancel_sent:
-                                owner.probe_cancel(operation.request.request_id)
-                                cancel_sent = True
-                            receiver = operation.lease()
-                            if (
-                                receiver["sequence"] != last_receiver_sequence
-                                and now - last_receiver_sent_ns >= 150000000
-                            ):
-                                if slot.receiver_delivery_sent is not None:
-                                    slot.receiver_delivery_sent.append({
-                                        "sequence": receiver["sequence"],
-                                        "observed_ns": receiver["observed_ns"],
-                                        "queued_ns": time.monotonic_ns(),
-                                    })
-                                owner.probe_heartbeat(
-                                    operation.request.request_id, receiver
-                                )
-                                last_receiver_sequence = receiver["sequence"]
-                                last_receiver_sent_ns = now
+                        if slot.operation is not None:
+                            if delivery is None:
+                                delivery = ProbeDelivery()
+                            delivery.poll(slot, owner, now)
                         if slot.encoded_trace_requested and not trace_sent:
                             owner.request_encoded_trace()
                             trace_sent = True
@@ -293,9 +236,9 @@ class CameraWorkers:
                             owner.ice(body["index"], body["candidate"])
                     for message in owner.poll():
                         if message["kind"] == "probe_result":
-                            if operation is None:
+                            if delivery is None:
                                 raise ValueError("unbound engineering result")
-                            operation.finish(message["body"])
+                            delivery.finish(message["body"])
                         if (
                             message["kind"] in ("answer", "ice", "snapshot")
                             and not slot.stop.is_set()

@@ -3,12 +3,12 @@ import type { HealthyRecorderCallbacks } from "../../research/healthyRecorderCal
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { STREAM_PROFILES } from "../../../../lib/engine/streamProfiles";
-import type { PlayerExperience as PlayerExperienceKind } from "../../../research-mode/researchRoutes";
-import type { ResearchRunConfig } from "../../../research-mode/researchRunConfig";
+import type { PlayerExperience as PlayerExperienceKind } from "../../../research-mode/navigation/researchRoutes";
+import type { ResearchRunConfig } from "../../../research-mode/run/researchRunConfig";
 import {
   clearActiveResearchRun,
   writeActiveResearchRun,
-} from "../../../research-mode/researchRunConfigStorage";
+} from "../../../research-mode/run/researchRunConfigStorage";
 import { KeyboardMappingDrawer } from "../stream/KeyboardMappingDrawer";
 import { LobbyPanel } from "../stream/LobbyPanel";
 import { StreamStage } from "../stream/StreamStage";
@@ -28,7 +28,7 @@ import { usePlayerResearchSession } from "../../hooks/research/usePlayerResearch
 import { useResearchRunState } from "../../hooks/research/useResearchRunState";
 import { useWebRTC } from "../../hooks/webrtc/useWebRTC";
 import { createResearchRunId } from "../../research/researchRunMetadata";
-import { getPlayerExperiencePolicy } from "../../../research-mode/playerExperience";
+import { getPlayerExperiencePolicy } from "../../../research-mode/navigation/playerExperience";
 import { PlayerControls } from "./PlayerControls";
 import { PlayerHeader } from "./PlayerHeader";
 import {

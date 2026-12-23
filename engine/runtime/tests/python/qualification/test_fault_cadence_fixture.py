@@ -6,7 +6,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from scripts.research.n11.native.fault_cadence_fixture import (
+from scripts.research.observations.native.fault_cadence_fixture import (
     METHOD,
     FaultCadenceSchedule,
     RemotePacing,
@@ -71,7 +71,7 @@ class FaultFixtureTests(unittest.TestCase):
         support.setUp()
         self.enterContext(
             patch(
-                "scripts.research.n11.native.fault_cadence_fixture.namespace",
+                "scripts.research.observations.native.fault_cadence_fixture.namespace",
                 return_value={"device": 1, "inode": 2},
             )
         )
@@ -187,9 +187,9 @@ class NativeWorkerFixtureTests(unittest.TestCase):
             Path(__file__).resolve().parents[3]
             / "research/live_probe_control/peers/peer_worker.py",
         )
-        from scripts.research.n10.cost.game_thread_fault import write_marker
-        from scripts.research.n11.native.cadence_compatibility import read_trace
-        from scripts.research.n11.native.fault_cadence_fixture import (
+        from scripts.research.native_runtime.cost.game_thread_fault import write_marker
+        from scripts.research.observations.native.cadence_compatibility import read_trace
+        from scripts.research.observations.native.fault_cadence_fixture import (
             child_main,
             intent,
             marker,

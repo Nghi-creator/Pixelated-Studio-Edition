@@ -24,7 +24,7 @@ test("keyboard input reuses one persistent bridge process", () => {
   const child = new FakeChildProcess();
   const spawned: Array<{ args: string[]; command: string }> = [];
   const keyboard = createKeyboardBridge({
-    keyboardBridgePath: "/app/input_keyboard.py",
+    keyboardBridgePath: "/app/input_bridge/input_keyboard.py",
     spawnProcess: ((command: string, args: string[]) => {
       spawned.push({ args, command });
       return child;
@@ -38,7 +38,7 @@ test("keyboard input reuses one persistent bridge process", () => {
   assert.equal(keyboard.sendInput("keyup", "z"), true);
   assert.deepEqual(spawned, [
     {
-      args: ["-u", "/app/input_keyboard.py"],
+      args: ["-u", "/app/input_bridge/input_keyboard.py"],
       command: "python3",
     },
   ]);
@@ -58,7 +58,7 @@ test("keyboard input reuses one persistent bridge process", () => {
 
 test("keyboard input is rejected when the persistent bridge is unavailable", () => {
   const keyboard = createKeyboardBridge({
-    keyboardBridgePath: "/app/input_keyboard.py",
+    keyboardBridgePath: "/app/input_bridge/input_keyboard.py",
   });
 
   assert.equal(keyboard.sendInput("keydown", "z"), false);

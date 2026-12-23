@@ -5,6 +5,7 @@ import io
 import json
 import os
 import socket
+import sys
 import subprocess
 import tarfile
 import threading
@@ -22,7 +23,7 @@ from research.scenario_harness.runner import ScenarioRunner
 from research.scenario_harness.private_healthy_host import HealthyPhaseReceipt, resolve_private_export
 from research.tracing.camera_trace_control import PeerRecordingControl
 from scenarios.test_scenario_campaign import plan
-from scenarios.test_scenario_export import collectors, declaration
+from scenarios.test_scenario_export import collectors, declaration, unpack
 from scenarios.test_scenario_harness import Clock, Runtime
 
 
@@ -124,7 +125,7 @@ class PrivateHealthyHostTests(unittest.TestCase):
             schedule = plan()
             schedule["workload_id"] = "workload-1202"
             script = Path(__file__).resolve().parents[1] / "support/private_native_fixture.mjs"
-            native = self.enterContext(subprocess.Popen(["node", script, str(fault)],
+            native = self.enterContext(subprocess.Popen(["node", script, str(fault), sys.executable],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True))
             self.addCleanup(native.stdin.close)
             def native_query(command="snapshot"):
@@ -318,7 +319,7 @@ class PrivateHealthyHostTests(unittest.TestCase):
             self.assertEqual(digests_match(phase_bytes + b" ", tar_bytes), (False, True))
             self.assertEqual(digests_match(phase_bytes, tar_bytes + bytes(512)), (True, False))
             from latency_fingerprinting.adapters.pixelated_measurement_samples import load_pixelated_measurement_samples
-            from latency_fingerprinting.models import ContextKey, WindowPhase
+            from latency_fingerprinting.models import ContextKey, PassiveWindowPhase
 
             context = ContextKey.model_validate_json((archive.parent / "context.json").read_bytes())
             from latency_fingerprinting.cli import main as core_main
@@ -326,12 +327,25 @@ class PrivateHealthyHostTests(unittest.TestCase):
             joined = json.loads((root / "private-trial-export.json").read_bytes())
             self.assertEqual(joined["witness_sha256"], hashlib.sha256(witness_file.read_bytes()).hexdigest())
             self.assertEqual(joined["experiment_sha256"], hashlib.sha256(experiment.read_bytes()).hexdigest())
-            self.assertEqual(core_main(["inspect-experiment", "--bundle", str(experiment),
-                                        "--output", str(root / "inspection.json")]), 0)
+            # The campaign owns this archive. The passive consumer reads the separate browser bundle.
+            files = unpack(experiment.read_bytes())
+            result = json.loads(files["experiment-result.json"])
+            self.assertEqual(result["schema_version"], "experiment-result-v1")
+            self.assertEqual(result["run_id"], trial["run_id"])
+            self.assertEqual(result["status"], "completed")
+            self.assertEqual(result["manifest_sha256"],
+                             hashlib.sha256(files["experiment-manifest.json"]).hexdigest())
+            artifacts = result["artifacts"]
+            self.assertEqual({item["role"] for item in artifacts}, {"phase_evidence", "stage_trace"})
+            self.assertEqual(len(files), len(artifacts) + 2)
+            for item in artifacts:
+                payload = files[item["file_name"]]
+                self.assertEqual(len(payload), item["bytes"])
+                self.assertEqual(hashlib.sha256(payload).hexdigest(), item["sha256"])
             self.assertEqual(core_main(["ingest-pixelated-v2", str(archive), "--context",
                 str(archive.parent / "context.json"), "--phase", "baseline",
                 "--comparison-case-id", trial["run_id"]]), 1)
-            raw = load_pixelated_measurement_samples(archive, context=context, phase=WindowPhase.BASELINE,
+            raw = load_pixelated_measurement_samples(archive, context=context, phase=PassiveWindowPhase.BASELINE,
                 comparison_case_id=trial["run_id"], include_adoption_metadata=True)
             self.assertEqual([raw.elapsed_start_ms, raw.elapsed_end_ms], record["browser_elapsed_ms"])
             self.assertEqual(raw.adoption.run_id, trial["run_id"])

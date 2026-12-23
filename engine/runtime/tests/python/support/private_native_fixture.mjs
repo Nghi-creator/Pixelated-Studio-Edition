@@ -40,7 +40,7 @@ const observer = launchCameraBridge({privateExecution:tracker, sessionId:'native
   cameraPath:'preflight-only', spawnProcess(_command, args, options) {
     if (!args.includes('--private-native-witness-fd=3')) throw Error('missing private FD');
     const program = 'import json,sys\nfrom research.scenario_harness.native_execution_channel import native_execution_reader\nread=native_execution_reader(3)\nfor line in sys.stdin: print(json.dumps(read()),flush=True)';
-    return spawn('python', ['-u','-c',program], options);
+    return spawn(process.argv[3], ['-u','-c',program], options);
   }});
 const replies = createInterface({input:observer.stdout})[Symbol.asyncIterator]();
 for await (const command of createInterface({input:process.stdin})) {

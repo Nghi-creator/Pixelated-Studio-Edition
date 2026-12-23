@@ -51,7 +51,7 @@ test("camera bridge publishes bounded atomic encoder telemetry", () => {
     "utf8",
   );
   const cameraStateSource = fs.readFileSync(
-    path.resolve(process.cwd(), "camera_state.py"),
+    path.resolve(process.cwd(), "camera_bridge", "camera_state.py"),
     "utf8",
   );
 

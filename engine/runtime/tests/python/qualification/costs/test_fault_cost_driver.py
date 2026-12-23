@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.research.n10.cost.fault_cost import FaultCostAcceptance
+from scripts.research.native_runtime.cost.fault_cost import FaultCostAcceptance
 
 
 class FaultCostGateTests(unittest.TestCase):
@@ -16,11 +16,11 @@ class FaultCostGateTests(unittest.TestCase):
         d.case = "cancel"
         with (
             tempfile.TemporaryDirectory() as folder,
-            patch("scripts.research.n10.cost.fault_cost.Path", return_value=Path(folder) / "absent"),
+            patch("scripts.research.native_runtime.cost.fault_cost.Path", return_value=Path(folder) / "absent"),
         ):
-            with patch("scripts.research.n10.cost.fault_cost.time.monotonic_ns", return_value=2000000000):
+            with patch("scripts.research.native_runtime.cost.fault_cost.time.monotonic_ns", return_value=2000000000):
                 self.assertFalse(d.tick())
-            with patch("scripts.research.n10.cost.fault_cost.time.monotonic_ns", return_value=10000000000):
+            with patch("scripts.research.native_runtime.cost.fault_cost.time.monotonic_ns", return_value=10000000000):
                 with self.assertRaisesRegex(ValueError, "deadline"):
                     d.tick()
         self.assertFalse(d.gated)
@@ -36,8 +36,8 @@ class FaultCostGateTests(unittest.TestCase):
                 '{"method":"n10-contained-game-fault-cost-v1","case":"source-loss","peers":["first","second"]}'
             )
             with (
-                patch("scripts.research.n10.cost.fault_cost.Path", return_value=p),
-                patch("scripts.research.n10.cost.fault_cost.time.monotonic_ns", return_value=2000000000),
+                patch("scripts.research.native_runtime.cost.fault_cost.Path", return_value=p),
+                patch("scripts.research.native_runtime.cost.fault_cost.time.monotonic_ns", return_value=2000000000),
             ):
                 with self.assertRaisesRegex(ValueError, "mismatch"):
                     d.tick()

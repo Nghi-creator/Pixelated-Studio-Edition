@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
-from scripts.research.n10.observers.observer_static_diagnostic import ObserverStaticDiagnostic
+from scripts.research.native_runtime.observers.observer_static_diagnostic import ObserverStaticDiagnostic
 
 
 class DiagnosticTests(unittest.TestCase):
@@ -22,10 +22,10 @@ class DiagnosticTests(unittest.TestCase):
         with (
             patch.object(diagnostic, "workers", return_value={"first": object(), "second": object()}),
             patch.object(diagnostic, "ready", return_value=True),
-            patch("scripts.research.n10.observers.observer_static_diagnostic.time.monotonic_ns", return_value=3000000001),
-            patch("scripts.research.n10.observers.observer_static_diagnostic.os.pidfd_open", return_value=99, create=True) as opened,
-            patch("scripts.research.n10.observers.observer_static_diagnostic.signal.pidfd_send_signal", create=True) as sent,
-            patch("scripts.research.n10.observers.observer_static_diagnostic.os.close") as closed,
+            patch("scripts.research.native_runtime.observers.observer_static_diagnostic.time.monotonic_ns", return_value=3000000001),
+            patch("scripts.research.native_runtime.observers.observer_static_diagnostic.os.pidfd_open", return_value=99, create=True) as opened,
+            patch("scripts.research.native_runtime.observers.observer_static_diagnostic.signal.pidfd_send_signal", create=True) as sent,
+            patch("scripts.research.native_runtime.observers.observer_static_diagnostic.os.close") as closed,
         ):
             self.assertFalse(diagnostic.tick())
             self.assertTrue(diagnostic.frozen)
@@ -40,8 +40,8 @@ class DiagnosticTests(unittest.TestCase):
     def test_eligibility_deadline_does_not_start_or_freeze_unready_game(self):
         diagnostic = self.make()
         with (
-            patch("scripts.research.n10.observers.observer_static_diagnostic.time.monotonic_ns", return_value=diagnostic.origin + 8000000001),
-            patch("scripts.research.n10.observers.observer_static_diagnostic.os.pidfd_open", create=True) as opened,
+            patch("scripts.research.native_runtime.observers.observer_static_diagnostic.time.monotonic_ns", return_value=diagnostic.origin + 8000000001),
+            patch("scripts.research.native_runtime.observers.observer_static_diagnostic.os.pidfd_open", create=True) as opened,
         ):
             with self.assertRaisesRegex(ValueError, "eligibility deadline"):
                 diagnostic.tick()

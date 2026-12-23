@@ -9,13 +9,7 @@ from dataclasses import dataclass
 
 from research.live_probe_control.control.local_owner import BROWSER_FRESH_NS, ReceiverSample
 from research.live_probe_control.peers.peer_protocol import RECEIVER_TRACE_LIMIT
-
-
-def observation_enabled(environment, workers):
-    flag = environment.get("PIXELATED_RECEIVER_OBSERVATIONS", "0")
-    if flag not in ("0", "1") or (flag == "1" and workers is None):
-        raise ValueError("receiver observations require explicit dedicated workers")
-    return flag == "1"
+from research.camera_options import observation_enabled as observation_enabled
 
 
 def _alias(value, maximum=128):

@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createDefaultResearchRunConfig } from "../../../src/features/research-mode/researchRunConfig.ts";
+import { createDefaultResearchRunConfig } from "../../../src/features/research-mode/run/researchRunConfig.ts";
 import {
   createResearchRunControllerState,
   getResearchCompletionInvalidReason,
   getResearchRecordingDurationMs,
   getResearchRunRemainingMs,
   researchRunControllerReducer,
-} from "../../../src/features/research-mode/researchRunController.ts";
+} from "../../../src/features/research-mode/run/researchRunController.ts";
 
 test("research run controller accepts only ordered transitions", () => {
     let state = createResearchRunControllerState(0);

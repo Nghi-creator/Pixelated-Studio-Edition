@@ -31,7 +31,7 @@ RECIPES = MappingProxyType(
 
 
 def _pressure_factory():
-    from scripts.research.n11.native.contained_pressure import ContainedPressure
+    from scripts.research.observations.native.contained_pressure import ContainedPressure
 
     return ContainedPressure()
 

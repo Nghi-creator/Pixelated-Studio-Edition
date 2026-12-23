@@ -2,22 +2,22 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   getPlayerExperiencePolicy,
-} from "../../../src/features/research-mode/playerExperience.ts";
+} from "../../../src/features/research-mode/navigation/playerExperience.ts";
 import {
   getGameDestination,
-} from "../../../src/features/research-mode/researchRoutes.ts";
+} from "../../../src/features/research-mode/navigation/researchRoutes.ts";
 import {
   isResearchRunConfig,
   RESEARCH_RUN_CONFIG_SCHEMA_VERSION,
   validateResearchRunConfig,
   type ResearchRunConfig,
-} from "../../../src/features/research-mode/researchRunConfig.ts";
+} from "../../../src/features/research-mode/run/researchRunConfig.ts";
 import {
   BROWSER_RESEARCH_METRIC_KEYS,
   ENCODER_RESEARCH_METRIC_KEYS,
   ENGINE_RESEARCH_METRIC_KEYS,
   RESEARCH_TELEMETRY_SCHEMA_VERSION,
-} from "../../../src/features/research-mode/researchTelemetryContract.ts";
+} from "../../../src/features/research-mode/run/researchTelemetryContract.ts";
 import {
   createResearchBundleManifest,
   RESEARCH_BUNDLE_SCHEMA_VERSION,

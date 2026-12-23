@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 from research.live_probe_control.control.contracts import Generation
 from research.physical_challenges.observer import ChallengeObservation, _DispatchBoundary
 from research.resource_observation.contained_condition import ResourceConditionObservation
-from scripts.research.n11.native.paired_observation import PairedObservation
+from scripts.research.observations.native.paired_observation import PairedObservation
 
 
 class ObserverTests(unittest.TestCase):

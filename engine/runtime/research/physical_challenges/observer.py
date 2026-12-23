@@ -3,8 +3,8 @@
 import hashlib
 from dataclasses import asdict
 
-from scripts.research.n11.native.pacing_observation import PacingContrastObservation
-from scripts.research.n11.native.paired_observation import PairedObservation
+from scripts.research.observations.native.pacing_observation import PacingContrastObservation
+from scripts.research.observations.native.paired_observation import PairedObservation
 
 from research.live_probe_control.peers.peer_protocol import encoded_read_value
 from research.resource_observation.cgroup_cpu import CgroupCpuSampler

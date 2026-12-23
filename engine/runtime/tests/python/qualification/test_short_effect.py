@@ -3,7 +3,7 @@
 import sys
 import unittest
 
-from scripts.research.n11.native.short_effect_fixture import selection
+from scripts.research.observations.native.short_effect_fixture import selection
 
 
 class SelectionTests(unittest.TestCase):
@@ -32,7 +32,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from qualification.costs import test_action_cost as action_support
-from scripts.research.n11.native.short_effect_fixture import ShortEffectSchedule
+from scripts.research.observations.native.short_effect_fixture import ShortEffectSchedule
 
 
 class DriverTests(unittest.TestCase):
@@ -42,7 +42,7 @@ class DriverTests(unittest.TestCase):
         self.addCleanup(base.doCleanups)
         self.enterContext(
             patch(
-                "scripts.research.n11.native.short_effect_fixture.namespace",
+                "scripts.research.observations.native.short_effect_fixture.namespace",
                 return_value={"device": 1, "inode": 2},
             )
         )
@@ -209,14 +209,14 @@ class NativeShortTests(unittest.TestCase):
             EngineeringControl,
         )
         from research.live_probe_control.peers import peer_worker
-        from scripts.research.n10.cost.game_thread_fault import write_marker
-        from scripts.research.n11.native.cadence_compatibility import read_trace
-        from scripts.research.n11.native.fault_cadence_fixture import (
+        from scripts.research.native_runtime.cost.game_thread_fault import write_marker
+        from scripts.research.observations.native.cadence_compatibility import read_trace
+        from scripts.research.observations.native.fault_cadence_fixture import (
             child_main,
             intent,
             marker,
         )
-        from scripts.research.n11.native.short_effect_fixture import METHOD
+        from scripts.research.observations.native.short_effect_fixture import METHOD
 
         self.assertEqual(
             Path(peer_worker.__file__).resolve(),

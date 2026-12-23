@@ -4,8 +4,8 @@ import os
 from types import SimpleNamespace
 from unittest.mock import Mock, patch, call
 
-from scripts.research.n11.native.stage_observer_protocol import contrast_arm
-from scripts.research.n11.native.cadence_compatibility import StageBinding, DisabledStageBinding
+from scripts.research.observations.native.stage_observer_protocol import contrast_arm
+from scripts.research.observations.native.cadence_compatibility import StageBinding, DisabledStageBinding
 
 
 class ObserverContrastTests(unittest.TestCase):
@@ -47,7 +47,7 @@ class ObserverContrastTests(unittest.TestCase):
         off, on=Mock(),Mock()
         for pipeline in (off,on):
             pipeline.set_state.return_value="SUCCESS";pipeline.get_state.return_value=("SUCCESS","NULL","VOID")
-        module="scripts.research.n11.native.cadence_compatibility"
+        module="scripts.research.observations.native.cadence_compatibility"
         with patch(module+".HostTraceRecording",side_effect=AssertionError("OFF collector")),patch(module+".install_host_trace",side_effect=AssertionError("OFF probes")):
             disabled=DisabledStageBinding(off,gst)
             disabled.close()

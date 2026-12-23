@@ -5,7 +5,7 @@ import sys
 import time
 import unittest
 
-from scripts.research.n10.cost.native_browser_cpu import reader, sample
+from scripts.research.native_runtime.cost.native_browser_cpu import reader, sample
 
 
 class NativeBrowserCpuTests(unittest.TestCase):

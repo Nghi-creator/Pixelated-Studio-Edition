@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { PlayerExperience } from "../../features/player/components/shell/PlayerExperience";
-import type { PlayerExperience as PlayerExperienceKind } from "../../features/research-mode/researchRoutes";
-import type { ResearchRunConfig } from "../../features/research-mode/researchRunConfig";
-import { readActiveResearchRun } from "../../features/research-mode/researchRunConfigStorage";
+import type { PlayerExperience as PlayerExperienceKind } from "../../features/research-mode/navigation/researchRoutes";
+import type { ResearchRunConfig } from "../../features/research-mode/run/researchRunConfig";
+import { readActiveResearchRun } from "../../features/research-mode/run/researchRunConfigStorage";
 
 export default function Player({
   experience = "normal",

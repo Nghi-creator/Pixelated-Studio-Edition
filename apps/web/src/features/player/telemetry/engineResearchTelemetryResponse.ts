@@ -1,4 +1,4 @@
-import { RESEARCH_TELEMETRY_SCHEMA_VERSION, type EncoderResearchMetrics, type EngineResearchMetrics } from "../../research-mode/researchTelemetryContract.ts";
+import { RESEARCH_TELEMETRY_SCHEMA_VERSION, type EncoderResearchMetrics, type EngineResearchMetrics } from "../../research-mode/run/researchTelemetryContract.ts";
 
 export type EngineResearchTelemetryResponse = {
   sampleSequence?: number;

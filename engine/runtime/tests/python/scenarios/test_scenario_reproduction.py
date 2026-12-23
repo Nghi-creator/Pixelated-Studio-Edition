@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[5] / "scripts/research/n5/exportSyntheticExperiments.py"
+SCRIPT = Path(__file__).resolve().parents[5] / "scripts/research/exportSyntheticExperiments.py"
 spec = importlib.util.spec_from_file_location("synthetic_experiments", SCRIPT)
 producer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(producer)

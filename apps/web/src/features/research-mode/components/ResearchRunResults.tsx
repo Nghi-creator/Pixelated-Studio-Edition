@@ -9,11 +9,11 @@ import type { WebRTCTelemetry } from "../../../lib/webrtc/telemetry/webrtcTeleme
 import type { EngineResearchTelemetrySample } from "../../player/telemetry/engineResearchTelemetry";
 import { ResearchBaselineFields } from "../../player/components/research/ResearchBaselineFields";
 import type { ResearchBaselineForm } from "../../player/research/researchBaseline";
-import type { ResearchRunConfig } from "../researchRunConfig";
+import type { ResearchRunConfig } from "../run/researchRunConfig";
 import {
   getResearchRecordingDurationMs,
   type ResearchRunControllerState,
-} from "../researchRunController";
+} from "../run/researchRunController";
 
 function formatMetric(value: number | null, suffix = "") {
   return value === null ? "Unavailable" : `${Number(value.toFixed(2))}${suffix}`;

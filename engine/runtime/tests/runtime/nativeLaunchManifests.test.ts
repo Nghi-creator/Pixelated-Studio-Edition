@@ -93,9 +93,16 @@ test("runtime images pin the Python camera WebRTC dependencies", () => {
     assert.match(source, /chown -R 10001:10001 [^\n]*\/run\/pixelated/);
     assert.match(source, /chmod 0700 \/run\/pixelated/);
   }
+  for (const source of [dockerfile, libretroDockerfile]) {
+    assert.match(source, /COPY camera_bridge \/app\/camera_bridge/);
+    assert.match(source, /COPY input_bridge \/app\/input_bridge/);
+    assert.match(source, /COPY camera.py private_camera_entry.py \/app\//);
+  }
   for (const helper of ["camera_config.py", "camera_protocol.py", "camera_state.py"]) {
-    assert.match(dockerfile, new RegExp(`COPY [^\\n]*${helper}`));
-    assert.match(libretroDockerfile, new RegExp(`COPY [^\\n]*${helper}`));
+    assert.ok(fs.statSync(path.resolve(process.cwd(), "camera_bridge", helper)).isFile());
+  }
+  for (const helper of ["input_gamepad.py", "input_keyboard.py"]) {
+    assert.ok(fs.statSync(path.resolve(process.cwd(), "input_bridge", helper)).isFile());
   }
   for (const source of [dockerfile, libretroDockerfile]) assert.match(source, /COPY research \/app\/research/);
   assert.match(requirements, /^python-socketio==\d+\.\d+\.\d+$/m);

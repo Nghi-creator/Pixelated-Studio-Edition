@@ -9,11 +9,9 @@ unit tests for the same component.
 | `scenarios/` | N5 adapters, campaigns, effects, pacing, export and reproduction |
 | `live_probes/control/` | Controller, local owner, dispatch and controller-thread faults |
 | `live_probes/peers/` | Peer protocol/supervision, camera workers and receiver bridge |
-| `live_probes/capture/` | Owned capture, game fixture, browser and WebRTC workers |
-| `live_probes/trials/` | Inventory, bitrate and cadence trials |
-| `qualification/observation/` | Observer, continuity and control-disturbance screens |
+| `live_probes/capture/` | Owned capture, game fixture and WebRTC workers |
+| `qualification/observation/` | Observer, ownership, challenge and resource checks |
 | `qualification/costs/` | Resource, action-span and failure-lifecycle costs |
-| `qualification/protocols/` | Frozen qualification protocol versions |
 | `support/` | Shared scenario fixtures and executable native fault helper |
 
 Run the full suite from `engine/runtime`:
@@ -35,7 +33,7 @@ names, such as `from tracing.test_camera_trace import Clock`.
 
 Native media and pidfd integration tests require the disposable Linux runtime
 and `N10_NATIVE_PEER_TESTS=1`. They are not desktop acceptance tests. See the
-[peer-worker procedure](../../../../docs/research/n10/runtime/n10-peer-workers.md) for setup and
+[peer-worker procedure](../../../../docs/research/native-runtime/runtime/peer-workers.md) for setup and
 containment. The engine's Node test wrapper runs this entire discovery root during
 `npm test`, including qualification and capture regressions. Native opt-in tests remain
 skipped unless their environment flags and platform requirements are satisfied.

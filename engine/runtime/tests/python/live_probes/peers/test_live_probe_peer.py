@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
-from camera_config import configure_ice_servers
+from camera_bridge.camera_config import configure_ice_servers
 from research.live_probe_control.control.contracts import Generation
 from research.live_probe_control.peers.peer_protocol import MAX_BUFFER, MAX_LINE, SNAPSHOT_COUNTERS, Lines, command, decode, encode, event
 from research.live_probe_control.peers.peer_supervisor import PeerSupervisor, child_environment

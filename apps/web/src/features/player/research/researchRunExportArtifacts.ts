@@ -1,9 +1,9 @@
-import type { ResearchRunPhase } from "../../research-mode/researchRunConfig.ts";
+import type { ResearchRunPhase } from "../../research-mode/run/researchRunConfig.ts";
 import {
   BROWSER_RESEARCH_METRIC_KEYS,
   ENCODER_RESEARCH_METRIC_KEYS,
   ENGINE_RESEARCH_METRIC_KEYS,
-} from "../../research-mode/researchTelemetryContract.ts";
+} from "../../research-mode/run/researchTelemetryContract.ts";
 import { engineResearchTelemetrySamplesToCsv } from "../telemetry/engineResearchTelemetry.ts";
 import type { EngineResearchTelemetrySample } from "../telemetry/engineResearchTelemetry.ts";
 import {

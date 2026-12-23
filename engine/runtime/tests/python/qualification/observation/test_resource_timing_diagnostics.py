@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 RUNTIME = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(RUNTIME))
-from scripts.research.n11.native.condition_observation import ConditionObservation
+from scripts.research.observations.native.condition_observation import ConditionObservation
 from research.live_probe_control.control.contracts import Generation
 from research.resource_observation.contained_condition import (
     ResourceConditionObservation,

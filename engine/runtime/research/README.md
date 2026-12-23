@@ -7,47 +7,38 @@ modules does not enable probes or change the current qualification scope.
 | Directory | Responsibility |
 | --- | --- |
 | `tracing/` | Camera stage trace configuration, hooks, recording and export |
-| `trials/` | Explicit disposable capability, bitrate and cadence trials |
 | `resource_observation/` | Candidate independent private-cgroup CPU reads and opt-in condition observer seam |
 | `physical_challenges/` | Separate joint-condition lifecycle primitives and synthetic checks; peer/collector integration pending |
 | `scenario_harness/` | Bounded N5 workloads, campaign lifecycle and evidence export |
 | `live_probe_control/control/` | Contracts, cadence controller, ownership/binding, transport, journal and watchdog |
 | `live_probe_control/peers/` | Camera workers, peer protocol/supervision/lifetime and receiver bridge |
-| `live_probe_control/capture/` | Owned game capture and dedicated WebRTC/browser workers |
-| `live_probe_control/qualification/` | Observation, continuity, resource/fault screens and qualification protocols |
+| `live_probe_control/capture/` | Owned game capture, browser message validation and dedicated WebRTC helpers |
+| `live_probe_control/qualification/` | Action-cost protocol shared by the native browser harness |
 
 `private_journal.py` supplies shared private journal I/O to N5 and live probes.
 The `research.live_probe_control` package still exports its lifecycle controller
 and contract types. Other modules use their owning subpackages directly.
 
-Run Python modules from `engine/runtime`, for example:
+Camera workers and receiver observations default to off. The contained N11
+acquisition tools use the N10 browser harness to enable them for an owned
+session. Keep their controller, journal, watchdog and cleanup dependencies
+together. See the [archive](../../../legacy/README.md) for retired trials.
 
-```sh
-python3 -m research.trials.live_probe_inventory
-python3 -m research.trials.live_probe_cadence_trial --isolated-cadence-trial
-```
-
-The second command is an explicit disposable media experiment and requires the
-native Linux/GStreamer dependencies. See the
-[cadence procedure](../../../docs/research/n10/experiments/n10-cadence-feasibility.md) for its full setup.
 Research drivers are grouped in [`scripts/research/`](../scripts/research/README.md).
-Root-level [`scripts/research/n4/`](../../../scripts/research/n4/) and
-[`scripts/research/n5/`](../../../scripts/research/n5/) supply synthetic fixture
-exporters for the Python core.
+Root-level [research scripts](../../../scripts/research/) include synthetic
+trace and scenario fixture exporters and a private approval transport preflight.
+They are not the independent passive acquisition pipeline.
 
 Both runtime images copy this entire package. The native acquisition driver
-recursively hashes its Python sources and its own harness sources. The frozen
-game-browser v1 driver retains logical source identifiers and maps them to the
-current files in its isolated worker dependency closure. Those identifiers are
-wire bindings, not filesystem paths. Reorganizing files changes the source
-context and does not requalify historical evidence.
+recursively hashes its Python sources and its own harness sources. Changing these files
+changes the source context and requires fresh qualification.
 
 The native browser driver uses the same directory list for source hashing and
-checkout mounts: `research/`, `scripts/research/n10/` and `scripts/research/n11/`,
-plus root Python modules. Current N11 helpers are therefore included explicitly
+checkout mounts: `research/`, `scripts/research/native_runtime/` and `scripts/research/observations/`,
+plus camera/input bridge packages and root Python entry modules. Current N11 helpers are therefore included explicitly
 in its Python source mounts. This source change requires fresh qualification.
 
-The [resource observation contract](../../../docs/research/n11/resource-observation.md)
+The [resource observation contract](../../../docs/research/observations/resource-observation.md)
 describes its separate controller clock, bounded reads and pending launcher/
 inspection integration. It does not enable a fixture acquisition.
 

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createDefaultResearchRunConfig } from "../../../src/features/research-mode/researchRunConfig.ts";
+import { createDefaultResearchRunConfig } from "../../../src/features/research-mode/run/researchRunConfig.ts";
 import {
   clearActiveResearchRun,
   readActiveResearchRun,
   writeActiveResearchRun,
-} from "../../../src/features/research-mode/researchRunConfigStorage.ts";
+} from "../../../src/features/research-mode/run/researchRunConfigStorage.ts";
 
 function createStorage(initialValue: string | null = null) {
   let value = initialValue;

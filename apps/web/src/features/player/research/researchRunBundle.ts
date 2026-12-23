@@ -1,4 +1,4 @@
-import type { ResearchRunPhase } from "../../research-mode/researchRunConfig.ts";
+import type { ResearchRunPhase } from "../../research-mode/run/researchRunConfig.ts";
 import {
   createPlayerArtifactFilename,
   sanitizeArtifactFilenamePart,

@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 from research.live_probe_control.capture.game_scene import GameScene
-from scripts.research.n10.observers.observer_moving_gate import METHOD, MovingObserverGate
+from scripts.research.native_runtime.observers.observer_moving_gate import METHOD, MovingObserverGate
 
 
 class MovingGateTests(unittest.TestCase):

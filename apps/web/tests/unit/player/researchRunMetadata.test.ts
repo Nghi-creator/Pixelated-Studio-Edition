@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createDefaultResearchRunConfig } from "../../../src/features/research-mode/researchRunConfig.ts";
+import { createDefaultResearchRunConfig } from "../../../src/features/research-mode/run/researchRunConfig.ts";
 import {
   createResearchRunMetadata,
   createResearchRunMetadataFilename,

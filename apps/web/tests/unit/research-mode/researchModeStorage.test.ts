@@ -5,7 +5,7 @@ import {
   readResearchMode,
   RESEARCH_MODE_STORAGE_KEY,
   writeResearchMode,
-} from "../../../src/features/research-mode/researchModeStorage.ts";
+} from "../../../src/features/research-mode/mode/researchModeStorage.ts";
 
 function createStorage(initial: Record<string, string> = {}) {
   const values = new Map(Object.entries(initial));

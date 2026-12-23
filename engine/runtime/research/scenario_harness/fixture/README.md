@@ -11,7 +11,7 @@ output directory:
 
 ```sh
 npm run build -w @pixelated/engine-runtime
-python3 engine/runtime/scripts/research/n5/fixture_preflight.py \
+python3 engine/runtime/scripts/research/scenario_fixtures/fixture_preflight.py \
   --image sha256:IMAGE_ID_FROM_DOCKER_INSPECT \
   --output /absolute/path/to/new-preflight-directory
 ```
@@ -53,7 +53,7 @@ independent group, diagnostic utility or N11 acceptance.
 
 ## Explicit engineering pilot mode
 
-`engine/runtime/scripts/research/n5/fixture_pilot.py` is a separate operator for
+`engine/runtime/scripts/research/scenario_fixtures/fixture_pilot.py` is a separate operator for
 one reviewed schedule: healthy, two-worker contention and 50,000us stage pacing,
 engineering assignment only, seed 7 and workload-1201. It reuses the ordinary
 campaign service, runner, action watchdogs, export and restoration checks. It
@@ -62,7 +62,7 @@ accepts exactly three cases with fresh plan identities; no retries or resume.
 First validate the plan and current source pins without Docker or acquisition:
 
 ```sh
-python3 engine/runtime/scripts/research/n5/fixture_pilot.py --validate-only \
+python3 engine/runtime/scripts/research/scenario_fixtures/fixture_pilot.py --validate-only \
   --plan /absolute/path/to/campaign-plan.pending.json \
   --review /absolute/path/to/review.json
 ```
@@ -135,33 +135,11 @@ unchanged. This observes scheduling configuration and does not change it.
 Closed receipts lacking these fields remain unchanged and cannot be backfilled
 from today's defaults.
 
-## Separate matched-control witness study
+## Historical matched-control witness study
 
-`scripts/research/n5/fixture_contention_study.py` is the bounded four-slot operator
-for `n11-owned-contention-witness-1.0.0`. It validates one frozen control/load,
-load/control schedule with fresh single-case campaigns, prior-source/archive
-exclusions, one CPU/one load worker and explicit100000us quota/period.
-
-`--validate-only --plan STUDY --review REVIEW` starts nothing. The separate
-`--execute-reviewed-study ... --output NEW_DIRECTORY` requires the exact four-
-acquisition execution review and current source pins, including the study operator.
-This is not enabled by the older three-case review. Child reviews bind the parent
-study hash, exact slot/role, single plan hash and one-case limit. Ordinary pilot
-admission still requires all three original cases. Single-case mode checks actual
-CPU quota/period again before submission and never accepts stage-pacing cases.
-
-Each slot uses a new owned container and renderer process, retaining startup
-timing rather than assuming pixel/frame alignment. Single-case budgets are180s
-after submission plus12s cancellation grace,240s scene/receiver/relay and300s host
-execution, with bounded setup/copy/removal calls. The group admits no new case
-with less than500s remaining in its2400s outer budget. Original three-case and
-short preflight budgets remain unchanged; action watchdogs stay70s.
-
-The four-case ledger is written atomically before/after every attempt. Native
-execution/export/cleanup failure or interruption stops the suffix without retry;
-unresolved attempts remain uncertain and recovery volumes remain retained. A
-valid negative N5 effect does not adapt the schedule or dose. Detached semantic
-validation can make the final study unavailable; it never authorizes replacement.
-No fault case runs on import or from a pending review. The core's separate
-`inspect-contention-witness` command validates retained campaigns and evaluates
-the new witness without changing any N5 effect or scientific acceptance gate.
+The fixed four-slot study operator and plan parser have been retired. The
+[original fixture guide](../../../../../legacy/engine/runtime/research/scenario_harness/fixture/README.md)
+preserves their exact historical procedure. The retained pilot's single-case
+witness mode still requires exact review, parent study binding, slot/role and
+CPU quota/period checks; pending review never authorizes collection. Existing
+campaign ownership, cleanup and restoration rules are unchanged.

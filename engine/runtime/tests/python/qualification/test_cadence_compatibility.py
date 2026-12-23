@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import unittest
 from pathlib import Path
 
-from scripts.research.n11.native.cadence_compatibility import (
+from scripts.research.observations.native.cadence_compatibility import (
     compatibility_enabled, trace_name, publish_trace, read_trace,
     StageBinding,
     peer_subprocess_proxy,
@@ -21,7 +21,7 @@ class CompatibilityTests(unittest.TestCase):
         from research.live_probe_control.capture.contained_capture import GameCaptureContext
         from research.live_probe_control.control.contracts import Policy
         from research.live_probe_control.control.probe_transport import EngineeringControl
-        from scripts.research.n11.native.cadence_compatibility import bind_stage
+        from scripts.research.observations.native.cadence_compatibility import bind_stage
         with tempfile.TemporaryDirectory() as root:
             info=Path(root).stat()
             context=GameCaptureContext(10,100,11,110,12,120,1,99)
