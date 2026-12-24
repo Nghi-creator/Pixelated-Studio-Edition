@@ -66,12 +66,13 @@ export function nativePlan(args, catalog) {
   const { values } = parseArgs({ args, options: {
     url: { type: "string", default: "https://pixelated-studio-edition.vercel.app" },
     game: { type: "string" }, case: { type: "string" }, cases: { type: "string" }, sweep: { type: "boolean" },
-    repeat: { type: "string", default: "1" }, qualify: { type: "boolean" }, execute: { type: "boolean" }, help: { type: "boolean" },
+    repeat: { type: "string", default: "1" }, "reuse-tab": { type: "string" }, qualify: { type: "boolean" }, execute: { type: "boolean" }, help: { type: "boolean" },
   } });
   if (values.help) return { help: true };
   assert(/^[A-Za-z0-9_-]{1,100}$/.test(values.game ?? ""), "Supply a valid --game ID");
   assert([values.case,values.cases,values.sweep].filter(Boolean).length === 1, "Specify exactly one --case, --cases or --sweep");
   assert(origins.has(values.url), "Use an approved Pixelated app origin");
+  if (values["reuse-tab"] !== undefined) assert(/^[1-9]\d{0,11}$/.test(values["reuse-tab"]), "Invalid Chrome research tab ID");
   const repeat = Number(values.repeat);
   assert(Number.isInteger(repeat) && repeat >= 1 && repeat <= 8, "Repeat must be 1–8");
   assert.equal(catalog.schema_version, "condition-catalog-v1", "Expected canonical condition catalog");
@@ -87,7 +88,7 @@ export function nativePlan(args, catalog) {
     ["normal_playback", {phase:"healthy", ...(values.qualify ? {presentationHoldMs:0} : {})}],
     ...(values.qualify ? [["client_delay_before_draw", {phase:"degraded",presentationHoldMs:80}]] : []),
   ]);
-  if (values.qualify && values.case === "fixed_relay_delay" && repeat === 1 && values.url === "http://127.0.0.1:5173") {
+  if (values.qualify && ["fixed_relay_delay","variable_path_delay","sender_queue_buildup"].includes(values.case) && repeat === 1 && values.url === "http://127.0.0.1:5173") {
     adapters.set(values.case, { phase:"degraded", presentationHoldMs:0, relayMode:values.case });
   }
   const unsupported = cases.filter(id => !adapters.has(id));
@@ -97,7 +98,7 @@ export function nativePlan(args, catalog) {
   })));
   const target = new URL(`/research/games/${values.game}/setup`, values.url);
   target.searchParams.set("repeat", String(repeat));
-  return { cases, repeat, runs, unsupported, execute: Boolean(values.execute), url: target.href, game: values.game, origin: values.url, ...(values.qualify ? { qualificationOnly: true } : {}) };
+  return { cases, repeat, runs, unsupported, execute: Boolean(values.execute), url: target.href, game: values.game, origin: values.url, ...(values.qualify ? { qualificationOnly: true } : {}), ...(values["reuse-tab"] ? {reuseTab:values["reuse-tab"]} : {}) };
 }
 
 // The command opens a one-use loopback capability. The browser's real native
@@ -267,9 +268,43 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
   return { launchUrl: target.href, completed, close: () => { finish.reject(new Error("Acquisition cancelled")); } };
 }
 
+// Use an explicitly selected research tab only. Apple Events supplies the URL
+// as an argument rather than interpolating browser-controlled data into code.
+function openNativeResearch(plan, launchUrl) {
+  if (!plan.reuseTab) {
+    execFileSync("open", ["-a", "Google Chrome", launchUrl]);
+    return;
+  }
+  const script = `on run argv
+    set wantedId to item 1 of argv
+    set wantedPrefix to item 2 of argv
+    set destinationUrl to item 3 of argv
+    tell application "Google Chrome"
+      repeat with w in windows
+        repeat with t in tabs of w
+          if (id of t as text) is wantedId then
+            if URL of t starts with wantedPrefix then
+              set index of w to 1
+              activate
+              set URL of t to destinationUrl
+              return "reused"
+            else
+              error "Selected tab is not a Pixelated research tab"
+            end if
+          end if
+        end repeat
+      end repeat
+    end tell
+    error "Selected research tab no longer exists"
+  end run`;
+  const result = execFileSync("osascript", ["-e", script, plan.reuseTab, plan.origin + "/research/", launchUrl],
+    {encoding:"utf8",timeout:20000}).trim();
+  assert.equal(result,"reused","Unable to reuse selected research tab");
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   try {
-    if (process.argv.includes("--help")) console.log("Usage: npm run research:native -- --game <id> (--case <id> | --cases <id,id,...> | --sweep) [--repeat 1–8] [--url <origin>] [--qualify] [--execute]. Default: plan only. Choose an output directory once in the native setup.");
+    if (process.argv.includes("--help")) console.log("Usage: npm run research:native -- --game <id> (--case <id> | --cases <id,id,...> | --sweep) [--repeat 1–8] [--url <origin>] [--reuse-tab <Chrome tab ID>] [--qualify] [--execute]. Default: plan only. Choose an output directory once in the native setup.");
     else {
       const plan = nativePlan(process.argv.slice(2), JSON.parse(await fs.readFile(defaultCatalog, "utf8")));
       console.log(JSON.stringify(plan, null, 2));
@@ -280,8 +315,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
         const relay = mode ? await launchNativeRelay(mode) : undefined;
         let session;
         try {
-          session = await serveNativeAcquisition(plan, output, {relay});
-          execFileSync("open", ["-a", "Google Chrome", session.launchUrl]);
+          session = await serveNativeAcquisition(plan, output, {relay, ...(relay ? {timeoutMs:240000} : {})});
+          openNativeResearch(plan, session.launchUrl);
           console.log("Waiting for the native browser to capture and save. Output: " + path.relative(repo, output));
           console.log(JSON.stringify(await session.completed));
         } catch (error) {

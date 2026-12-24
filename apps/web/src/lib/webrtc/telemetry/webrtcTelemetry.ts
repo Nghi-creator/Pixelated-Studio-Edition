@@ -10,6 +10,8 @@ export type WebRTCTelemetry = {
   jitterBufferDelayMeanMs: number | null;
   keyFramesDecoded: number | null;
   packetsLost: number;
+  packetsReceived?: number | null;
+  packetLossStreamId?: string | null;
   jitterMs: number | null;
   roundTripTimeMs: number | null;
   iceConnectionState: RTCIceConnectionState;
@@ -31,6 +33,8 @@ export const INITIAL_WEBRTC_TELEMETRY: WebRTCTelemetry = {
   jitterBufferDelayMeanMs: null,
   keyFramesDecoded: null,
   packetsLost: 0,
+  packetsReceived: null,
+  packetLossStreamId: null,
   jitterMs: null,
   roundTripTimeMs: null,
   iceConnectionState: "new",
@@ -54,6 +58,7 @@ export const startWebRTCTelemetry = (
   formalResearch = false,
 ) => {
   let parserState = createWebRTCStatsParserState();
+  const connectionIdentity = crypto.randomUUID();
   let pollInFlight = false;
   let stopped = false;
 
@@ -84,8 +89,10 @@ export const startWebRTCTelemetry = (
     parserState = parsed.state;
 
     const sampledAt = Date.now();
+    const { packetLossEpoch, ...metrics } = parsed.metrics;
     onTelemetry({
-      ...parsed.metrics,
+      ...metrics,
+      packetLossStreamId: packetLossEpoch === null ? null : `${connectionIdentity}:${packetLossEpoch}`,
       iceConnectionState: peerConnection.iceConnectionState,
       connectionState: peerConnection.connectionState,
       lastUpdatedAt: sampledAt,

@@ -20,6 +20,8 @@ export type StreamTelemetryCsvSample = {
   lastEngineError: string | null;
   packetsLostDelta: number;
   packetsLostTotal: number;
+  packetsReceivedTotal?: number | null;
+  packetLossStreamId?: string | null;
   playerMode: "guest" | "host";
   roundTripTimeMs: number | null;
   sessionId: string;
@@ -61,6 +63,8 @@ export const STREAM_TELEMETRY_CSV_HEADERS = [
   "freeze_duration_total_ms",
   "key_frames_decoded",
   "available_incoming_bitrate_kbps",
+  "packets_received_total",
+  "packet_loss_stream_id",
 ] as const;
 
 function csvCell(value: number | string | null) {
@@ -108,6 +112,8 @@ export function createTelemetryCsvSample({
     lastEngineError: telemetry.lastEngineError,
     packetsLostDelta: 0,
     packetsLostTotal: telemetry.packetsLost,
+    packetsReceivedTotal: telemetry.packetsReceived ?? null,
+    packetLossStreamId: telemetry.packetLossStreamId ?? null,
     playerMode,
     roundTripTimeMs: telemetry.roundTripTimeMs,
     sessionId,
@@ -143,12 +149,36 @@ export function streamTelemetrySamplesToCsv(
       sample.freezeDurationTotalMs,
       sample.keyFramesDecoded,
       sample.availableIncomingBitrateKbps,
+      sample.packetsReceivedTotal ?? null,
+      sample.packetLossStreamId ?? null,
     ]
       .map(csvCell)
       .join(","),
   );
 
   return [STREAM_TELEMETRY_CSV_HEADERS.join(","), ...rows].join("\n");
+}
+
+/** Require continuous, physically possible cumulative loss reconciliation. */
+export function packetLossContinuityError(samples: StreamTelemetryCsvSample[]): string | null {
+  let previous: StreamTelemetryCsvSample | undefined;
+  for (const sample of samples) {
+    const received = sample.packetsReceivedTotal;
+    const lost = sample.packetsLostTotal;
+    if (received == null || !Number.isSafeInteger(received) || received < 0 ||
+        !Number.isSafeInteger(lost) || lost < 0 || !sample.packetLossStreamId) {
+      return "Packet-loss validation evidence is missing or invalid.";
+    }
+    if (previous) {
+      if (sample.packetLossStreamId !== previous.packetLossStreamId ||
+          received < previous.packetsReceivedTotal!) return "Packet-loss stream or receive counter reset.";
+      if (previous.packetsLostTotal - lost > received - previous.packetsReceivedTotal!) {
+        return "Packet-loss recovery exceeds received packets.";
+      }
+    }
+    previous = sample;
+  }
+  return null;
 }
 
 export function addPacketLossDeltas(samples: StreamTelemetryCsvSample[]) {

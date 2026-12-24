@@ -1,3 +1,4 @@
+import { packetLossContinuityError } from "../../telemetry/streamTelemetryExport";
 import type { PresentationWitness } from "../../research/researchPresentationHold";
 import type { HealthyRecorderCallbacks } from "../../research/healthyRecorderCallbacks";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
@@ -129,6 +130,9 @@ export function usePlayerResearchSession({
         const reason = passiveCaptureCoverageError(times, startMs);
         if (reason) { coverageFailure = `${source}: ${reason}`; break; }
       }
+    }
+    if (!coverageFailure && !bound && startMs !== null && config.recordingDurationMs === PASSIVE_CAPTURE_DURATION_MS && config.warmupDurationMs === 15_000) {
+      coverageFailure = packetLossContinuityError(getRecordedCsvSamples());
     }
     if (getPresentationWitness && startMs !== null) {
       presentationWitness.current = getPresentationWitness(startMs);

@@ -131,3 +131,10 @@ test("relay setup diagnostics retain only known stages without signaling payload
   assert.deepEqual(Object.keys(trace).sort(),["receivedAt","stage"]);
   assert.equal(trace.stage,"offer_sent");
 });
+
+
+test("explicit Chrome tab reuse is local and rejects invalid identifiers", () => {
+  const args=["--game","game","--case","normal_playback","--reuse-tab","156909327"];
+  assert.equal(nativePlan(args,catalog).reuseTab,"156909327");
+  assert.throws(()=>nativePlan([...args.slice(0,-1),"1; quit"],catalog),/Invalid Chrome research tab ID/);
+});

@@ -129,7 +129,7 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   const relay=await startOwnedRelay({backendAddress,mode,bindAddress:"0.0.0.0"});
   const audio=await startOwnedRelay({backendAddress,mode:"normal_playback",port:RELAY_PORT+1,bindAddress:"0.0.0.0"});
   const say = value => console.log(JSON.stringify(value));
-  const timer=setTimeout(()=>{relay.close();audio.close();process.exitCode=1;process.stdin.destroy();},195_000);
+  const timer=setTimeout(()=>{relay.close();audio.close();process.exitCode=1;process.stdin.destroy();},255_000);
   say({ready:true,port:relay.port});
   for await(const line of createInterface({input:process.stdin})) {
     try {

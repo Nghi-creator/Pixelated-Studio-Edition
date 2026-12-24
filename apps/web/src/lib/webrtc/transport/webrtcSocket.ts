@@ -5,11 +5,14 @@ import { getEngineUrl } from "../../engine/engineConfig";
 
 export type EngineSocket = ReturnType<typeof io>;
 
-export function createEngineSocket(engineToken: string) {
+export function createEngineSocket(engineToken: string, isolatedResearchRelay = false) {
   const companionAccessToken = getCompanionAccessToken(engineToken);
   const engineClientId = getEngineClientId();
   const socket = io(getEngineUrl(), {
     autoConnect: false,
+    // Relay trials only delay video UDP, not the control channel. Avoid
+    // rebooting a measured session on reconnect. Keep the negotiated transport.
+    ...(isolatedResearchRelay ? {reconnection:false} : {}),
     query: companionAccessToken
       ? {
           companionToken: companionAccessToken,

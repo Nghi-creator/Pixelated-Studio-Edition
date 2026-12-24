@@ -87,7 +87,7 @@ export function useWebRTCSessionLifecycle(params: UseWebRTCSessionLifecycleParam
       return;
     }
 
-    const socket = createEngineSocket(engineToken);
+    const socket = createEngineSocket(engineToken, Boolean(options.researchRelay));
     socketRef.current = socket;
     const lifecycleParams: UseWebRTCSessionLifecycleParams = {
       cleanupRef,

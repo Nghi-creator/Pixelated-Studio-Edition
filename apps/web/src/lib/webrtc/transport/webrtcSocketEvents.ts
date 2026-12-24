@@ -60,9 +60,14 @@ export function bindWebRTCSocketEvents({
   runtime.socket.on("webrtc-receiver-unbind", (raw: { peerId?: unknown; bindingId?: unknown } | null) => {
     if (raw?.peerId === config.peerId && raw.bindingId === runtime.receiverBindingId) stopReceiver();
   });
-  runtime.socket.on("disconnect", () => {
+  runtime.socket.on("disconnect", (reason) => {
     relay?.stage("socket_disconnected");
     stopReceiver();
+    if (relay && !runtime.disposed) {
+      const detail = ["ping timeout","transport close","transport error","io server disconnect","io client disconnect"].find(known=>known===reason) ?? "other";
+      params.onResearchEvent?.("engine_error", {source:"relay_signaling",reason:detail});
+      failStream("Research signaling disconnected; capture cannot continue.");
+    }
   });
 
   runtime.socket.on(

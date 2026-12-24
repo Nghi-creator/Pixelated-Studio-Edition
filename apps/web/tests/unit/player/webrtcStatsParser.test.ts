@@ -175,3 +175,16 @@ test("WebRTC stats parser returns null for unsupported and reset counters", () =
   assert.equal(replacement.metrics.bitrateKbps, null);
   assert.equal(replacement.metrics.decodeTimeMeanMs, null);
 });
+
+test("packet loss validation tracks receive counter and RTP stream continuity", () => {
+  const row = (id: string, received: number, lost: number) =>
+    report({id, ssrc: 42, packetsReceived: received, packetsLost: lost, timestamp: 1000, type: "inbound-rtp", kind: "video"});
+  const a = parseWebRTCStats([row("video", 100, 50)], createWebRTCStatsParserState());
+  const b = parseWebRTCStats([row("video",149,1)], a.state);
+  assert.equal(b.metrics.packetsReceived,149);
+  assert.equal(b.metrics.packetLossEpoch, a.metrics.packetLossEpoch);
+  const c = parseWebRTCStats([row("video", 10, 0)], b.state);
+  assert.notEqual(c.metrics.packetLossEpoch,b.metrics.packetLossEpoch);
+  const d = parseWebRTCStats([row("replacement", 15, 0)], c.state);
+  assert.notEqual(d.metrics.packetLossEpoch,c.metrics.packetLossEpoch);
+});

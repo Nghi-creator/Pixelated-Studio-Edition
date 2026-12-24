@@ -90,6 +90,8 @@ export function useStreamTelemetryRecording({
           lastEngineError: telemetry.lastEngineError,
           lastUpdatedAt: telemetry.lastUpdatedAt,
           packetsLost: telemetry.packetsLost,
+          packetsReceived: telemetry.packetsReceived,
+          packetLossStreamId: telemetry.packetLossStreamId,
           roundTripTimeMs: telemetry.roundTripTimeMs,
         },
       });
@@ -125,6 +127,8 @@ export function useStreamTelemetryRecording({
     telemetry.lastUpdatedAt,
     telemetry.lastStatsSampleAt,
     telemetry.packetsLost,
+    telemetry.packetsReceived,
+    telemetry.packetLossStreamId,
     telemetry.roundTripTimeMs,
     gameId,
     isRecordingCsv,
