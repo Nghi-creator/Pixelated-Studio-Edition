@@ -139,7 +139,15 @@ async function requestPairedResearchCase(game:string,condition:NativeCaseId,mode
     for(;;) {
       await new Promise(resolve=>setTimeout(resolve,1800));
       if(Date.now()>deadline)throw Error("Research runtime preparation timed out.");
-      try {response=await request();}catch{continue;}
+      // Probe the restarting companion with a read-only request. A POST may
+      // already have created a worker even when its response was lost.
+      try {
+        const probe = await engineFetch("http://127.0.0.1:8091/research/run/start?id=" + "0".repeat(32), {
+          method:"GET", credentials:"omit", redirect:"error", cache:"no-store", headers:engineControlAuthHeaders()
+        },5000);
+        if (probe.status !== 404 && !probe.ok) throw Error("Companion not ready");
+      } catch { continue; }
+      response=await request();
       if(response.status===202)continue;
       break;
     }
@@ -163,4 +171,37 @@ export async function readBackgroundResearchStatus(id:string) {
   const data=await response.json() as {state?:string;folder?:string};
   if(data.state!=="running"&&data.state!=="saved"&&data.state!=="failed")throw Error("Invalid status");
   return data;
+}
+
+// A checkpoint lives only in the initiating setup page. A lost status read can
+// resume by ID. An ambiguous POST must never be replayed automatically.
+export type SweepProgress = { folders: string[]; active: string };
+
+export async function runQualificationSweep(
+  game: string,
+  progress: SweepProgress,
+  report: (message: string) => void,
+  pause = () => new Promise<void>(resolve => setTimeout(resolve, 2500)),
+) {
+  for (const item of NATIVE_RESEARCH_CASES.slice(progress.folders.length)) {
+    report(`Qualification ${progress.folders.length + 1}/7 · ${item.label}`);
+    if (!progress.active) {
+      const result = await startPairedResearchCase(game, item.id, "background", 1);
+      if (!result.backgroundRunId) throw Error("Missing background ID");
+      progress.active = result.backgroundRunId;
+    }
+    for (;;) {
+      await pause();
+      const status = await readBackgroundResearchStatus(progress.active);
+      if (status.state === "running") continue;
+      if (status.state !== "saved" || !status.folder ||
+          !/^native-[A-Za-z0-9-]+$/.test(status.folder) || progress.folders.includes(status.folder)) {
+        throw Error("Missing unique validated export");
+      }
+      progress.folders.push(status.folder);
+      progress.active = "";
+      break;
+    }
+  }
+  report("All seven qualification runs saved and released.");
 }
