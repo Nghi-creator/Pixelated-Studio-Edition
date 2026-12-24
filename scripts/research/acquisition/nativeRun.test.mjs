@@ -36,13 +36,15 @@ test("local receiver rejects foreign origins and retains invalid evidence withou
   assert.equal((await fetch(url+"/ready",{headers:{...headers,Authorization:"Bearer invalid"}})).status,401);
   assert.equal((await fetch(url+"/ready",{headers})).status,200);
   const failed=assert.rejects(session.completed,/Capture rejected: browser: only 59 of 60 required samples/);
-  const body=createResearchRunBundleTar(["bundle-manifest.json","run-metadata.json","summary.json","stream-events.csv","stream-telemetry.csv","engine-telemetry.csv"].map(name=>({name,data:name.endsWith(".json")?"{}":"header\n"})));
+  const body=createResearchRunBundleTar(["bundle-manifest.json","run-metadata.json","summary.json","stream-events.csv","stream-telemetry.csv","engine-telemetry.csv"].map(name=>({name,data:name==="bundle-manifest.json"?JSON.stringify({bundleType:"pixelated_research_run",schemaVersion:2,runId:"fixture"}):name==="summary.json"?JSON.stringify({runId:"fixture",validity:{isValid:false,reasons:["browser: only 59 of 60 required samples"]}}):name.endsWith(".json")?"{}":"header\n"})));
   const response=await fetch(url+"/diagnostic",{method:"POST",headers:{...headers,"Content-Type":"application/x-tar","X-Research-Run-Id":"fixture","X-Research-Filename":"pixelated-research-bundle-fixture.tar","X-Research-Invalid-Reason":"browser: only 59 of 60 required samples"},body});
   assert.equal(response.status,200);
-  assert.deepEqual(await fs.readFile(path.join(output,"invalid-pixelated-research-bundle-fixture.tar")),Buffer.from(body));
+  assert.deepEqual(await fs.readFile(path.join(output,"invalid-pixelated-research-bundle-01.tar")),Buffer.from(body));
   await failed;
   const rejection=JSON.parse(await fs.readFile(path.join(output,"rejection.json"),"utf8"));
-  assert.equal(rejection.reason,"browser: only 59 of 60 required samples");
+  assert.equal(rejection.status,"capture_rejected");
+  assert.equal(rejection.runId,"fixture");
+  assert.equal(rejection.filename,"invalid-pixelated-research-bundle-01.tar");
  } finally { await fs.rm(temp,{recursive:true,force:true}); }
 });
 
@@ -64,12 +66,17 @@ test("accepted native TAR does not finish command until matching engine release 
   const headers={Origin:plan.origin,Authorization:"Bearer "+token,"X-Research-Run-Id":runId};
   const response=await fetch(url+"/tar",{method:"POST",headers:{...headers,"Content-Type":"application/x-tar","X-Research-Filename":"pixelated-research-bundle-fixture.tar"},body:tar});
   assert.equal(response.status,200);
+  assert.equal((await response.json()).filename,"pixelated-research-bundle-01.tar");
+  assert.deepEqual(await fs.readFile(path.join(output,"pixelated-research-bundle-01.tar")),Buffer.from(tar));
   const pending=await Promise.race([session.completed.then(()=>false),new Promise(resolve=>setTimeout(()=>resolve(true),30))]);
   assert.equal(pending,true);
   assert.equal((await fetch(url+"/released",{method:"POST",headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify({released:true})})).status,200);
   const result=await session.completed;
   assert.equal(result.accepted,1);
   assert.equal(result.released,1);
+  const receipt=JSON.parse(await fs.readFile(path.join(output,"case-01-receipt.json"),"utf8"));
+  assert.equal(receipt.runId,runId);
+  assert.equal(receipt.filename,"pixelated-research-bundle-01.tar");
  } finally { await fs.rm(temp,{recursive:true,force:true}); }
 });
 

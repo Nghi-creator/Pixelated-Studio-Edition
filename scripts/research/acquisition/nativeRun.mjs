@@ -21,6 +21,7 @@ const permittedArchiveMembers = new Set([...requiredArchiveMembers,"browser-base
 // This does not interpret telemetry values or modify the original archive bytes.
 function validateNativeArchive(data) {
   const seen = new Set();
+  const metadata = {};
   let offset = 0;
   const octal = (field) => {
     const value = field.toString("ascii").replace(/\0.*$/, "").trim();
@@ -33,7 +34,7 @@ function validateNativeArchive(data) {
     if (header.every(byte => byte === 0)) {
       assert(data.length - offset >= 1024 && data.subarray(offset).every(byte => byte === 0), "Invalid TAR terminator");
       assert([...requiredArchiveMembers].every(name => seen.has(name)), "Missing native archive member");
-      return;
+      return metadata;
     }
     const name = header.subarray(0, 100).toString("utf8").split("\0")[0];
     assert(permittedArchiveMembers.has(name) && !seen.has(name), "Unexpected native archive member");
@@ -48,6 +49,8 @@ function validateNativeArchive(data) {
     if (name.endsWith(".json")) {
       const parsed = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(contents));
       assert(parsed && typeof parsed === "object" && !Array.isArray(parsed), "Invalid native JSON member");
+      if (name === "bundle-manifest.json") metadata.manifest = parsed;
+      if (name === "summary.json") metadata.summary = parsed;
     } else if (name.endsWith(".csv")) new TextDecoder("utf-8", {fatal:true}).decode(contents);
     else assert(contents.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])), "Invalid native PNG member");
     seen.add(name);
@@ -99,7 +102,9 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
   output = path.resolve(output);
   await fs.mkdir(output, { mode: 0o700 });
   const outputRoot = await fs.realpath(output);
-  const outputPrefix = outputRoot + path.sep;
+  // The receiver owns every local filename. Neither headers nor archive metadata
+  // may choose filesystem destinations. Slot numbers are local sequence state.
+  const slot = index => String(index + 1).padStart(2, "0");
   const token = randomBytes(32).toString("hex");
   let accepted = 0;
   let releasedCount = 0;
@@ -134,8 +139,7 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
           finish.reject(new Error("TAR saved, but previous engine session release could not be verified."));
           return;
         }
-        const receiptFile = path.resolve(outputRoot, awaitingRelease+"-receipt.json");
-        assert(receiptFile.startsWith(outputPrefix), "Receipt outside acquisition directory");
+        const receiptFile = path.join(outputRoot, "case-" + slot(releasedCount) + "-receipt.json");
         await fs.writeFile(receiptFile, JSON.stringify({...pendingRecord,released:true},null,2), {flag:"wx",mode:0o600});
         releasedCount++;
         pendingRecord = null;
@@ -153,7 +157,7 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
     const runId = req.headers["x-research-run-id"];
     const filename = req.headers["x-research-filename"];
     if (typeof runId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(runId) ||
-      typeof filename !== "string" || !/^pixelated-research-bundle-[A-Za-z0-9._-]+\.tar$/.test(filename) || names.has(runId) ||
+      typeof filename !== "string" || filename.length > 255 || !/^pixelated-research-bundle-[A-Za-z0-9._-]+\.tar$/.test(filename) || names.has(runId) ||
       req.headers["content-type"] !== "application/x-tar") {
       reply(400, { error: "Invalid run identity or artifact" }); return;
     }
@@ -167,15 +171,22 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
         chunks.push(chunk);
       }
       const data = Buffer.concat(chunks);
-      const storedName = diagnostic ? `invalid-${filename}` : filename;
-      const file = path.resolve(outputRoot, storedName);
-      assert(file.startsWith(outputPrefix), "Artifact outside acquisition directory");
-      validateNativeArchive(data);
+      const storedName = (diagnostic ? "invalid-" : "") + "pixelated-research-bundle-" + slot(accepted) + ".tar";
+      const file = path.join(outputRoot, storedName);
+      const { manifest, summary: archiveSummary } = validateNativeArchive(data);
+      assert(manifest.bundleType === "pixelated_research_run" && manifest.schemaVersion === 2 &&
+        manifest.runId === runId && archiveSummary.runId === manifest.runId, "Archive identity mismatch");
       await fs.writeFile(file, data, { flag:"wx", mode:0o600 });
       if (diagnostic) {
         const reason = String(req.headers["x-research-invalid-reason"] || "Capture rejected").slice(0,300).replace(/[\u0000-\u001f\u007f]/g," ");
         const digest = createHash("sha256").update(data).digest("hex");
-        await fs.writeFile(path.join(output, "rejection.json"), JSON.stringify({ runId, reason, filename: storedName, sha256: digest }, null, 2), { flag:"wx", mode:0o600 });
+        // The complete original diagnostics remain in summary.json and
+        // stream-events.csv inside the TAR. Do not persist arbitrary HTTP
+        // header text as a second, potentially contradictory evidence record.
+        await fs.writeFile(path.join(outputRoot, "rejection.json"), JSON.stringify({
+          runId: manifest.runId, status: "capture_rejected", filename: storedName, sha256: digest,
+          reason: "See summary.json and stream-events.csv inside the archive."
+        }, null, 2), { flag:"wx", mode:0o600 });
         reply(200, { filename: storedName, size: bytes, folder: path.basename(output), sha256: digest });
         finish.reject(new Error(`Capture rejected: ${reason}. Diagnostic retained.`));
         return;
@@ -188,11 +199,11 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
           witness.windowFrames.every(n => Number.isSafeInteger(n) && n >= 100 && n <= 1000) &&
           Number.isFinite(witness.shortestWaitMs) && witness.shortestWaitMs >= expectedRun.presentationHoldMs &&
           Number.isFinite(witness.longestWaitMs) && witness.longestWaitMs >= witness.shortestWaitMs && witness.longestWaitMs <= 250, "Presentation witness failed");
-        const witnessFile = path.resolve(outputRoot, runId + "-physical-witness.json");
-        assert(witnessFile.startsWith(outputPrefix), "Witness outside acquisition directory");
+        const witnessFile = path.join(outputRoot, "case-" + slot(accepted) + "-physical-witness.json");
         await fs.writeFile(witnessFile, JSON.stringify({
-          condition: expectedRun.condition, qualificationOnly: true, runId, holdMs: expectedRun.presentationHoldMs,
-          failed: false, windowFrames: witness.windowFrames, shortestWaitMs: witness.shortestWaitMs, longestWaitMs: witness.longestWaitMs
+          condition: expectedRun.condition, qualificationOnly: true, runId: manifest.runId, holdMs: expectedRun.presentationHoldMs,
+          failed: false, windowFrames: witness.windowFrames.map(n => Number(n)),
+          shortestWaitMs: Number(witness.shortestWaitMs), longestWaitMs: Number(witness.longestWaitMs)
         }, null, 2), { flag:"wx", mode:0o600 });
       }
       const result = await inspectTar(file, { attemptId: runId, runId, game: plan.game, profile: "balanced",
@@ -201,8 +212,8 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
       assert.equal(result.sha256, digest);
       assert(!sessions.has(result.sessionId), "Engine session identity reused across cases");
       sessions.add(result.sessionId); names.add(runId); accepted++; awaitingRelease = runId;
-      pendingRecord = {runId, sessionId:result.sessionId, condition:expectedRun.condition, repetition:expectedRun.repetition, qualificationOnly: !!plan.qualificationOnly, filename, sha256:digest};
-      const summary = { filename, size: bytes, folder: path.basename(output), sha256: digest };
+      pendingRecord = {runId:manifest.runId, sessionId:result.sessionId, condition:expectedRun.condition, repetition:expectedRun.repetition, qualificationOnly: !!plan.qualificationOnly, filename:storedName, sha256:digest};
+      const summary = { filename:storedName, size: bytes, folder: path.basename(output), sha256: digest };
       console.log(`Verified native TAR ${accepted}/${plan.runs.length}: ${path.relative(repo, file)}`);
       reply(200, summary);
       // The terminal remains active until the app proves the old engine session ended.
