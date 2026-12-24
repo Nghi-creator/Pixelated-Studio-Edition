@@ -10,6 +10,7 @@ import {
   createDefaultResearchRunConfig,
   type ResearchRunConfig,
 } from "../../../research-mode/run/researchRunConfig";
+import { passiveCaptureCoverageError, PASSIVE_CAPTURE_DURATION_MS } from "../../../research-mode/run/passiveCaptureCoverage";
 import { useResearchRunController } from "../../../research-mode/run/useResearchRunController";
 import { useEngineResearchTelemetryRecording } from "../telemetry/useEngineResearchTelemetryRecording";
 import { useStreamTelemetryRecording } from "../telemetry/useStreamTelemetryRecording";
@@ -93,19 +94,44 @@ export function usePlayerResearchSession({
     enabled: experience === "research",
     gameId: gameId || "",
     isRecording: recording.isRecordingCsv,
+    sharedStartMs: bound ? undefined : recording.recordingStartedAt,
+    durationMs: bound ? undefined : config.recordingDurationMs,
     runId: researchState.runId,
     sessionId,
   });
   const { getSnapshot: getEngineTelemetrySnapshot } = engineTelemetry;
+  const { startCsvRecording } = recording;
+  const startResearchRecording = useCallback((startedAt: number, durationMs: number) => {
+    if (bound) startCsvRecording();
+    else startCsvRecording(startedAt, durationMs);
+  }, [bound, startCsvRecording]);
   const getCompletionSnapshot = useCallback(() => {
     const computeSnapshot = getEngineTelemetrySnapshot();
+    const startMs = recording.recordingStartedAt;
+    let coverageFailure: string | null = null;
+    if (!bound && startMs !== null && config.recordingDurationMs === PASSIVE_CAPTURE_DURATION_MS &&
+        config.warmupDurationMs === 15_000) {
+      const sources = [
+        ["browser", getRecordedCsvSamples().map(sample => Date.parse(sample.capturedAt))] as const,
+        ...(config.scenario === "browser_only_baseline" ? [] :
+          (["engine_runtime", "encoder_pipeline"] as const).map(source =>
+            [source, computeSnapshot.recordedEngineSamples
+              .filter(sample => sample.source === source && sample.available)
+              .map(sample => Date.parse(sample.capturedAt))] as const)),
+      ];
+      for (const [source, times] of sources) {
+        const reason = passiveCaptureCoverageError(times, startMs);
+        if (reason) { coverageFailure = `${source}: ${reason}`; break; }
+      }
+    }
     return {
+      coverageFailure,
       hasUnavailableComputeSamples:
         computeSnapshot.hasUnavailableComputeSamples,
       sampleCount: getRecordedCsvSamples().length,
       validComputeSampleCount: computeSnapshot.validComputeSampleCount,
     };
-  }, [getEngineTelemetrySnapshot, getRecordedCsvSamples]);
+  }, [bound, config, getEngineTelemetrySnapshot, getRecordedCsvSamples, recording.recordingStartedAt]);
   const controller = useResearchRunController({
     config,
     currentProfileId: streamProfileId,
@@ -119,7 +145,8 @@ export function usePlayerResearchSession({
       telemetry.iceConnectionState === "connected",
     isRecording: recording.isRecordingCsv,
     onResetCapture: resetCapture,
-    onStartRecording: recording.startCsvRecording,
+    onStartRecording: startResearchRecording,
+    onDrainRecording: bound ? undefined : engineTelemetry.drainRecording,
     onStopRecording: recording.stopCsvRecording,
     recordEvent: researchState.recordEvent,
     requiresComputeTelemetry:

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isRecoveredSnapshotContinuous, readResearchTelemetryWithRetry, ResearchTelemetryHttpError } from "../../../src/features/player/telemetry/researchTelemetryPoll.ts";
+import { drainResearchTelemetryRead, isInResearchRecording, isRecoveredSnapshotContinuous, readResearchTelemetryWithRetry, ResearchTelemetryHttpError } from "../../../src/features/player/telemetry/researchTelemetryPoll.ts";
 test("transient read failure retries only once within the original poll interval", async () => {
   let calls = 0;
   const response = { sampleSequence: 3911 };
@@ -32,4 +32,35 @@ test("retry cannot hide a genuinely missing native sample sequence", () => {
   assert.equal(isRecoveredSnapshotContinuous({ previousCapturedAt, previousSequence: 3910, capturedAt, sequence: 3911 }), true);
   for (const sequence of [3910, 3912]) assert.equal(isRecoveredSnapshotContinuous({ previousCapturedAt, previousSequence: 3910, capturedAt, sequence }), false);
   assert.equal(isRecoveredSnapshotContinuous({ previousCapturedAt, previousSequence: undefined, capturedAt: "2026-12-23T16:40:43.000Z", sequence: undefined }), false);
+});
+
+
+test("final drain waits for the outstanding read then fetches final cache; cancelled runs do not fetch", async () => {
+  const order: string[] = [];
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  let active = true;
+  const drained = drainResearchTelemetryRead({
+    stopScheduling: () => { order.push("stop"); },
+    pending: pending.then(() => { order.push("original"); }),
+    stillActive: () => active,
+    readFinal: async () => { order.push("final"); },
+  });
+  assert.deepEqual(order, ["stop"]);
+  release();
+  await drained;
+  assert.deepEqual(order, ["stop", "original", "final"]);
+  active = false;
+  await drainResearchTelemetryRead({
+    stopScheduling: () => { order.push("stop"); }, pending: null,
+    stillActive: () => active, readFinal: async () => { order.push("bad"); },
+  });
+  assert.deepEqual(order, ["stop", "original", "final", "stop"]);
+});
+
+test("a late retrieval cannot turn an out-of-window snapshot into evidence", () => {
+  assert.equal(isInResearchRecording(999, 1000, 61000), false);
+  assert.equal(isInResearchRecording(1000, 1000, 61000), true);
+  assert.equal(isInResearchRecording(60999, 1000, 61000), true);
+  assert.equal(isInResearchRecording(61000, 1000, 61000), false);
 });

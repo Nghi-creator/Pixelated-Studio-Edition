@@ -258,6 +258,8 @@ export function useResearchRunExports({
         ? buildSanitizedBaselineJson(recordedAt)
         : undefined,
       comparisonCaseId: resolvedComparisonCaseId,
+      declareCumulativePacketLoss: researchConfig?.recordingDurationMs === 60_000 &&
+        researchConfig.warmupDurationMs === 15_000,
       engineSamples: recordedEngineSamples,
       events,
       graphPng: buildGraphPng(),
@@ -279,6 +281,7 @@ export function useResearchRunExports({
       phase,
       recordedEngineSamples,
       resolvedComparisonCaseId,
+      researchConfig,
       runId,
     ],
   );

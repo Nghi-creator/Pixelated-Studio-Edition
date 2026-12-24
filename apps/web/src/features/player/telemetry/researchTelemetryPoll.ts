@@ -42,3 +42,22 @@ export function isRecoveredSnapshotContinuous({ previousCapturedAt, previousSequ
   if (!(delta > 0 && delta <= 1_500)) return false;
   return previousSequence === undefined || sequence === undefined || sequence === previousSequence + 1;
 }
+
+// End collection without abandoning an outstanding native snapshot read.
+// Final read is only a cache retrieval: caller filters by native capture time.
+export async function drainResearchTelemetryRead({
+  stopScheduling, pending, stillActive, readFinal,
+}: {
+  stopScheduling: () => void;
+  pending: Promise<void> | null;
+  stillActive: () => boolean;
+  readFinal: () => Promise<void>;
+}) {
+  stopScheduling();
+  await pending;
+  if (stillActive()) await readFinal();
+}
+
+export function isInResearchRecording(capturedAtMs: number, startMs: number, endMs: number) {
+  return Number.isFinite(capturedAtMs) && startMs <= capturedAtMs && capturedAtMs < endMs;
+}
