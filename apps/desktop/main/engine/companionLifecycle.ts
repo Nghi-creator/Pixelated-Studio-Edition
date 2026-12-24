@@ -24,12 +24,14 @@ export async function startCompanionForEngine({
   event,
   launchContext,
   onRuntimeSwitch,
+  onResearchImageSwitch,
 }: {
   dependencies: EngineControllerDependencies;
   engineToken: string;
   event: IpcMainEvent;
   launchContext: EngineLaunchContext;
   onRuntimeSwitch: RuntimeSwitchHandler;
+  onResearchImageSwitch?: (event:IpcMainEvent,image:string)=>Promise<void>;
 }) {
   try {
     const companion: CompanionServerResult = await dependencies.startCompanionServer({
@@ -45,7 +47,7 @@ export async function startCompanionForEngine({
         "http://127.0.0.1:5173",
       ],
       onRuntimeSwitch: (runtimeKind) => onRuntimeSwitch(event, runtimeKind),
-      onResearchStart: launchContext.exposureMode === "local" ? createDesktopResearchStart(dependencies.getUserDataPath) : undefined,
+      onResearchStart: launchContext.exposureMode === "local" ? createDesktopResearchStart(dependencies.getUserDataPath,onResearchImageSwitch?(image)=>onResearchImageSwitch(event,image):undefined) : undefined,
       port: companionPort,
       preserveSecurityState: launchContext.preserveCompanionSecurity,
     });

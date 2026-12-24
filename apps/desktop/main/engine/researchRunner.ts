@@ -7,7 +7,7 @@ import { getSafeEnv } from "../docker/client";
 import { createCompanionLaunchTicket } from "../companion/invite/inviteState";
 import type { ResearchStartHandler, ResearchStatus } from "../companion/types";
 
-export function createDesktopResearchStart(userDataPath: () => string): ResearchStartHandler {
+export function createDesktopResearchStart(userDataPath: () => string, switchImage?: (image:string)=>Promise<void>): ResearchStartHandler {
   const statuses=new Map<string,ResearchStatus>();
   let backgroundActive=false;
   const start:ResearchStartHandler=async ({game,condition,mode,repeat}) => {
@@ -18,8 +18,13 @@ export function createDesktopResearchStart(userDataPath: () => string): Research
     const root=candidates.find(candidate=>fs.existsSync(path.join(candidate,"scripts/research/acquisition/nativeRun.mjs")));
     if (!root) throw Error("Research runner not packaged");
     const executable=path.join(root,"scripts/research/acquisition/nativeRun.mjs");
-    const module=await import(pathToFileURL(executable).href) as {desktopResearchRuntime(condition:string):void;startDesktopResearch(request:{game:string;condition:string;outputRoot:string;repeat:number}):Promise<{launchUrl:string}>};
-    module.desktopResearchRuntime(condition);
+    const module=await import(pathToFileURL(executable).href) as {desktopResearchRuntime(condition:string):{ready:true}|{ready:false;image:string};startDesktopResearch(request:{game:string;condition:string;outputRoot:string;repeat:number}):Promise<{launchUrl:string}>};
+    const runtime=module.desktopResearchRuntime(condition);
+    if (!runtime.ready) {
+      if (!switchImage) throw Error("Research image switch unavailable");
+      await switchImage(runtime.image);
+      return {preparing:true};
+    }
     const outputRoot=root===packaged ? path.join(userDataPath(),"research","acquisitions") : path.join(root,"local","acquisitions");
     if(mode==="background") {
       const node=["/opt/homebrew/bin/node","/usr/local/bin/node"].find(executable=>fs.existsSync(executable));

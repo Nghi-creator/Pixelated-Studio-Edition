@@ -436,8 +436,17 @@ export function desktopResearchRuntime(condition) {
   const state=hostEngineStatus();
   assert(!state.activeSessionId&&!state.retroarchRunning&&!state.cameraRunning,"Engine is busy");
   const available=selectorOptions().find(option=>option.condition===condition);
-  assert(available?.available,available?.reason||"Selected actuator unavailable");
-  execFileSync(docker,["exec","pixelated-node","grep","-Fq","RESEARCH_TELEMETRY_SAMPLE_INTERVAL_MS = 950","/app/dist/src/telemetry/researchTelemetrySnapshot.js"],{timeout:5000});
+  if (available?.available) {
+    try {
+      execFileSync(docker,["exec","pixelated-node","grep","-Fq","RESEARCH_TELEMETRY_SAMPLE_INTERVAL_MS = 950","/app/dist/src/telemetry/researchTelemetrySnapshot.js"],{timeout:5000});
+      return {ready:true};
+    } catch { /* switch to the corrected sampler before qualification */ }
+  }
+  const image=condition===hostCondition?hostImage:condition===captureCondition?captureImage:"pixelated-engine:research-cadence-20261224";
+  // Never start a pull or substitute an arbitrary image from browser input.
+  const id=execFileSync(docker,["image","inspect","--format","{{.Id}}",image],{encoding:"utf8",timeout:5000}).trim();
+  assert(/^sha256:[a-f0-9]{64}$/.test(id),"Verified research image missing");
+  return {ready:false,image};
 }
 
 export async function startDesktopResearch({ game, condition, outputRoot, repeat=1 }) {

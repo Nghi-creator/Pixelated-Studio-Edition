@@ -35,7 +35,7 @@ export async function handleResearchRunRequest(req: IncomingMessage, res: Server
       sendJson(res,400,{error:"Invalid research case or game"});return true;
     }
     const result=await start({game:body.game,condition:body.condition,mode:body.mode==="background"?"background":"visible",repeat:Number(body.repeat??1)});
-    sendJson(res,200,result);
+    sendJson(res,"preparing" in result?202:200,result);
   } catch {
     sendJson(res,409,{error:"Research actuator not ready or engine busy. No capture started."});
   }

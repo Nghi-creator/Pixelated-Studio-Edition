@@ -4,12 +4,13 @@ import { test } from "node:test";
 import { handleResearchRunRequest } from "../../../main/companion/engine/researchRunRoutes";
 import { createCompanionAccessToken } from "../../../main/companion/invite/inviteState";
 
-test("research Start is local, paired-host only, case allowlisted, and supports both execution modes", async () => {
+test("research Start is local, paired-host only, case allowlisted, and reports preparation without a run", async () => {
   let calls=0;
   const id="a".repeat(32);
   const handler:import("../../../main/companion/types").ResearchStartHandler=async request=>{
     calls++;
     assert.equal(request.game,"game");
+    if(request.condition==="host_frame_production_slowdown")return {preparing:true};
     if(request.mode==="background"){assert.equal(request.repeat,2);return {backgroundRunId:id};}
     return {launchUrl:"http://127.0.0.1:5173/research/games/game/setup#native=1234."+"a".repeat(64)};
   };
@@ -29,6 +30,7 @@ test("research Start is local, paired-host only, case allowlisted, and supports 
     assert.equal((await send("secret",local,{...normal,condition:"arbitrary"})).status,400);
     assert.equal((await send("secret",local,{...normal,output:"/tmp/anything"})).status,400);
     assert.equal(calls,0);
+    assert.equal((await send("secret",local,{...normal,condition:"host_frame_production_slowdown"})).status,202);
     const accepted=await send("secret",local,normal);
     assert.equal(accepted.status,200);
     assert.match((await accepted.json()).launchUrl,/#native=/);
@@ -40,6 +42,6 @@ test("research Start is local, paired-host only, case allowlisted, and supports 
     const status=await fetch(endpoint+"?id="+id,{headers:{Origin:local,"X-Engine-Token":"secret"}});
     assert.deepEqual(await status.json(),{state:"saved",folder:"native-test"});
     assert.equal((await fetch(endpoint+"?id="+id,{headers:{Origin:local,"X-Engine-Token":guest}})).status,401);
-    assert.equal(calls,2);
+    assert.equal(calls,3);
   }finally {server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 });

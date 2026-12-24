@@ -108,6 +108,7 @@ export async function continueEngineStartup({
   event,
   launchContext,
   onRuntimeSwitch,
+  onResearchImageSwitch,
   safeEnv,
   skipImagePreparation = false,
   state,
@@ -116,6 +117,7 @@ export async function continueEngineStartup({
   event: IpcMainEvent;
   launchContext: EngineLaunchContext;
   onRuntimeSwitch: RuntimeSwitchHandler;
+  onResearchImageSwitch?: (event:IpcMainEvent,image:string)=>Promise<void>;
   safeEnv: NodeJS.ProcessEnv;
   skipImagePreparation?: boolean;
   state: EngineControllerState;
@@ -163,6 +165,7 @@ export async function continueEngineStartup({
       event,
       launchContext,
       onRuntimeSwitch,
+      onResearchImageSwitch,
     });
     state.activeCompanion = companion;
     emitEngineState(event, "READY", "http://127.0.0.1:8080/health");

@@ -111,6 +111,10 @@ export function connectNativeCasePicker(launch:{port:number;token:string},expect
 }
 
 let preparingResearchPath: string | null = null;
+export function isPreparingResearchCase(pathname:string) {
+  return preparingResearchPath===pathname;
+}
+
 export async function startPairedResearchCase(game:string,condition:NativeCaseId,mode:"visible"|"background"="visible",repeat=1) {
   if(preparingResearchPath) throw Error("Another research preparation is active.");
   preparingResearchPath=`/research/games/${game}/setup`;
@@ -127,7 +131,19 @@ async function requestPairedResearchCase(game:string,condition:NativeCaseId,mode
     method:"POST",credentials:"omit",redirect:"error",cache:"no-store",
     headers:{...engineControlAuthHeaders(),"Content-Type":"application/json"},body:JSON.stringify({game,condition,mode,repeat})
   },30000);
-  const response=await request();
+  let response=await request();
+  if(response.status===202) {
+    // Retry only after the desktop explicitly acknowledged runtime preparation.
+    // A lost initial start response is never retried, preventing duplicate captures.
+    const deadline=Date.now()+90_000;
+    for(;;) {
+      await new Promise(resolve=>setTimeout(resolve,1800));
+      if(Date.now()>deadline)throw Error("Research runtime preparation timed out.");
+      try {response=await request();}catch{continue;}
+      if(response.status===202)continue;
+      break;
+    }
+  }
   if(!response.ok)throw Error("Desktop research runner unavailable or actuator not ready.");
   const data=await response.json() as {launchUrl?:string;backgroundRunId?:string};
   if(mode==="background") {
