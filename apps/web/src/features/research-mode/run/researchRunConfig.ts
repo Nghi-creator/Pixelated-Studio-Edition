@@ -13,6 +13,8 @@ export type ResearchRunPhase = (typeof RESEARCH_RUN_PHASES)[number];
 
 export type ResearchRunConfig = {
   audioMuted: boolean;
+  /** Qualification-only control. Omitted from exported feature metadata. */
+  nativePresentationHoldMs?: 0 | 80;
   audioVolume: number;
   /** Legacy export compatibility only; new independent runs omit it. */
   coldStart?: boolean;
@@ -86,6 +88,7 @@ export function validateResearchRunConfig(value: unknown): string[] {
   if (!isRecord(value)) return ["Run configuration must be an object."];
 
   const errors: string[] = [];
+  if (value.nativePresentationHoldMs !== undefined && value.nativePresentationHoldMs !== 0 && value.nativePresentationHoldMs !== 80) errors.push("Unsupported native presentation hold.");
   if (value.schemaVersion !== RESEARCH_RUN_CONFIG_SCHEMA_VERSION) {
     errors.push("Unsupported run configuration schema version.");
   }
@@ -175,5 +178,6 @@ export function freshIndependentResearchRun(config: ResearchRunConfig): Research
   delete fresh.comparisonCaseId;
   delete fresh.interventionLabel;
   delete fresh.coldStart;
+  delete fresh.nativePresentationHoldMs;
   return fresh;
 }

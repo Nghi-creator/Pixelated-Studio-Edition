@@ -1,0 +1,108 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { createResearchRunBundleTar } from "../../../apps/web/src/features/player/research/researchRunBundle.ts";
+import { nativePlan, serveNativeAcquisition } from "./nativeRun.mjs";
+const catalog = { schema_version: "condition-catalog-v1", conditions: [{id:"normal_playback"},{id:"fixed_relay_delay"},{id:"client_delay_before_draw"}] };
+test("one supported case opens native research setup only on explicit execute", () => {
+ const plan = nativePlan(["--game","game","--case","normal_playback","--repeat","2"],catalog);
+ assert.equal(plan.execute,false);
+ assert.deepEqual(plan.cases,["normal_playback"]);
+ assert.equal(new URL(plan.url).searchParams.get("repeat"),"2");
+ assert.equal(nativePlan(["--game","game","--case","normal_playback","--execute"],catalog).execute,true);
+});
+test("sweep plan reports missing fault adapters and refuses unqualified acquisition", () => {
+ const plan=nativePlan(["--game","game","--sweep"],catalog);
+ assert.deepEqual(plan.cases,catalog.conditions.map(c=>c.id));
+ assert.deepEqual(plan.unsupported,["fixed_relay_delay","client_delay_before_draw"]);
+ assert.throws(()=>nativePlan(["--game","game","--sweep","--execute"],catalog),/not yet qualified/);
+ assert.throws(()=>nativePlan(["--game","game","--case","unknown"],catalog),/Unknown/);
+ assert.throws(()=>nativePlan(["--game","game","--case","normal_playback","--sweep"],catalog),/exactly one/);
+});
+
+
+test("local receiver rejects foreign origins and retains invalid evidence without accepting it", async () => {
+ const temp = await fs.mkdtemp(path.join(os.tmpdir(),"pixelated-native-test-"));
+ try {
+  const plan=nativePlan(["--game","game","--case","normal_playback","--url","http://127.0.0.1:5173"],catalog);
+  const output=path.join(temp,"capture");
+  const session=await serveNativeAcquisition(plan,output,{timeoutMs:5000});
+  const capability=new URLSearchParams(new URL(session.launchUrl).hash.slice(1)).get("native").split(".");
+  const url="http://127.0.0.1:"+capability[0];
+  const headers={Origin:plan.origin,Authorization:"Bearer "+capability[1]};
+  assert.equal((await fetch(url+"/ready",{headers:{...headers,Origin:"https://example.com"}})).status,403);
+  assert.equal((await fetch(url+"/ready",{headers:{...headers,Authorization:"Bearer invalid"}})).status,401);
+  assert.equal((await fetch(url+"/ready",{headers})).status,200);
+  const failed=assert.rejects(session.completed,/Capture rejected: browser: only 59 of 60 required samples/);
+  const body=createResearchRunBundleTar(["bundle-manifest.json","run-metadata.json","summary.json","stream-events.csv","stream-telemetry.csv","engine-telemetry.csv"].map(name=>({name,data:name==="bundle-manifest.json"?JSON.stringify({bundleType:"pixelated_research_run",schemaVersion:2,runId:"fixture"}):name==="summary.json"?JSON.stringify({runId:"fixture",validity:{isValid:false,reasons:["browser: only 59 of 60 required samples"]}}):name.endsWith(".json")?"{}":"header\n"})));
+  const response=await fetch(url+"/diagnostic",{method:"POST",headers:{...headers,"Content-Type":"application/x-tar","X-Research-Run-Id":"fixture","X-Research-Filename":"pixelated-research-bundle-fixture.tar","X-Research-Invalid-Reason":"browser: only 59 of 60 required samples"},body});
+  assert.equal(response.status,200);
+  assert.deepEqual(await fs.readFile(path.join(output,"invalid-pixelated-research-bundle-01.tar")),Buffer.from(body));
+  await failed;
+  const rejection=JSON.parse(await fs.readFile(path.join(output,"rejection.json"),"utf8"));
+  assert.equal(rejection.status,"capture_rejected");
+  assert.equal(rejection.runId,"fixture");
+  assert.equal(rejection.filename,"invalid-pixelated-research-bundle-01.tar");
+ } finally { await fs.rm(temp,{recursive:true,force:true}); }
+});
+
+
+test("accepted native TAR does not finish command until matching engine release acknowledgement", async () => {
+ const temp=await fs.mkdtemp(path.join(os.tmpdir(),"pixelated-native-valid-test-"));
+ try {
+  const plan=nativePlan(["--game","game","--case","normal_playback","--url","http://127.0.0.1:5173"],catalog);
+  const output=path.join(temp,"capture");
+  const runId="fixture-run",sessionId="fixture-session";
+  const manifest={bundleType:"pixelated_research_run",schemaVersion:2,runId,comparisonCaseId:runId,phase:"healthy",privacy:{sanitized:true},telemetrySources:{browser_webrtc:"supported",engine_runtime:"supported",encoder_pipeline:"supported"}};
+  const metadata={runId,sessionId,game:{id:"game"},streamProfile:{id:"balanced"},playerMode:"host",scenario:"localhost",runConfiguration:{warmupDurationMs:15000,recordingDurationMs:60000,phase:"healthy",streamProfileId:"balanced"}};
+  const now=new Date(0).toISOString();
+  const events=["captured_at,elapsed_ms,run_id,session_id,event,details_json",`${now},1000,${runId},${sessionId},first_non_black_frame,`,`${now},1001,${runId},${sessionId},research_warmup_started,`,`${now},16001,${runId},${sessionId},research_recording_started,`,`${now},76001,${runId},${sessionId},research_recording_completed,`].join("\n");
+  const tar=createResearchRunBundleTar([["bundle-manifest.json",JSON.stringify(manifest)],["run-metadata.json",JSON.stringify(metadata)],["summary.json",JSON.stringify({runId,sessionId,eventCount:4,validity:{isValid:true},recording:{durationMs:60000,sampleCount:60}})],["stream-events.csv",events],["stream-telemetry.csv","header\nfixture\n"],["engine-telemetry.csv","header\nfixture\n"]].map(([name,data])=>({name,data})));
+  const session=await serveNativeAcquisition(plan,output,{timeoutMs:5000});
+  const [port,token]=new URLSearchParams(new URL(session.launchUrl).hash.slice(1)).get("native").split(".");
+  const url="http://127.0.0.1:"+port;
+  const headers={Origin:plan.origin,Authorization:"Bearer "+token,"X-Research-Run-Id":runId};
+  const response=await fetch(url+"/tar",{method:"POST",headers:{...headers,"Content-Type":"application/x-tar","X-Research-Filename":"pixelated-research-bundle-fixture.tar"},body:tar});
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).filename,"pixelated-research-bundle-01.tar");
+  assert.deepEqual(await fs.readFile(path.join(output,"pixelated-research-bundle-01.tar")),Buffer.from(tar));
+  const pending=await Promise.race([session.completed.then(()=>false),new Promise(resolve=>setTimeout(()=>resolve(true),30))]);
+  assert.equal(pending,true);
+  assert.equal((await fetch(url+"/released",{method:"POST",headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify({released:true})})).status,200);
+  const result=await session.completed;
+  assert.equal(result.accepted,1);
+  assert.equal(result.released,1);
+  const receipt=JSON.parse(await fs.readFile(path.join(output,"case-01-receipt.json"),"utf8"));
+  assert.equal(receipt.runId,runId);
+  assert.equal(receipt.filename,"pixelated-research-bundle-01.tar");
+ } finally { await fs.rm(temp,{recursive:true,force:true}); }
+});
+
+test("mixed qualification list expands ordered cases and blocks unsupported ones", () => {
+ const plan=nativePlan(["--game","game","--cases","normal_playback,client_delay_before_draw","--repeat","2","--qualify","--execute"],catalog);
+ assert.deepEqual(plan.runs.map(r=>[r.condition,r.repetition,r.phase,r.presentationHoldMs]),[
+ ["normal_playback",1,"healthy",0],["normal_playback",2,"healthy",0],
+ ["client_delay_before_draw",1,"degraded",80],["client_delay_before_draw",2,"degraded",80]]);
+ assert.throws(()=>nativePlan(["--game","game","--cases","normal_playback,fixed_relay_delay","--qualify","--execute"],catalog),/not yet qualified/);
+ assert.throws(()=>nativePlan(["--game","game","--cases","normal_playback,normal_playback"],catalog),/Duplicate case/);
+});
+
+
+test("receiver rejects arbitrary payloads and unsafe filenames before writing", async () => {
+ const temp=await fs.mkdtemp(path.join(os.tmpdir(),"pixelated-native-security-test-"));
+ try {
+  const plan=nativePlan(["--game","game","--case","normal_playback","--url","http://127.0.0.1:5173"],catalog);
+  const output=path.join(temp,"capture");
+  const session=await serveNativeAcquisition(plan,output,{timeoutMs:5000});
+  const [port,token]=new URLSearchParams(new URL(session.launchUrl).hash.slice(1)).get("native").split(".");
+  const url="http://127.0.0.1:"+port;
+  const headers={Origin:plan.origin,Authorization:"Bearer "+token,"X-Research-Run-Id":"fixture","Content-Type":"application/x-tar"};
+  assert.equal((await fetch(url+"/diagnostic",{method:"POST",headers:{...headers,"X-Research-Filename":"../escape.tar"},body:Buffer.alloc(2048,42)})).status,400);
+  const failed=assert.rejects(session.completed,/Native TAR did not validate/);
+  assert.equal((await fetch(url+"/diagnostic",{method:"POST",headers:{...headers,"X-Research-Filename":"pixelated-research-bundle-fixture.tar"},body:Buffer.alloc(2048,42)})).status,422);
+  await failed;
+  assert.deepEqual(await fs.readdir(output),[]);
+ } finally { await fs.rm(temp,{recursive:true,force:true}); }
+});

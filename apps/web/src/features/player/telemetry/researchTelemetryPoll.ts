@@ -2,14 +2,21 @@
 // retains its native timestamp and identity; the caller checks continuity.
 const RETRY_BUDGET_MS = 250;
 const POLL_INTERVAL_MS = 1_000;
+// The engine allows 20 authenticated reads per 10s; 600ms leaves retry headroom.
+export const FORMAL_RESEARCH_POLL_INTERVAL_MS = 600;
+
+export function isRecoverableFormalPollFailure(error: unknown) {
+  // Rate-limited requests are diagnostics; do not retry them immediately.
+  return isTransientReadFailure(error) || (error instanceof ResearchTelemetryHttpError && error.status === 429);
+}
 
 export class ResearchTelemetryHttpError extends Error {
   readonly status: number;
   constructor(status: number) { super(`Engine telemetry HTTP ${status}`); this.status = status; }
 }
 
-function isTransientReadFailure(error: unknown) {
-  return error instanceof TypeError || (error instanceof ResearchTelemetryHttpError &&
+export function isTransientReadFailure(error: unknown) {
+  return error instanceof TypeError || (error instanceof Error && error.name === "EngineRequestTimeoutError") || (error instanceof ResearchTelemetryHttpError &&
     [408, 500, 502, 503, 504].includes(error.status));
 }
 
@@ -60,4 +67,13 @@ export async function drainResearchTelemetryRead({
 
 export function isInResearchRecording(capturedAtMs: number, startMs: number, endMs: number) {
   return Number.isFinite(capturedAtMs) && startMs <= capturedAtMs && capturedAtMs < endMs;
+}
+
+// For formal passive captures the native sequence, not the HTTP poll, identifies
+// a measurement. A repeated cache read is not another measurement or a loss.
+export function classifyFormalSnapshot({ previousCapturedAt, previousSequence, capturedAt, sequence }: Parameters<typeof isRecoveredSnapshotContinuous>[0]) {
+  if (sequence === undefined || !Number.isSafeInteger(sequence) || sequence < 1) return "invalid";
+  if (previousCapturedAt === capturedAt) return previousSequence === sequence ? "duplicate" : "invalid";
+  if (!previousCapturedAt) return "accept";
+  return previousSequence !== undefined && isRecoveredSnapshotContinuous({ previousCapturedAt, previousSequence, capturedAt, sequence }) ? "accept" : "invalid";
 }

@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useMemo } from "react";
+import { useLocation, useNavigate, useParams } from "react-router";
 import { PlayerExperience } from "../../features/player/components/shell/PlayerExperience";
 import type { PlayerExperience as PlayerExperienceKind } from "../../features/research-mode/navigation/researchRoutes";
 import type { ResearchRunConfig } from "../../features/research-mode/run/researchRunConfig";
@@ -11,10 +11,14 @@ export default function Player({
   experience?: PlayerExperienceKind;
 }) {
   const { id } = useParams<{ id: string }>();
-  const [researchConfig] = useState<ResearchRunConfig | null>(() =>
+  const location = useLocation();
+  const researchConfig = useMemo<ResearchRunConfig | null>(() =>
     experience === "research"
       ? readActiveResearchRun(window.sessionStorage, id)
       : null,
+    // Each explicit navigation installs the next independent run configuration.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [experience, id, location.key],
   );
 
   if (experience === "research" && !researchConfig) {
@@ -23,6 +27,7 @@ export default function Player({
 
   return (
     <PlayerExperience
+      key={researchConfig?.runId ?? id}
       experience={experience}
       gameId={id}
       researchConfig={researchConfig}

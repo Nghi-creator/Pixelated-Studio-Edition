@@ -27,7 +27,7 @@ class CameraStartupTests(unittest.TestCase):
             camera = runpy.run_path(str(RUNTIME / "camera.py"))
             imports = {name for name in sys.modules if name.startswith("research.live_probe_control")}
         socket.Client.return_value.connect.assert_called_once()
-        media.GLib.timeout_add_seconds.assert_called_once_with(1, camera["publish_encoder_telemetry"])
+        media.GLib.timeout_add.assert_any_call(900, camera["publish_encoder_telemetry"])
         return camera, imports
 
     def test_default_boot_records_telemetry_without_control_imports(self):

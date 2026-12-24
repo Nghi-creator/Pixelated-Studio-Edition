@@ -1,3 +1,4 @@
+import type { ResearchRunEventName } from "../../research/researchRunEvents";
 import type { HealthyRecorderCallbacks } from "../../research/healthyRecorderCallbacks";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { engineAuthHeaders } from "../../../../lib/engine/engineAuth";
@@ -12,12 +13,14 @@ import {
   type EngineResearchTelemetrySample,
 } from "../../telemetry/engineResearchTelemetry";
 
-import { drainResearchTelemetryRead, isInResearchRecording, isRecoveredSnapshotContinuous, readResearchTelemetryWithRetry, ResearchTelemetryHttpError } from "../../telemetry/researchTelemetryPoll";
+import { classifyFormalSnapshot, drainResearchTelemetryRead, isInResearchRecording, isRecoverableFormalPollFailure, FORMAL_RESEARCH_POLL_INTERVAL_MS, isRecoveredSnapshotContinuous, readResearchTelemetryWithRetry, ResearchTelemetryHttpError } from "../../telemetry/researchTelemetryPoll";
 
 const POLL_INTERVAL_MS = 1_000;
 
 export function useEngineResearchTelemetryRecording({
   healthyRecorder,
+  formalPassive = false,
+  recordEvent,
   enabled,
   gameId,
   isRecording,
@@ -27,6 +30,8 @@ export function useEngineResearchTelemetryRecording({
   sessionId,
 }: {
   healthyRecorder?: HealthyRecorderCallbacks;
+  formalPassive?: boolean;
+  recordEvent?: (name: ResearchRunEventName, details?: Record<string, unknown>) => void;
   enabled: boolean;
   gameId: string;
   isRecording: boolean;
@@ -100,7 +105,14 @@ export function useEngineResearchTelemetryRecording({
         if (endMs !== null && !isInResearchRecording(Date.parse(parsed.capturedAt), recordingStartedAt, endMs)) return;
         // A retry is accepted only when it actually recovers the missing snapshot.
         // Never turn a duplicate, skipped sequence, or pre-recording snapshot into success.
-        if (retried && (Date.parse(parsed.capturedAt) < recordingStartedAt ||
+        if (formalPassive && !healthyRecorder) {
+          const classification = classifyFormalSnapshot({ previousCapturedAt: lastCapturedAt,
+            previousSequence: lastSampleSequence, capturedAt: parsed.capturedAt, sequence: parsed.sampleSequence });
+          if (retried) recordEvent?.("research_telemetry_read_retried", { disposition: classification });
+          if (classification === "duplicate") return;
+          if (classification === "invalid") throw new Error("Native engine snapshot sequence is missing or discontinuous");
+        }
+        if ((!formalPassive || healthyRecorder) && retried && (Date.parse(parsed.capturedAt) < recordingStartedAt ||
           parsed.capturedAt === lastCapturedAt ||
           !isRecoveredSnapshotContinuous({ previousCapturedAt: lastCapturedAt,
             previousSequence: lastSampleSequence, capturedAt: parsed.capturedAt,
@@ -131,6 +143,14 @@ export function useEngineResearchTelemetryRecording({
         if (finishOriginal) healthyRecorder?.invalidate();
         const capturedAtMs = Date.now();
         if (endMs !== null && capturedAtMs >= endMs) return;
+        // A transient transport failure is not a sampled measurement. Preserve
+        // it as an event; native sequence and fixed-window coverage still must pass.
+        if (formalPassive && !healthyRecorder) {
+          recordEvent?.("research_telemetry_read_failed", {
+            code: error instanceof ResearchTelemetryHttpError ? error.status : error instanceof TypeError ? "network" : error instanceof Error && error.name === "EngineRequestTimeoutError" ? "timeout" : "invalid_response",
+          });
+          if (isRecoverableFormalPollFailure(error)) return;
+        }
         append(
           createUnavailableEngineTelemetrySamples({
             capturedAt: new Date(capturedAtMs).toISOString(),
@@ -158,7 +178,7 @@ export function useEngineResearchTelemetryRecording({
     launchPoll();
     const intervalId = window.setInterval(() => {
       if (endMs === null || Date.now() < endMs) launchPoll();
-    }, endMs === null || healthyRecorder ? POLL_INTERVAL_MS : POLL_INTERVAL_MS / 2);
+    }, endMs === null || healthyRecorder ? POLL_INTERVAL_MS : formalPassive ? FORMAL_RESEARCH_POLL_INTERVAL_MS : POLL_INTERVAL_MS / 2);
     const drain = () => drainResearchTelemetryRead({
       stopScheduling: () => window.clearInterval(intervalId),
       pending,
@@ -171,7 +191,7 @@ export function useEngineResearchTelemetryRecording({
       if (drainRef.current === drain) drainRef.current = null;
       window.clearInterval(intervalId);
     };
-  }, [buffer, enabled, gameId, healthyRecorder, isRecording, runId, sessionId, sharedStartMs, durationMs]);
+  }, [buffer, enabled, gameId, healthyRecorder, isRecording, runId, sessionId, sharedStartMs, durationMs, formalPassive, recordEvent]);
 
   const getSnapshot = useCallback(() => buffer.snapshot, [buffer]);
 

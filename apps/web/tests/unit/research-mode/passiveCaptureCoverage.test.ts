@@ -24,3 +24,14 @@ test("missing final row or clustered samples remain invalid", () => {
   assert.match(passiveCaptureCoverageError(clustered, start)!, /window counts/);
   assert.match(passiveCaptureCoverageError([...times(), start + 60000], start)!, /outside/);
 });
+
+
+// The 950ms acquisition cadence creates margin for phase offset and normal
+// timer jitter without changing the strict six fixed windows or row counts.
+test("950ms cadence tolerates all phase offsets without relaxing coverage", () => {
+  for (let offset = 0; offset < 950; offset += 25) {
+    const samples = [];
+    for (let elapsed = offset; elapsed < 60000; elapsed += 950) samples.push(start + elapsed);
+    assert.equal(passiveCaptureCoverageError(samples, start), null);
+  }
+});

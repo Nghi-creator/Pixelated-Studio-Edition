@@ -55,7 +55,8 @@ export function useStreamTelemetryRecording({
 
   useEffect(() => {
     if (!isRecordingCsv || recordingStartedAt === null) return;
-    const updatedAt = telemetry.lastUpdatedAt;
+    // A connection-state event is not a fresh getStats observation.
+    const updatedAt = recordingEndRef.current !== null ? telemetry.lastStatsSampleAt ?? null : telemetry.lastUpdatedAt;
     if (updatedAt === null) return;
 
     const sampleTimer = window.setTimeout(() => {
@@ -122,6 +123,7 @@ export function useStreamTelemetryRecording({
     telemetry.keyFramesDecoded,
     telemetry.lastEngineError,
     telemetry.lastUpdatedAt,
+    telemetry.lastStatsSampleAt,
     telemetry.packetsLost,
     telemetry.roundTripTimeMs,
     gameId,

@@ -59,7 +59,7 @@ export function validateExport({ manifest, metadata, summary, events, expected }
   // New independent runs use runId for the retained v2 manifest field.
   // The old attempt ID remains readable in previously recorded engineering bundles.
   assert(manifest.comparisonCaseId === expected.runId || manifest.comparisonCaseId === expected.attemptId, "Manifest identity mismatch");
-  assert.equal(manifest.phase, "healthy");
+  assert.equal(manifest.phase, expected.phase || "healthy");
   assert.equal(manifest.privacy?.sanitized, true);
   assert.equal(metadata.runId, expected.runId);
   assert.equal(metadata.game?.id, expected.game);
@@ -71,7 +71,7 @@ export function validateExport({ manifest, metadata, summary, events, expected }
   if (metadata.runConfiguration?.interventionLabel !== undefined) {
     assert.equal(metadata.runConfiguration.interventionLabel, "none");
   }
-  assert.equal(metadata.runConfiguration?.phase, "healthy");
+  assert.equal(metadata.runConfiguration?.phase, expected.phase || "healthy");
   assert.equal(metadata.runConfiguration?.streamProfileId, expected.profile);
   assert(typeof metadata.sessionId === "string" && metadata.sessionId.length > 0);
   assert.equal(summary.runId, expected.runId);
@@ -104,11 +104,15 @@ export function validateExport({ manifest, metadata, summary, events, expected }
   const start = one("research_recording_started");
   const end = one("research_recording_completed");
   assert(first <= warmup && warmup <= start && start <= end, "Event order invalid");
-  assert(start - warmup >= 14_900 && start - warmup <= 17_000, "Warm-up timing invalid");
-  assert(end - start >= 59_900 && end - start <= 67_000, "Recording timing invalid");
+  assert(start - warmup >= (expected.strictNative ? 15_000 : 14_900) && start - warmup <= (expected.strictNative ? 16_500 : 17_000), "Warm-up timing invalid");
+  assert(end - start >= (expected.strictNative ? 60_000 : 59_900) && end - start <= 67_000, "Recording timing invalid");
+  if (expected.strictNative) {
+    assert.equal(summary.eventCount, rows.filter(row=>row.sessionId===metadata.sessionId).length, "Summary event count mismatch");
+    assert.equal(summary.validity?.isValid,true,"Producer capture invalid");
+  }
   assert(!rows.some(row => ["research_run_cancelled", "research_run_invalidated", "connection_failed",
     "connection_disconnected"].includes(row.name)), "Run has invalidation or disconnect evidence");
-  return { runId: expected.runId, sampleCount: summary.recording.sampleCount,
+  return { runId: expected.runId, sessionId: metadata.sessionId, sampleCount: summary.recording.sampleCount,
     durationMs: end - start, sourceSupport: manifest.telemetrySources };
 }
 

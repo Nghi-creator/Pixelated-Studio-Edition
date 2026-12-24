@@ -367,3 +367,9 @@ test("research run summary filenames are filesystem-safe", () => {
     "pixelated-research-summary-Beat-Beast-edge-study-edge-run-1-2026-07-04T02-04-04-000Z.json",
   );
 });
+
+test("summary counts only final session events after a pre-recording retry", () => {
+  const summary=createResearchRunSummary({runId:"edge-run-1",sessionId:"session-1",samples:[baseSample],
+    events:[{...event("backend_session_requested",0),sessionId:"abandoned"},{...event("retry_started",100),sessionId:"abandoned"},event("research_recording_started",1000),event("research_recording_completed",61000)]});
+  assert.equal(summary.eventCount,2);
+});

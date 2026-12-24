@@ -16,6 +16,7 @@ export type WebRTCTelemetry = {
   connectionState: RTCPeerConnectionState;
   lastEngineError: string | null;
   lastUpdatedAt: number | null;
+  lastStatsSampleAt?: number | null;
 };
 
 export const INITIAL_WEBRTC_TELEMETRY: WebRTCTelemetry = {
@@ -36,6 +37,7 @@ export const INITIAL_WEBRTC_TELEMETRY: WebRTCTelemetry = {
   connectionState: "new",
   lastEngineError: null,
   lastUpdatedAt: null,
+  lastStatsSampleAt: null,
 };
 
 import {
@@ -44,9 +46,12 @@ import {
   type WebRTCStatsRecord,
 } from "./webrtcStatsParser.ts";
 
+export const FORMAL_RESEARCH_POLL_INTERVAL_MS = 950;
+
 export const startWebRTCTelemetry = (
   peerConnection: RTCPeerConnection,
   onTelemetry: (telemetry: Partial<WebRTCTelemetry>) => void,
+  formalResearch = false,
 ) => {
   let parserState = createWebRTCStatsParserState();
   let pollInFlight = false;
@@ -78,11 +83,13 @@ export const startWebRTCTelemetry = (
     const parsed = parseWebRTCStats(reports, parserState);
     parserState = parsed.state;
 
+    const sampledAt = Date.now();
     onTelemetry({
       ...parsed.metrics,
       iceConnectionState: peerConnection.iceConnectionState,
       connectionState: peerConnection.connectionState,
-      lastUpdatedAt: Date.now(),
+      lastUpdatedAt: sampledAt,
+      lastStatsSampleAt: sampledAt,
     });
   };
 
@@ -99,7 +106,7 @@ export const startWebRTCTelemetry = (
         console.error("[WebRTC] Failed to collect stream telemetry:", err);
       }
     });
-  }, 1000);
+  }, formalResearch ? FORMAL_RESEARCH_POLL_INTERVAL_MS : 1000);
 
   return () => {
     stopped = true;

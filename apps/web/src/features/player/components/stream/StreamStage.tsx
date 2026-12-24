@@ -16,6 +16,8 @@ type StreamStageProps = {
   status: WebRTCStatus;
   telemetry: WebRTCTelemetry;
   videoRef: RefObject<HTMLVideoElement | null>;
+  presentationCanvasRef?: RefObject<HTMLCanvasElement | null>;
+  showPresentationCanvas?: boolean;
 };
 
 export function StreamStage({
@@ -30,6 +32,8 @@ export function StreamStage({
   status,
   telemetry,
   videoRef,
+  presentationCanvasRef,
+  showPresentationCanvas = false,
 }: StreamStageProps) {
   const errorMessage = blockedMessage || telemetry.lastEngineError;
   const isBlocked = Boolean(blockedMessage);
@@ -85,7 +89,8 @@ export function StreamStage({
             fallbackActive ? "opacity-0" : ""
           }`}
         />
-        <FallbackFrameCanvas active={fallbackActive} />
+        {presentationCanvasRef && <canvas ref={presentationCanvasRef} aria-hidden="true" className={`absolute inset-0 h-full w-full object-contain bg-black ${showPresentationCanvas ? "" : "invisible"}`} />}
+        <FallbackFrameCanvas active={fallbackActive && !showPresentationCanvas} />
       </div>
     </div>
   );
