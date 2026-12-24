@@ -61,6 +61,63 @@ function validateNativeArchive(data) {
   throw new Error("Missing native archive terminator");
 }
 
+const docker = "/Applications/Docker.app/Contents/Resources/bin/docker";
+const hostCondition = "host_frame_production_slowdown";
+const hostImage = "pixelated-research:host-frame-production";
+const hostWitnessPath = "/tmp/research-publication.csv";
+
+// This is evidence from the actual synchronous emulator publication callback,
+// not the browser's measured FPS. Preserve both source clocks and sequence.
+export function verifyHostPublicationWindows(csv, recordingStart) {
+  assert(Number.isFinite(recordingStart), "Missing recording start");
+  const lines = csv.trim().split("\n");
+  assert(lines.length >= 1200 && lines.length <= 6000, "Unexpected publication witness length");
+  const frames = lines.map((line, index) => {
+    const m = /^(\d{19}),(\d{10,20}),(\d{1,4})$/.exec(line);
+    assert(m && Number(m[3]) === index + 1, "Invalid publication witness sequence");
+    return {wall: Number(BigInt(m[1])/1000000n), mono: BigInt(m[2])};
+  });
+  for (let i=1;i<frames.length;i++) {
+    assert(frames[i].wall >= frames[i-1].wall && frames[i].mono > frames[i-1].mono, "Non-monotonic publication witness");
+  }
+  return Array.from({length:6},(_,index)=>{
+    const start = recordingStart + index * 10000;
+    const selected = frames.filter(frame=>frame.wall>=start && frame.wall<start+10000);
+    assert(selected.length>=200 && selected.length<=310, "Host publication cadence outside 20–31 fps envelope");
+    const gaps = selected.slice(1).map((frame,i)=>Number(frame.mono-selected[i].mono)/1e6).sort((a,b)=>a-b);
+    const median = gaps[Math.floor(gaps.length/2)];
+    assert(median>=32 && median<=49 && gaps.at(-1)<=250, "Host cadence witness failed");
+    assert(selected[0].wall-start<=250 && start+10000-selected.at(-1).wall<=250, "Host witness does not span window");
+    return {start,frames:selected.length,medianGapMs:median,minGapMs:gaps[0],maxGapMs:gaps.at(-1)};
+  });
+}
+function hostEngineStatus() {
+  // Authentication stays inside the running container; return only session state.
+  const script = 'fetch("http://127.0.0.1:8080/health",{headers:{"x-engine-token":process.env.PIXELATED_ENGINE_TOKEN}}).then(r=>r.json()).then(d=>{const s=d.checks?.runtime;if(!s)throw Error("Missing runtime");console.log(JSON.stringify({activeSessionId:s.activeSessionId,retroarchRunning:s.retroarchRunning,cameraRunning:s.cameraRunning}))})';
+  return JSON.parse(execFileSync(docker, ["exec","pixelated-node","node","-e",script],{encoding:"utf8",timeout:5000}));
+}
+function verifyHostRuntime() {
+  const options={encoding:"utf8",timeout:5000};
+  const expected=execFileSync(docker,["image","inspect","--format","{{.Id}}",hostImage],options).trim();
+  const actual=execFileSync(docker,["inspect","--format","{{.Image}}","pixelated-node"],options).trim();
+  assert(/^sha256:[a-f0-9]{64}$/.test(expected) && actual===expected,"Start the dedicated host-publication research image first");
+  execFileSync(docker,["exec","pixelated-node","grep","-aFq",hostWitnessPath,"/cores/mgba_libretro.so"],options);
+  execFileSync(docker,["exec","pixelated-node","grep","-Fq","RESEARCH_TELEMETRY_SAMPLE_INTERVAL_MS = 950","/app/dist/src/telemetry/researchTelemetrySnapshot.js"],options);
+  const state=hostEngineStatus();
+  assert(!state.activeSessionId && !state.retroarchRunning && !state.cameraRunning,"Engine must be idle before host qualification");
+  execFileSync(docker,["exec","pixelated-node","test","!","-e",hostWitnessPath],options);
+  return {
+    async witness(sessionId, start) {
+      const status=hostEngineStatus();
+      assert(status.activeSessionId===sessionId && status.retroarchRunning && status.cameraRunning,"Host witness session mismatch");
+      const csv=execFileSync(docker,["exec","pixelated-node","cat",hostWitnessPath],{...options,maxBuffer:1024*1024});
+      const windows=verifyHostPublicationWindows(csv,start);
+      assert.equal(hostEngineStatus().activeSessionId,sessionId,"Host witness session changed");
+      return {csv,windows,imageId:actual};
+    }
+  };
+}
+
 const origins = new Set(["https://pixelated-studio-edition.vercel.app", "http://127.0.0.1:5173", "http://localhost:5173"]);
 export function nativePlan(args, catalog) {
   const { values } = parseArgs({ args, options: {
@@ -91,6 +148,9 @@ export function nativePlan(args, catalog) {
   if (values.qualify && ["fixed_relay_delay","variable_path_delay","sender_queue_buildup"].includes(values.case) && repeat === 1 && values.url === "http://127.0.0.1:5173") {
     adapters.set(values.case, { phase:"degraded", presentationHoldMs:0, relayMode:values.case });
   }
+  if (values.qualify && values.case === hostCondition && repeat === 1 && values.url === "http://127.0.0.1:5173") {
+    adapters.set(hostCondition, {phase:"degraded"});
+  }
   const unsupported = cases.filter(id => !adapters.has(id));
   if (values.execute) assert.equal(unsupported.length, 0, `Cannot execute: real fault controls are not yet qualified for ${unsupported.join(", ")}`);
   const runs = cases.flatMap(condition => Array.from({length:repeat},(_,index)=>({
@@ -104,8 +164,9 @@ export function nativePlan(args, catalog) {
 // The command opens a one-use loopback capability. The browser's real native
 // TAR bytes are received into a newly allocated directory; no file picker,
  // browser data access, credentials, or arbitrary destination paths.
-export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 * plan.runs.length, relay } = {}) {
+export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 * plan.runs.length, relay, host } = {}) {
   assert.equal(plan.runs[0]?.relayMode, relay?.mode);
+  assert.equal(plan.runs[0]?.condition === hostCondition, Boolean(host), "Missing isolated host actuator");
   output = path.resolve(output);
   await fs.mkdir(output, { mode: 0o700 });
   const outputRoot = await fs.realpath(output);
@@ -247,6 +308,12 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
         await fs.writeFile(path.join(outputRoot,"relay-windows.json"),
           JSON.stringify({runId:manifest.runId,sessionId:result.sessionId,windows},null,2), {flag:"wx",mode:0o600});
       }
+      if (host) {
+        const evidence = await host.witness(result.sessionId,result.recordingStart);
+        await fs.writeFile(path.join(outputRoot,"host-publication.csv"),evidence.csv,{flag:"wx",mode:0o600});
+        await fs.writeFile(path.join(outputRoot,"host-publication-windows.json"),
+          JSON.stringify({runId:manifest.runId,sessionId:result.sessionId,imageId:evidence.imageId,windows:evidence.windows},null,2),{flag:"wx",mode:0o600});
+      }
       assert.equal(result.sha256, digest);
       assert(!sessions.has(result.sessionId), "Engine session identity reused across cases");
       sessions.add(result.sessionId); names.add(runId); accepted++; awaitingRelease = runId;
@@ -311,11 +378,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
       if (plan.execute) {
         assert(process.platform === "darwin", "Native launcher currently supports macOS");
         const output = path.join(repo, "local", "acquisitions", "native-" + new Date().toISOString().replace(/[:.]/g,"-") + "-" + randomBytes(4).toString("hex"));
+        const host = plan.runs[0].condition === hostCondition ? verifyHostRuntime() : undefined;
         const mode = plan.runs[0].relayMode;
         const relay = mode ? await launchNativeRelay(mode) : undefined;
         let session;
         try {
-          session = await serveNativeAcquisition(plan, output, {relay, ...(relay ? {timeoutMs:240000} : {})});
+          session = await serveNativeAcquisition(plan, output, {relay, host, ...(relay || host ? {timeoutMs:240000} : {})});
           openNativeResearch(plan, session.launchUrl);
           console.log("Waiting for the native browser to capture and save. Output: " + path.relative(repo, output));
           console.log(JSON.stringify(await session.completed));

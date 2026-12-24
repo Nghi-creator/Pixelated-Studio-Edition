@@ -42,6 +42,7 @@ export function isNativeCaseRun(run: unknown): run is NativeCaseRun {
   if (!Number.isInteger(value.repetition) || value.repetition! < 1 || value.repetition! > 8) return false;
   if (value.relayMode !== undefined) return ["fixed_relay_delay","variable_path_delay","sender_queue_buildup"].includes(value.relayMode) &&
     value.condition === value.relayMode && value.phase === "degraded" && value.presentationHoldMs === 0 && value.repetition === 1;
+  if (value.condition === "host_frame_production_slowdown") return value.phase === "degraded" && value.presentationHoldMs === undefined && value.repetition === 1;
   if (value.condition === "normal_playback") return value.phase === "healthy" && (value.presentationHoldMs === undefined || value.presentationHoldMs === 0);
   if (value.condition === "client_delay_before_draw") return value.phase === "degraded" && value.presentationHoldMs === 80;
   return false;

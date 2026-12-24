@@ -20,6 +20,8 @@ export async function connectNativeResearchDestination(launch: { port: number; t
   if (!ready.ok) throw new Error("Local acquisition receiver not available.");
   const proof = await ready.json() as { relayPort?:number; ok?: boolean; repeat?: number; game?: string; runs?: NativeCaseRun[] };
   if (proof.ok !== true || !Number.isInteger(proof.repeat) || !proof.game || (!Array.isArray(proof.runs) || !proof.runs.length || proof.runs.length > 56 || !proof.runs.every(isNativeCaseRun))) throw new Error("Invalid local acquisition plan.");
+  if (proof.runs.some(run=>run.condition === "host_frame_production_slowdown") &&
+      (location.origin !== "http://127.0.0.1:5173" || proof.runs.length !== 1)) throw Error("Invalid local host qualification");
   const port = proof.relayPort;
   if (proof.runs.some(run=>run.relayMode) && (location.origin !== "http://127.0.0.1:5173" ||
     !Number.isInteger(port) || port! < 1024 || port! > 65535)) throw Error("Invalid local relay");

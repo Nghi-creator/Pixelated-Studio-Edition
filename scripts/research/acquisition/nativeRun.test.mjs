@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createResearchRunBundleTar } from "../../../apps/web/src/features/player/research/researchRunBundle.ts";
-import { nativePlan, serveNativeAcquisition } from "./nativeRun.mjs";
+import { nativePlan, serveNativeAcquisition, verifyHostPublicationWindows } from "./nativeRun.mjs";
 const catalog = { schema_version: "condition-catalog-v1", conditions: [{id:"normal_playback"},{id:"fixed_relay_delay"},{id:"client_delay_before_draw"}] };
 test("one supported case opens native research setup only on explicit execute", () => {
  const plan = nativePlan(["--game","game","--case","normal_playback","--repeat","2"],catalog);
@@ -137,4 +137,18 @@ test("explicit Chrome tab reuse is local and rejects invalid identifiers", () =>
   const args=["--game","game","--case","normal_playback","--reuse-tab","156909327"];
   assert.equal(nativePlan(args,catalog).reuseTab,"156909327");
   assert.throws(()=>nativePlan([...args.slice(0,-1),"1; quit"],catalog),/Invalid Chrome research tab ID/);
+});
+
+test("host qualification is local, single-case, explicit and physically witnessed", () => {
+ const hostCatalog={...catalog,conditions:[...catalog.conditions,{id:"host_frame_production_slowdown"}]};
+ const args=["--game","game","--case","host_frame_production_slowdown","--qualify","--execute"];
+ assert.throws(()=>nativePlan(args,hostCatalog),/not yet qualified/);
+ assert.equal(nativePlan([...args,"--url","http://127.0.0.1:5173"],hostCatalog).runs[0].phase,"degraded");
+ assert.throws(()=>nativePlan([...args,"--url","http://127.0.0.1:5173","--repeat","2"],hostCatalog),/not yet qualified/);
+ const start=1798110000000;
+ const witness=(gap,count)=>Array.from({length:count},(_,i)=>
+   [BigInt(start)*1000000n+BigInt(i)*gap,100000000000n+BigInt(i)*gap,i+1].join(",")).join("\n");
+ assert.equal(verifyHostPublicationWindows(witness(33333334n,1801),start).length,6);
+ assert.throws(()=>verifyHostPublicationWindows(witness(16666667n,3601),start),/cadence/);
+ assert.throws(()=>verifyHostPublicationWindows(witness(33333334n,1200),start));
 });
