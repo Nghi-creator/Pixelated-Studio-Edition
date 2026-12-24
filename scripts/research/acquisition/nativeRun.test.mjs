@@ -106,3 +106,28 @@ test("receiver rejects arbitrary payloads and unsafe filenames before writing", 
   assert.deepEqual(await fs.readdir(output),[]);
  } finally { await fs.rm(temp,{recursive:true,force:true}); }
 });
+
+test("fixed relay can only enter a single explicitly requested engineering trial", () => {
+  const args = ["--url","http://127.0.0.1:5173","--game","game","--case","fixed_relay_delay","--qualify","--execute"];
+  assert.throws(()=>nativePlan([...args,"--repeat","2"],catalog));
+  assert.throws(()=>nativePlan(args.filter(arg=>arg!=="--qualify"),catalog));
+  assert.equal(nativePlan(args,catalog).runs[0].relayMode,"fixed_relay_delay");
+});
+
+test("relay setup diagnostics retain only known stages without signaling payloads", async t => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(),"pixelated-signaling-test-"));
+  const output = path.join(temp,"capture");
+  const plan = nativePlan(["--url","http://127.0.0.1:5173","--game","game","--case","fixed_relay_delay","--qualify"],catalog);
+  const session = await serveNativeAcquisition(plan,output,{relay:{mode:"fixed_relay_delay"}});
+  t.after(async()=>{session.close();await session.completed.catch(()=>{});await fs.rm(temp,{recursive:true,force:true});});
+  const [port,token] = new URLSearchParams(new URL(session.launchUrl).hash.slice(1)).get("native").split(".");
+  const post = stage => fetch("http://127.0.0.1:"+port+"/relay-stage",{
+    method:"POST", headers:{Origin:plan.origin, Authorization:"Bearer "+token},
+    body:JSON.stringify({stage,sdp:"unexpected"}),
+  });
+  assert.equal((await post("offer_sent")).status,200);
+  assert.equal((await post("arbitrary")).status,422);
+  const trace = JSON.parse(await fs.readFile(path.join(output,"relay-stages.jsonl"),"utf8"));
+  assert.deepEqual(Object.keys(trace).sort(),["receivedAt","stage"]);
+  assert.equal(trace.stage,"offer_sent");
+});

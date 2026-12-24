@@ -80,6 +80,7 @@ export async function initializeWebRTCPeerSession({
 
   runtime.pc = createEnginePeerConnection({
     iceServers: runtime.iceServersForSession,
+    relayOnly: Boolean(params.options.researchRelay),
     peerId: config.peerId,
     socket: runtime.socket,
     sessionId: params.sessionId,

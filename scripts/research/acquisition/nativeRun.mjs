@@ -6,6 +6,8 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import http from "node:http";
 import { randomBytes, createHash } from "node:crypto";
+import { launchNativeRelay } from "./nativeRelaySidecar.mjs";
+import { verifyRelayWindows } from "./nativeRelay.mjs";
 import { inspectTar } from "./passiveRun.mjs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -85,6 +87,9 @@ export function nativePlan(args, catalog) {
     ["normal_playback", {phase:"healthy", ...(values.qualify ? {presentationHoldMs:0} : {})}],
     ...(values.qualify ? [["client_delay_before_draw", {phase:"degraded",presentationHoldMs:80}]] : []),
   ]);
+  if (values.qualify && values.case === "fixed_relay_delay" && repeat === 1 && values.url === "http://127.0.0.1:5173") {
+    adapters.set(values.case, { phase:"degraded", presentationHoldMs:0, relayMode:values.case });
+  }
   const unsupported = cases.filter(id => !adapters.has(id));
   if (values.execute) assert.equal(unsupported.length, 0, `Cannot execute: real fault controls are not yet qualified for ${unsupported.join(", ")}`);
   const runs = cases.flatMap(condition => Array.from({length:repeat},(_,index)=>({
@@ -98,7 +103,8 @@ export function nativePlan(args, catalog) {
 // The command opens a one-use loopback capability. The browser's real native
 // TAR bytes are received into a newly allocated directory; no file picker,
  // browser data access, credentials, or arbitrary destination paths.
-export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 * plan.runs.length } = {}) {
+export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 * plan.runs.length, relay } = {}) {
+  assert.equal(plan.runs[0]?.relayMode, relay?.mode);
   output = path.resolve(output);
   await fs.mkdir(output, { mode: 0o700 });
   const outputRoot = await fs.realpath(output);
@@ -115,6 +121,8 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
   const completed = new Promise((resolve, reject) => { finish = { resolve, reject }; });
   const names = new Set();
   const sessions = new Set();
+  const relayStages = new Set(["socket_connected","python_ready","offer_sent","offer_failed",
+    "answer_received","answer_failed","candidate_received","relay_failed","relay_armed","socket_disconnected"]);
   const server = http.createServer(async (req, res) => {
     const reply = (status, payload) => { res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(payload)); };
     if (req.headers.origin !== plan.origin) { reply(403, { error: "Origin not authorized" }); return; }
@@ -125,7 +133,23 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
     res.setHeader("Access-Control-Allow-Private-Network", "true");
     if (req.method === "OPTIONS") { res.writeHead(204); res.end(); return; }
     if (req.headers.authorization !== `Bearer ${token}`) { reply(401, { error: "Unauthorized" }); return; }
-    if (req.method === "GET" && req.url === "/ready") { reply(200, { ok: true, repeat: plan.repeat, game: plan.game, runs: plan.runs }); return; }
+    if (req.method === "GET" && req.url === "/ready") { reply(200, { ok: true, repeat: plan.repeat, game: plan.game, runs: plan.runs, relayPort: relay?.port }); return; }
+    if (req.method === "POST" && relay && ["/relay-candidate","/relay-arm","/relay-stage"].includes(req.url)) {
+      try {
+        let body="";for await(const chunk of req){body+=chunk.toString("utf8");if(body.length>2000)throw Error("Bad relay request");}
+        const value=JSON.parse(body);
+        if (req.url === "/relay-stage") {
+          // Keep at most one timestamp per known milestone, even on malformed retries.
+          const stage = [...relayStages].find(known => known === value.stage);
+          assert(stage && relayStages.delete(stage));
+          const trace = JSON.stringify({receivedAt:Date.now(),stage});
+          await fs.appendFile(path.join(outputRoot,"relay-stages.jsonl"),trace+"\n",{mode:0o600});
+          reply(200,{ok:true});
+        } else if(req.url==="/relay-candidate") reply(200,await relay.rewrite(value.candidate,value.sdpMLineIndex) ?? {});
+        else {await relay.arm(value);reply(200,{armed:true});}
+      } catch {reply(422,{error:"Relay setup rejected"});}
+      return;
+    }
     if (req.method === "POST" && req.url === "/released") {
       if (!awaitingRelease || req.headers["x-research-run-id"] !== awaitingRelease || busy) { reply(409, { error: "No matching completed run" }); return; }
       busy = true;
@@ -177,6 +201,9 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
       assert(manifest.bundleType === "pixelated_research_run" && manifest.schemaVersion === 2 &&
         manifest.runId === runId && archiveSummary.runId === manifest.runId, "Archive identity mismatch");
       await fs.writeFile(file, data, { flag:"wx", mode:0o600 });
+      const proof = relay && await relay.witness().catch(()=>null);
+      if (proof) await fs.writeFile(path.join(outputRoot,"relay-witness.json"),
+        JSON.stringify({runId:manifest.runId,proof},null,2), {flag:"wx",mode:0o600});
       if (diagnostic) {
         const reason = String(req.headers["x-research-invalid-reason"] || "Capture rejected").slice(0,300).replace(/[\u0000-\u001f\u007f]/g," ");
         const digest = createHash("sha256").update(data).digest("hex");
@@ -209,6 +236,16 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
       const result = await inspectTar(file, { attemptId: runId, runId, game: plan.game, profile: "balanced",
         phase: expectedRun.phase, strictNative:true });
       const digest = createHash("sha256").update(data).digest("hex");
+      if (relay) {
+        assert(proof?.selected, "Missing relay selection");
+        assert(proof.clockBoundsMs.every(offset => Math.abs(offset) <= 100), "Relay clock skew");
+        assert.equal(proof.mode,expectedRun.relayMode);
+        assert.equal(proof.videoSsrc, proof.selected.ssrc);
+        assert.equal(proof.selected.remotePort,relay.port);
+        const windows = verifyRelayWindows(proof, result.recordingStart);
+        await fs.writeFile(path.join(outputRoot,"relay-windows.json"),
+          JSON.stringify({runId:manifest.runId,sessionId:result.sessionId,windows},null,2), {flag:"wx",mode:0o600});
+      }
       assert.equal(result.sha256, digest);
       assert(!sessions.has(result.sessionId), "Engine session identity reused across cases");
       sessions.add(result.sessionId); names.add(runId); accepted++; awaitingRelease = runId;
@@ -239,12 +276,23 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
       if (plan.execute) {
         assert(process.platform === "darwin", "Native launcher currently supports macOS");
         const output = path.join(repo, "local", "acquisitions", "native-" + new Date().toISOString().replace(/[:.]/g,"-") + "-" + randomBytes(4).toString("hex"));
-        const session = await serveNativeAcquisition(plan, output);
+        const mode = plan.runs[0].relayMode;
+        const relay = mode ? await launchNativeRelay(mode) : undefined;
+        let session;
         try {
+          session = await serveNativeAcquisition(plan, output, {relay});
           execFileSync("open", ["-a", "Google Chrome", session.launchUrl]);
           console.log("Waiting for the native browser to capture and save. Output: " + path.relative(repo, output));
           console.log(JSON.stringify(await session.completed));
-        } catch (error) { session.close(); throw error; }
+        } catch (error) {
+          session?.close();
+          if (relay && session) {
+            const proof = await relay.witness().catch(()=>null);
+            await fs.writeFile(path.join(output,"relay-failure.json"),
+              JSON.stringify({message:error.message,proof},null,2), {flag:"wx",mode:0o600});
+          }
+          throw error;
+        } finally { relay?.close(); }
       }
     }
   } catch (error) { console.error(error.message); process.exitCode = 1; }

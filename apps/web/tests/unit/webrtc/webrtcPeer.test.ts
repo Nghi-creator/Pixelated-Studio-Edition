@@ -21,6 +21,11 @@ test("peer sends its offer before ICE gathered during setLocalDescription", asyn
     const peer = createEnginePeerConnection({ socket: socket as never, sessionId: "session", peerId: "peer", onTrack: () => {} });
     await createAndSendOffer(peer, socket as never, "session", "peer");
     assert.deepEqual(sent, ["webrtc-offer", "webrtc-ice-candidate"]);
+    sent.length = 0;
+    const relayPeer = createEnginePeerConnection({ socket: socket as never, sessionId:"trial", peerId:"trial",
+      relayOnly:true, onTrack:()=>{} });
+    await createAndSendOffer(relayPeer, socket as never, "trial","trial");
+    assert.deepEqual(sent, ["webrtc-offer"]);
   } finally { globalThis.RTCPeerConnection = original; }
 });
 

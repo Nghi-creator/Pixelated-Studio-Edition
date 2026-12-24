@@ -49,6 +49,7 @@ export function useWebRTCSessionLifecycle(params: UseWebRTCSessionLifecycleParam
     if (!gameId) return;
 
     const optionsSnapshot = {
+      researchRelay: options.researchRelay,
       displayName: options.displayName,
       mode: options.mode,
       onResearchEvent,
@@ -175,6 +176,7 @@ export function useWebRTCSessionLifecycle(params: UseWebRTCSessionLifecycleParam
     localParticipantRef,
     metricsDisabledRef,
     onResearchEvent,
+    options.researchRelay,
     options.privateHealthyHandler,
     options.displayName,
     options.videoElementRef,

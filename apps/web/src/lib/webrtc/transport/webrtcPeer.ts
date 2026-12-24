@@ -4,6 +4,7 @@ import { createLocalIceQueue } from "./localIceQueue.ts";
 const localIce = new WeakMap<RTCPeerConnection, ReturnType<typeof createLocalIceQueue>>();
 
 type PeerConnectionOptions = {
+  relayOnly?: boolean;
   iceServers?: RTCIceServer[];
   peerId: string;
   socket: Socket;
@@ -12,6 +13,7 @@ type PeerConnectionOptions = {
 };
 
 export const createEnginePeerConnection = ({
+  relayOnly = false,
   iceServers,
   peerId,
   socket,
@@ -36,7 +38,8 @@ export const createEnginePeerConnection = ({
   });
   localIce.set(peerConnection, queue);
   peerConnection.onicecandidate = ({ candidate }) => {
-    if (candidate) queue.add(candidate.toJSON());
+    // Direct host candidates would let the engine bypass the research relay.
+    if (candidate && !relayOnly) queue.add(candidate.toJSON());
   };
 
   return peerConnection;

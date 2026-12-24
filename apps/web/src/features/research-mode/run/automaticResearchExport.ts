@@ -5,7 +5,7 @@ import { freshIndependentResearchRun, type ResearchRunConfig } from "./researchR
 export type ResearchOutputDirectory = Pick<FileSystemDirectoryHandle, "getFileHandle" | "name">;
 export type ResearchExportArtifact = { filename: string; blob: Blob };
 type SavedArtifact = { filename: string; size: number; folder: string; sha256: string };
-export type NativeResearchDestination = { name: string; saveArtifact: (artifact: ResearchExportArtifact, runId: string, invalidReason?: string, witness?: PresentationWitness) => Promise<SavedArtifact>; confirmRelease?: (runId: string, released: boolean) => Promise<void> };
+export type NativeResearchDestination = { relay?: import("../../../lib/webrtc/transport/researchRelay").ResearchRelay; name: string; saveArtifact: (artifact: ResearchExportArtifact, runId: string, invalidReason?: string, witness?: PresentationWitness) => Promise<SavedArtifact>; confirmRelease?: (runId: string, released: boolean) => Promise<void> };
 export type ResearchDestination = ResearchOutputDirectory | NativeResearchDestination;
 
 let destination: { runId: string; directory: ResearchDestination } | null = null;
@@ -26,7 +26,7 @@ export function clearAutomaticResearchExport(runId: string) {
 // changing a UI label; fault controls must be independently qualified first.
 let sequence: { configs: ResearchRunConfig[]; index: number; directory: ResearchDestination } | null = null;
 
-export type NativeCaseRun = {condition: string; repetition: number; phase: "healthy" | "degraded"; presentationHoldMs?: 0 | 80};
+export type NativeCaseRun = {condition: string; repetition: number; phase: "healthy" | "degraded"; presentationHoldMs?: 0 | 80; relayMode?: "fixed_relay_delay"};
 
 export function beginAutomaticResearchSequence(base: ResearchRunConfig, count: number, directory: ResearchDestination, presentationHoldMs?: 0 | 80) {
   if (!Number.isInteger(count) || count < 1 || count > 8) throw new Error("Choose 1–8 normal runs.");
@@ -40,6 +40,8 @@ export function isNativeCaseRun(run: unknown): run is NativeCaseRun {
   if (!run || typeof run !== "object") return false;
   const value = run as Partial<NativeCaseRun>;
   if (!Number.isInteger(value.repetition) || value.repetition! < 1 || value.repetition! > 8) return false;
+  if (value.relayMode !== undefined) return value.relayMode === "fixed_relay_delay" &&
+    value.condition === value.relayMode && value.phase === "degraded" && value.presentationHoldMs === 0 && value.repetition === 1;
   if (value.condition === "normal_playback") return value.phase === "healthy" && (value.presentationHoldMs === undefined || value.presentationHoldMs === 0);
   if (value.condition === "client_delay_before_draw") return value.phase === "degraded" && value.presentationHoldMs === 80;
   return false;
@@ -47,6 +49,7 @@ export function isNativeCaseRun(run: unknown): run is NativeCaseRun {
 
 export function beginAutomaticResearchPlan(base: ResearchRunConfig, runs: NativeCaseRun[], directory: ResearchDestination) {
   if (!Array.isArray(runs) || runs.length < 1 || runs.length > 56 || !runs.every(isNativeCaseRun)) throw new Error("Invalid or unsupported native case plan.");
+  if (runs.some(run => run.relayMode) && (runs.length !== 1 || !("relay" in directory) || !directory.relay)) throw Error("Missing isolated relay");
   if (sequence || destination) throw new Error("Another automatic capture is active.");
   const configs = runs.map(run => ({...freshIndependentResearchRun({
     ...base, phase: run.phase, scenario: "localhost", networkType: "Localhost",

@@ -54,7 +54,7 @@ export default function ResearchRunSetup() {
   const startRun = () => launchRun(config);
   const nativeStarted = useRef(false);
   useEffect(() => {
-    const request = parseNativeResearchLaunch(location.hash);
+    const request = parseNativeResearchLaunch(location.hash, location.search);
     if (!request || nativeStarted.current) return;
     nativeStarted.current = true;
     // This capability exists only in the CLI-opened tab. Keep it out of
@@ -69,7 +69,7 @@ export default function ResearchRunSetup() {
       .finally(() => setChoosingDirectory(false));
     // Each launch is a one-shot browser capability, not a reactive form effect.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.hash]);
+  }, [location.hash, location.search]);
   const startAutomaticRun = async () => {
     const pick = (window as Window & { showDirectoryPicker?: (options: { mode: "readwrite" }) => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker;
     if (!pick) {

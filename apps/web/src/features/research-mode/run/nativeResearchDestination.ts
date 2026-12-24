@@ -1,6 +1,11 @@
-import { isNativeCaseRun, type NativeCaseRun, type NativeResearchDestination } from "./automaticResearchExport";
+import { createResearchRelay } from "../../../lib/webrtc/transport/researchRelay.ts";
+import { isNativeCaseRun, type NativeCaseRun, type NativeResearchDestination } from "./automaticResearchExport.ts";
 
-export function parseNativeResearchLaunch(hash: string) {
+export function parseNativeResearchLaunch(hash: string, search = "") {
+  // Desktop pairing replaces the launch URL only after storing the engine
+  // credentials. Preserve the one-shot fragment until that navigation.
+  const query = new URLSearchParams(search);
+  if (query.has("launchTicket") || query.has("companionUrl") || query.has("desktopLaunchError")) return null;
   const token = new URLSearchParams(hash.replace(/^#/, "")).get("native");
   if (!token) return null;
   const match = /^(\d{1,5})\.([a-f0-9]{64})$/.exec(token);
@@ -13,9 +18,18 @@ export async function connectNativeResearchDestination(launch: { port: number; t
   const headers = { Authorization: `Bearer ${launch.token}` };
   const ready = await fetch(base + "/ready", { headers, credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(5000) });
   if (!ready.ok) throw new Error("Local acquisition receiver not available.");
-  const proof = await ready.json() as { ok?: boolean; repeat?: number; game?: string; runs?: NativeCaseRun[] };
+  const proof = await ready.json() as { relayPort?:number; ok?: boolean; repeat?: number; game?: string; runs?: NativeCaseRun[] };
   if (proof.ok !== true || !Number.isInteger(proof.repeat) || !proof.game || (!Array.isArray(proof.runs) || !proof.runs.length || proof.runs.length > 56 || !proof.runs.every(isNativeCaseRun))) throw new Error("Invalid local acquisition plan.");
+  const port = proof.relayPort;
+  if (proof.runs.some(run=>run.relayMode) && (location.origin !== "http://127.0.0.1:5173" ||
+    !Number.isInteger(port) || port! < 1024 || port! > 65535)) throw Error("Invalid local relay");
   const destination: NativeResearchDestination = {
+    relay: proof.runs[0]?.relayMode ? createResearchRelay(port!, async (path, payload) => {
+      const response = await fetch(base + path, {method:"POST", credentials:"omit", redirect:"error",
+        headers:{...headers,"Content-Type":"application/json"}, body:JSON.stringify(payload),signal:AbortSignal.timeout(5000)});
+      if (!response.ok) throw Error("Relay setup rejected");
+      return response.json();
+    }) : undefined,
     name: "local/acquisitions",
     async saveArtifact(artifact, runId, invalidReason, witness) {
       const response = await fetch(base + (invalidReason ? "/diagnostic" : "/tar"), { method: "POST", credentials: "omit", cache: "no-store", headers: {
