@@ -31,8 +31,7 @@ export function useResearchRunEvents({
   }, []);
 
   const recordEvent = useCallback(
-    (name: ResearchRunEventName, details?: Record<string, unknown>) => {
-      const nowMs = Date.now();
+    (name: ResearchRunEventName, details?: Record<string, unknown>, nowMs = Date.now()) => {
       const runStartedAt = runStartedAtRef.current ?? nowMs;
       const event = createResearchRunEvent({
         details, name, nowMs, runId, runStartedAt, sessionId: sessionIdRef.current,

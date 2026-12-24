@@ -12,6 +12,7 @@ import {
 type RecordResearchEvent = (
   name: ResearchRunEventName,
   details?: Record<string, unknown>,
+  nowMs?: number,
 ) => void;
 
 export function useResearchRunController({
@@ -25,6 +26,7 @@ export function useResearchRunController({
   onResetCapture,
   onStartRecording,
   onStopRecording,
+  onDrainRecording,
   recordEvent,
   requiresComputeTelemetry,
   sessionId,
@@ -34,6 +36,7 @@ export function useResearchRunController({
   enabled: boolean;
   firstFrameObserved: boolean;
   getCompletionSnapshot: () => {
+    coverageFailure?: string | null;
     hasUnavailableComputeSamples: boolean;
     sampleCount: number;
     validComputeSampleCount: number;
@@ -41,7 +44,8 @@ export function useResearchRunController({
   isConnectionReady: boolean;
   isRecording: boolean;
   onResetCapture: () => void;
-  onStartRecording: () => void;
+  onStartRecording: (startedAt: number, durationMs: number) => void;
+  onDrainRecording?: () => Promise<void>;
   onStopRecording: () => void;
   recordEvent: RecordResearchEvent;
   requiresComputeTelemetry: boolean;
@@ -55,13 +59,19 @@ export function useResearchRunController({
   const [nowMs, setNowMs] = useState(() => performance.now());
   const sessionAtReadyRef = useRef<string | null>(null);
   const recordingObservedRef = useRef(false);
+  const finishingRef = useRef(false);
+  const cancelledRef = useRef(false);
   const finishRecording = useCallback(
-    (completionKind: "automatic" | "manual") => {
+    async (completionKind: "automatic" | "manual") => {
+      if (finishingRef.current || cancelledRef.current) return;
+      finishingRef.current = true;
       const completedAt = performance.now();
+      if (completionKind === "automatic") await onDrainRecording?.();
+      if (cancelledRef.current) return;
       const completionSnapshot = getCompletionSnapshot();
       onStopRecording();
       const completedSampleCount = completionSnapshot.sampleCount;
-      const invalidReason = getResearchCompletionInvalidReason({
+      const invalidReason = completionSnapshot.coverageFailure || getResearchCompletionInvalidReason({
         hasUnavailableComputeSamples:
           completionSnapshot.hasUnavailableComputeSamples,
         requiresComputeTelemetry,
@@ -92,6 +102,7 @@ export function useResearchRunController({
     }, [
       getCompletionSnapshot,
       onStopRecording,
+      onDrainRecording,
       recordEvent,
       requiresComputeTelemetry,
     ],
@@ -99,6 +110,7 @@ export function useResearchRunController({
 
   const invalidate = useCallback(
     (reason: string) => {
+      cancelledRef.current = true;
       if (isRecording) onStopRecording();
       recordEvent("research_run_invalidated", { reason });
       dispatch({
@@ -154,10 +166,11 @@ export function useResearchRunController({
     const elapsedMs = performance.now() - state.stageStartedAtMs;
     const timeoutId = window.setTimeout(() => {
       const transitionAt = performance.now();
-      onStartRecording();
+      const startMs = Date.now();
+      onStartRecording(startMs, config.recordingDurationMs);
       recordEvent("research_recording_started", {
         durationMs: config.recordingDurationMs,
-      });
+      }, startMs);
       dispatch({ nowMs: transitionAt, type: "start_recording" });
     }, Math.max(0, config.warmupDurationMs - elapsedMs));
     return () => window.clearTimeout(timeoutId);
@@ -175,7 +188,7 @@ export function useResearchRunController({
     if (!enabled || state.stage !== "recording") return;
     const elapsedMs = performance.now() - state.stageStartedAtMs;
     const timeoutId = window.setTimeout(() => {
-      finishRecording("automatic");
+      void finishRecording("automatic");
     }, Math.max(0, config.recordingDurationMs - elapsedMs));
     return () => window.clearTimeout(timeoutId);
   }, [
@@ -237,17 +250,18 @@ export function useResearchRunController({
       recordingObservedRef.current = true;
       return;
     }
-    if (recordingObservedRef.current) {
+    if (recordingObservedRef.current && !finishingRef.current) {
       invalidate("Telemetry recording stopped before the configured duration.");
     }
   }, [enabled, invalidate, isRecording, state.stage]);
 
   const stopEarly = useCallback(() => {
     if (state.stage !== "recording") return;
-    finishRecording("manual");
+    void finishRecording("manual");
   }, [finishRecording, state.stage]);
 
   const cancel = useCallback(() => {
+    cancelledRef.current = true;
     if (isRecording) onStopRecording();
     recordEvent("research_run_cancelled");
     dispatch({

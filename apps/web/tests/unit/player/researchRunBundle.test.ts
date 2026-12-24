@@ -154,6 +154,7 @@ test("research export artifacts preserve browser-only missing evidence", () => {
   const files = createResearchRunExportArtifacts({
     baselineJson: "{}\n",
     comparisonCaseId: "case-1",
+    declareCumulativePacketLoss: true,
     engineSamples: [],
     events: [],
     graphPng: null,
@@ -172,6 +173,10 @@ test("research export artifacts preserve browser-only missing evidence", () => {
   assert.deepEqual(
     files.map((file) => file.name),
     [...RESEARCH_BUNDLE_V2_REQUIRED_FILES, "browser-baseline.json"],
+  );
+  assert.equal(
+    manifest.measurementSupport["browser_webrtc.packetsLostTotal"],
+    "unavailable",
   );
   assert.equal(manifest.telemetrySources.engine_runtime, "unavailable");
   assert.equal(manifest.telemetrySources.encoder_pipeline, "unavailable");
@@ -232,6 +237,7 @@ test("formal research artifacts omit diagnostic error text", () => {
   });
   const files = createResearchRunExportArtifacts({
     comparisonCaseId: "case-1",
+    declareCumulativePacketLoss: true,
     engineSamples,
     events: [event],
     graphPng: null,
@@ -242,6 +248,13 @@ test("formal research artifacts omit diagnostic error text", () => {
     samples: [browserSample],
     summaryJson: "{}\n",
   });
+  const manifest = JSON.parse(String(files[0]?.data)) as {
+    measurementSupport: Record<string, string>;
+  };
+  assert.equal(
+    manifest.measurementSupport["browser_webrtc.packetsLostTotal"],
+    "supported",
+  );
   const exportedText = files
     .filter((file) => typeof file.data === "string")
     .map((file) => file.data)

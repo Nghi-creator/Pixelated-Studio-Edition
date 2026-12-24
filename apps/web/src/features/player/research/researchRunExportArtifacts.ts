@@ -65,6 +65,7 @@ export function buildResearchRunGraphPng({
 function measurementSupport(
   samples: StreamTelemetryCsvSample[],
   engineSamples: EngineResearchTelemetrySample[],
+  declareCumulativePacketLoss: boolean,
 ): ResearchBundleManifest["measurementSupport"] {
   return Object.fromEntries([
     ...(["bitrateKbps", "fps", "jitterMs", "packetsLostDelta"] as const).map(
@@ -75,6 +76,17 @@ function measurementSupport(
           : "unavailable",
       ],
     ),
+    // The analyzer derives packet loss rates from the cumulative counter,
+    // not the per-row delta. Declare support for that actual raw field.
+    ...(declareCumulativePacketLoss ? [[
+      "browser_webrtc.packetsLostTotal",
+      samples.some(
+        (sample) =>
+          Number.isFinite(sample.packetsLostTotal) && sample.packetsLostTotal >= 0,
+      )
+        ? "supported"
+        : "unavailable",
+    ]] : []),
     ...BROWSER_RESEARCH_METRIC_KEYS.map((metric) => [
       `browser_webrtc.${metric}`,
       samples.some((sample) => sample[metric] !== null)
@@ -111,6 +123,7 @@ function measurementSupport(
 export function createResearchRunExportArtifacts({
   baselineJson,
   comparisonCaseId,
+  declareCumulativePacketLoss = false,
   engineSamples,
   events,
   graphPng,
@@ -123,6 +136,7 @@ export function createResearchRunExportArtifacts({
 }: {
   baselineJson?: string;
   comparisonCaseId: string;
+  declareCumulativePacketLoss?: boolean;
   engineSamples: EngineResearchTelemetrySample[];
   events: ResearchRunEvent[];
   graphPng: Uint8Array | null;
@@ -165,7 +179,7 @@ export function createResearchRunExportArtifacts({
     comparisonCaseId,
     contentFiles,
     createdAt: recordedAt,
-    measurementSupport: measurementSupport(samples, engineSamples),
+    measurementSupport: measurementSupport(samples, engineSamples, declareCumulativePacketLoss),
     phase,
     runId,
     telemetrySources: {

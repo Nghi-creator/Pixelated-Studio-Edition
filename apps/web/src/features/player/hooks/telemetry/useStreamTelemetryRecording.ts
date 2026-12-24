@@ -1,5 +1,6 @@
 import type { HealthyRecorderCallbacks } from "../../research/healthyRecorderCallbacks";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isInResearchRecording } from "../../telemetry/researchTelemetryPoll";
 import type { WebRTCTelemetry } from "../../../../lib/webrtc/telemetry/webrtcTelemetry";
 import {
   createTelemetryCsvSample,
@@ -49,6 +50,8 @@ export function useStreamTelemetryRecording({
     null,
   );
   const recordedRowCountRef = useRef(0);
+  const recordingEndRef = useRef<number | null>(null);
+  const lastPublicationRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!isRecordingCsv || recordingStartedAt === null) return;
@@ -57,10 +60,15 @@ export function useStreamTelemetryRecording({
 
     const sampleTimer = window.setTimeout(() => {
       if (recordedRowCountRef.current >= MAX_TELEMETRY_RECORDING_ROWS) return;
+      const bounded = recordingEndRef.current !== null;
+      if (bounded && (!isInResearchRecording(updatedAt, recordingStartedAt, recordingEndRef.current!) ||
+          updatedAt === lastPublicationRef.current)) return;
+      lastPublicationRef.current = updatedAt;
       const sample = createTelemetryCsvSample({
         gameId,
         playerMode,
         recordingStartedAt,
+        ...(bounded ? { capturedAtMs: updatedAt } : {}),
         sessionId,
         status,
         telemetry: {
@@ -125,14 +133,16 @@ export function useStreamTelemetryRecording({
     status,
   ]);
 
-  const startCsvRecording = useCallback(() => {
+  const startCsvRecording = useCallback((startedAt = Date.now(), durationMs?: number) => {
     startedRecorder.current?.invalidate();
     startedRecorder.current = healthyRecorder;
     setActiveRecorder(healthyRecorder);
     recordingBuffer.clear();
     recordedRowCountRef.current = 0;
     setRecordedCsvRevision((revision) => revision + 1);
-    setRecordingStartedAt(Date.now());
+    recordingEndRef.current = durationMs === undefined ? null : startedAt + durationMs;
+    lastPublicationRef.current = null;
+    setRecordingStartedAt(startedAt);
     setIsRecordingCsv(true);
   }, [healthyRecorder, recordingBuffer]);
 
@@ -185,6 +195,7 @@ export function useStreamTelemetryRecording({
 
   return {
     activeRecorder,
+    recordingStartedAt,
     clearTelemetryCsv,
     csvStatusText,
     csvStatusTitle,

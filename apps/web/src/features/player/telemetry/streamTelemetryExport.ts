@@ -75,6 +75,7 @@ export function createTelemetryCsvSample({
   gameId,
   playerMode,
   recordingStartedAt,
+  capturedAtMs = Date.now(),
   sessionId,
   status,
   telemetry,
@@ -82,12 +83,11 @@ export function createTelemetryCsvSample({
   gameId: string | undefined;
   playerMode: "guest" | "host";
   recordingStartedAt: number;
+  capturedAtMs?: number;
   sessionId: string;
   status: string;
   telemetry: WebRTCTelemetry;
 }): StreamTelemetryCsvSample {
-  const capturedAtMs = Date.now();
-
   return {
     availableIncomingBitrateKbps: telemetry.availableIncomingBitrateKbps,
     bitrateKbps: telemetry.bitrateKbps,
