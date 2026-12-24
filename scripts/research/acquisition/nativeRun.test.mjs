@@ -36,10 +36,10 @@ test("local receiver rejects foreign origins and retains invalid evidence withou
   assert.equal((await fetch(url+"/ready",{headers:{...headers,Authorization:"Bearer invalid"}})).status,401);
   assert.equal((await fetch(url+"/ready",{headers})).status,200);
   const failed=assert.rejects(session.completed,/Capture rejected: browser: only 59 of 60 required samples/);
-  const body=Buffer.alloc(2048,42);
+  const body=createResearchRunBundleTar(["bundle-manifest.json","run-metadata.json","summary.json","stream-events.csv","stream-telemetry.csv","engine-telemetry.csv"].map(name=>({name,data:name.endsWith(".json")?"{}":"header\n"})));
   const response=await fetch(url+"/diagnostic",{method:"POST",headers:{...headers,"Content-Type":"application/x-tar","X-Research-Run-Id":"fixture","X-Research-Filename":"pixelated-research-bundle-fixture.tar","X-Research-Invalid-Reason":"browser: only 59 of 60 required samples"},body});
   assert.equal(response.status,200);
-  assert.deepEqual(await fs.readFile(path.join(output,"invalid-pixelated-research-bundle-fixture.tar")),body);
+  assert.deepEqual(await fs.readFile(path.join(output,"invalid-pixelated-research-bundle-fixture.tar")),Buffer.from(body));
   await failed;
   const rejection=JSON.parse(await fs.readFile(path.join(output,"rejection.json"),"utf8"));
   assert.equal(rejection.reason,"browser: only 59 of 60 required samples");
@@ -80,4 +80,22 @@ test("mixed qualification list expands ordered cases and blocks unsupported ones
  ["client_delay_before_draw",1,"degraded",80],["client_delay_before_draw",2,"degraded",80]]);
  assert.throws(()=>nativePlan(["--game","game","--cases","normal_playback,fixed_relay_delay","--qualify","--execute"],catalog),/not yet qualified/);
  assert.throws(()=>nativePlan(["--game","game","--cases","normal_playback,normal_playback"],catalog),/Duplicate case/);
+});
+
+
+test("receiver rejects arbitrary payloads and unsafe filenames before writing", async () => {
+ const temp=await fs.mkdtemp(path.join(os.tmpdir(),"pixelated-native-security-test-"));
+ try {
+  const plan=nativePlan(["--game","game","--case","normal_playback","--url","http://127.0.0.1:5173"],catalog);
+  const output=path.join(temp,"capture");
+  const session=await serveNativeAcquisition(plan,output,{timeoutMs:5000});
+  const [port,token]=new URLSearchParams(new URL(session.launchUrl).hash.slice(1)).get("native").split(".");
+  const url="http://127.0.0.1:"+port;
+  const headers={Origin:plan.origin,Authorization:"Bearer "+token,"X-Research-Run-Id":"fixture","Content-Type":"application/x-tar"};
+  assert.equal((await fetch(url+"/diagnostic",{method:"POST",headers:{...headers,"X-Research-Filename":"../escape.tar"},body:Buffer.alloc(2048,42)})).status,400);
+  const failed=assert.rejects(session.completed,/Native TAR did not validate/);
+  assert.equal((await fetch(url+"/diagnostic",{method:"POST",headers:{...headers,"X-Research-Filename":"pixelated-research-bundle-fixture.tar"},body:Buffer.alloc(2048,42)})).status,422);
+  await failed;
+  assert.deepEqual(await fs.readdir(output),[]);
+ } finally { await fs.rm(temp,{recursive:true,force:true}); }
 });

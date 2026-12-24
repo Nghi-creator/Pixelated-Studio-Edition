@@ -13,6 +13,49 @@ import { parseArgs } from "node:util";
 
 const repo = fileURLToPath(new URL("../../../", import.meta.url));
 const defaultCatalog = path.resolve(repo, "../latency_fingerprinting/src/latency_fingerprinting/config/conditions.json");
+const requiredArchiveMembers = new Set(["bundle-manifest.json","run-metadata.json","stream-telemetry.csv","engine-telemetry.csv","stream-events.csv","summary.json"]);
+const permittedArchiveMembers = new Set([...requiredArchiveMembers,"browser-baseline.json","performance-network.png"]);
+
+// The native browser emits a flat, uncompressed USTAR archive; reject arbitrary
+// uploads, links, extensions, path components, truncation and trailing payloads.
+// This does not interpret telemetry values or modify the original archive bytes.
+function validateNativeArchive(data) {
+  const seen = new Set();
+  let offset = 0;
+  const octal = (field) => {
+    const value = field.toString("ascii").replace(/\0.*$/, "").trim();
+    assert(/^[0-7]+$/.test(value), "Invalid TAR numeric field");
+    return Number.parseInt(value, 8);
+  };
+  assert(data.length >= 1024 && data.length % 512 === 0, "Invalid native archive size");
+  while (offset + 512 <= data.length) {
+    const header = data.subarray(offset, offset + 512);
+    if (header.every(byte => byte === 0)) {
+      assert(data.length - offset >= 1024 && data.subarray(offset).every(byte => byte === 0), "Invalid TAR terminator");
+      assert([...requiredArchiveMembers].every(name => seen.has(name)), "Missing native archive member");
+      return;
+    }
+    const name = header.subarray(0, 100).toString("utf8").split("\0")[0];
+    assert(permittedArchiveMembers.has(name) && !seen.has(name), "Unexpected native archive member");
+    assert(header[156] === 48 && header.subarray(157, 257).every(byte => byte === 0) &&
+      header.subarray(257, 263).toString("ascii") === "ustar\0" &&
+      header.subarray(345, 500).every(byte => byte === 0), "Invalid native archive entry");
+    const checksum = header.reduce((sum, byte, index) => sum + (index >= 148 && index < 156 ? 32 : byte), 0);
+    assert(checksum === octal(header.subarray(148, 156)), "Invalid native archive checksum");
+    const size = octal(header.subarray(124, 136));
+    assert(Number.isSafeInteger(size) && size >= 0 && size <= data.length - offset - 512, "Invalid native archive member size");
+    const contents = data.subarray(offset + 512, offset + 512 + size);
+    if (name.endsWith(".json")) {
+      const parsed = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(contents));
+      assert(parsed && typeof parsed === "object" && !Array.isArray(parsed), "Invalid native JSON member");
+    } else if (name.endsWith(".csv")) new TextDecoder("utf-8", {fatal:true}).decode(contents);
+    else assert(contents.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])), "Invalid native PNG member");
+    seen.add(name);
+    offset += 512 + Math.ceil(size / 512) * 512;
+  }
+  throw new Error("Missing native archive terminator");
+}
+
 const origins = new Set(["https://pixelated-studio-edition.vercel.app", "http://127.0.0.1:5173", "http://localhost:5173"]);
 export function nativePlan(args, catalog) {
   const { values } = parseArgs({ args, options: {
@@ -53,7 +96,10 @@ export function nativePlan(args, catalog) {
 // TAR bytes are received into a newly allocated directory; no file picker,
  // browser data access, credentials, or arbitrary destination paths.
 export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 * plan.runs.length } = {}) {
+  output = path.resolve(output);
   await fs.mkdir(output, { mode: 0o700 });
+  const outputRoot = await fs.realpath(output);
+  const outputPrefix = outputRoot + path.sep;
   const token = randomBytes(32).toString("hex");
   let accepted = 0;
   let releasedCount = 0;
@@ -88,7 +134,9 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
           finish.reject(new Error("TAR saved, but previous engine session release could not be verified."));
           return;
         }
-        await fs.writeFile(path.join(output,awaitingRelease+"-receipt.json"), JSON.stringify({...pendingRecord,released:true},null,2), {flag:"wx",mode:0o600});
+        const receiptFile = path.resolve(outputRoot, awaitingRelease+"-receipt.json");
+        assert(receiptFile.startsWith(outputPrefix), "Receipt outside acquisition directory");
+        await fs.writeFile(receiptFile, JSON.stringify({...pendingRecord,released:true},null,2), {flag:"wx",mode:0o600});
         releasedCount++;
         pendingRecord = null;
         awaitingRelease = null;
@@ -120,10 +168,12 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
       }
       const data = Buffer.concat(chunks);
       const storedName = diagnostic ? `invalid-${filename}` : filename;
-      const file = path.join(output, storedName);
+      const file = path.resolve(outputRoot, storedName);
+      assert(file.startsWith(outputPrefix), "Artifact outside acquisition directory");
+      validateNativeArchive(data);
       await fs.writeFile(file, data, { flag:"wx", mode:0o600 });
       if (diagnostic) {
-        const reason = String(req.headers["x-research-invalid-reason"] || "Capture rejected").slice(0,300);
+        const reason = String(req.headers["x-research-invalid-reason"] || "Capture rejected").slice(0,300).replace(/[\u0000-\u001f\u007f]/g," ");
         const digest = createHash("sha256").update(data).digest("hex");
         await fs.writeFile(path.join(output, "rejection.json"), JSON.stringify({ runId, reason, filename: storedName, sha256: digest }, null, 2), { flag:"wx", mode:0o600 });
         reply(200, { filename: storedName, size: bytes, folder: path.basename(output), sha256: digest });
@@ -137,9 +187,12 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
           Array.isArray(witness.windowFrames) && witness.windowFrames.length === 6 &&
           witness.windowFrames.every(n => Number.isSafeInteger(n) && n >= 100 && n <= 1000) &&
           Number.isFinite(witness.shortestWaitMs) && witness.shortestWaitMs >= expectedRun.presentationHoldMs &&
-          Number.isFinite(witness.longestWaitMs) && witness.longestWaitMs <= 250, "Presentation witness failed");
-        await fs.writeFile(path.join(output, runId + "-physical-witness.json"), JSON.stringify({
-          condition: expectedRun.condition, qualificationOnly: true, runId, ...witness
+          Number.isFinite(witness.longestWaitMs) && witness.longestWaitMs >= witness.shortestWaitMs && witness.longestWaitMs <= 250, "Presentation witness failed");
+        const witnessFile = path.resolve(outputRoot, runId + "-physical-witness.json");
+        assert(witnessFile.startsWith(outputPrefix), "Witness outside acquisition directory");
+        await fs.writeFile(witnessFile, JSON.stringify({
+          condition: expectedRun.condition, qualificationOnly: true, runId, holdMs: expectedRun.presentationHoldMs,
+          failed: false, windowFrames: witness.windowFrames, shortestWaitMs: witness.shortestWaitMs, longestWaitMs: witness.longestWaitMs
         }, null, 2), { flag:"wx", mode:0o600 });
       }
       const result = await inspectTar(file, { attemptId: runId, runId, game: plan.game, profile: "balanced",
