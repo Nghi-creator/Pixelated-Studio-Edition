@@ -1,8 +1,9 @@
 import { ArrowLeft, FlaskConical, Play } from "lucide-react";
-import { useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useGameMetadata } from "../../player/hooks/data/useGameMetadata";
-import { armAutomaticResearchExport, clearAutomaticResearchExport } from "../run/automaticResearchExport";
+import { beginAutomaticResearchSequence, cancelAutomaticResearchSequence } from "../run/automaticResearchExport";
+import { connectNativeResearchDestination, parseNativeResearchLaunch } from "../run/nativeResearchDestination";
 import { ResearchRunSetupForm } from "../components/ResearchRunSetupForm";
 import { getResearchPlayerDestination } from "../navigation/researchRoutes";
 import {
@@ -18,6 +19,10 @@ import {
 export default function ResearchRunSetup() {
   const { id = "" } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const requestedCount = Number(searchParams.get("repeat") || "1");
+  const [repeatCount, setRepeatCount] = useState(Number.isInteger(requestedCount) && requestedCount >= 1 && requestedCount <= 8 ? requestedCount : 1);
   const { gameTitle } = useGameMetadata(id);
   const [config, setConfig] = useState(() =>
     freshIndependentResearchRun(readActiveResearchRun(window.sessionStorage, id) ||
@@ -47,33 +52,45 @@ export default function ResearchRunSetup() {
     return true;
   };
   const startRun = () => launchRun(config);
+  const nativeStarted = useRef(false);
+  useEffect(() => {
+    const request = parseNativeResearchLaunch(location.hash);
+    if (!request || nativeStarted.current) return;
+    nativeStarted.current = true;
+    // This capability exists only in the CLI-opened tab. Keep it out of
+    // server requests and browser history, and never log it.
+    window.history.replaceState(window.history.state, "", location.pathname + location.search);
+    setChoosingDirectory(true);
+    void connectNativeResearchDestination(request).then(({ destination, repeat, game, presentationHoldMs }) => {
+      if (game !== id || repeat !== repeatCount) throw new Error("Local command plan does not match this setup.");
+      const runConfig = beginAutomaticResearchSequence(config, repeat, destination, presentationHoldMs);
+      if (!launchRun(runConfig)) cancelAutomaticResearchSequence(runConfig.runId);
+    }).catch(() => setErrors(["Command automation could not connect to the local receiver. No capture started."]))
+      .finally(() => setChoosingDirectory(false));
+    // Each launch is a one-shot browser capability, not a reactive form effect.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.hash]);
   const startAutomaticRun = async () => {
     const pick = (window as Window & { showDirectoryPicker?: (options: { mode: "readwrite" }) => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker;
     if (!pick) {
       setErrors(["Automatic export requires a browser supporting local directory selection, such as Chrome."]);
       return;
     }
-    // This is a bounded engineering pilot, not a new fault-injection implementation.
-    const runConfig = {
-      ...freshIndependentResearchRun(config),
-      phase: "healthy" as const,
-      scenario: "localhost" as const,
-      streamProfileId: "balanced" as const,
-      networkType: "Localhost",
-      warmupDurationMs: 15_000,
-      recordingDurationMs: 60_000,
-    };
-    const validationErrors = validateResearchRunConfig(runConfig);
-    if (validationErrors.length) { setErrors(validationErrors); return; }
+    if (!Number.isInteger(repeatCount) || repeatCount < 1 || repeatCount > 8) {
+      setErrors(["Choose 1–8 normal-playback runs."]);
+      return;
+    }
+    let runId: string | undefined;
     setChoosingDirectory(true);
     try {
       const directory = await pick.call(window, { mode: "readwrite" });
-      armAutomaticResearchExport(runConfig.runId, directory);
-      if (!launchRun(runConfig)) clearAutomaticResearchExport(runConfig.runId);
+      const runConfig = beginAutomaticResearchSequence(config, repeatCount, directory);
+      runId = runConfig.runId;
+      if (!launchRun(runConfig)) cancelAutomaticResearchSequence(runId);
     } catch (error) {
-      clearAutomaticResearchExport(runConfig.runId);
+      if (runId) cancelAutomaticResearchSequence(runId);
       if (!(error instanceof DOMException && error.name === "AbortError")) {
-        setErrors(["Could not access the selected output directory. No capture started."]);
+        setErrors(["Could not prepare the automatic sequence. No capture started."]);
       }
     } finally { setChoosingDirectory(false); }
   };
@@ -118,7 +135,13 @@ export default function ResearchRunSetup() {
           onSubmit={startRun}
         />
 
-        <div className="mt-6 flex flex-wrap justify-end gap-3">
+        <div className="mt-6 flex flex-wrap items-end justify-between gap-3">
+          <label className="text-sm font-semibold text-gray-200">
+            Automatic normal runs
+            <input aria-label="Automatic normal runs" className="ml-3 w-20 rounded-md border border-synth-border bg-synth-bg p-2 text-white" type="number" min="1" max="8" step="1" value={repeatCount} disabled={choosingDirectory} onChange={(event) => setRepeatCount(Number(event.target.value))} />
+          </label>
+        </div>
+        <div className="mt-3 flex flex-wrap justify-end gap-3">
           <button
             className="rounded-lg border border-synth-border bg-synth-bg px-5 py-2.5 font-semibold text-white transition-colors hover:bg-synth-elevated"
             onClick={() => navigate("/home")}

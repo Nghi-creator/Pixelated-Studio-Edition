@@ -59,7 +59,7 @@ export function validateExport({ manifest, metadata, summary, events, expected }
   // New independent runs use runId for the retained v2 manifest field.
   // The old attempt ID remains readable in previously recorded engineering bundles.
   assert(manifest.comparisonCaseId === expected.runId || manifest.comparisonCaseId === expected.attemptId, "Manifest identity mismatch");
-  assert.equal(manifest.phase, "healthy");
+  assert.equal(manifest.phase, expected.phase || "healthy");
   assert.equal(manifest.privacy?.sanitized, true);
   assert.equal(metadata.runId, expected.runId);
   assert.equal(metadata.game?.id, expected.game);
@@ -71,7 +71,7 @@ export function validateExport({ manifest, metadata, summary, events, expected }
   if (metadata.runConfiguration?.interventionLabel !== undefined) {
     assert.equal(metadata.runConfiguration.interventionLabel, "none");
   }
-  assert.equal(metadata.runConfiguration?.phase, "healthy");
+  assert.equal(metadata.runConfiguration?.phase, expected.phase || "healthy");
   assert.equal(metadata.runConfiguration?.streamProfileId, expected.profile);
   assert(typeof metadata.sessionId === "string" && metadata.sessionId.length > 0);
   assert.equal(summary.runId, expected.runId);

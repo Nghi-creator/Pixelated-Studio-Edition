@@ -1,3 +1,4 @@
+import { startPresentationHold } from "../../research/researchPresentationHold";
 import type {PrivateHealthyHandler} from "../../../../lib/webrtc/transport/privateHealthySocket";
 import type { HealthyRecorderCallbacks } from "../../research/healthyRecorderCallbacks";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
@@ -28,6 +29,8 @@ import { usePlayerResearchSession } from "../../hooks/research/usePlayerResearch
 import { useResearchRunState } from "../../hooks/research/useResearchRunState";
 import { useWebRTC } from "../../hooks/webrtc/useWebRTC";
 import { createResearchRunId } from "../../research/researchRunMetadata";
+import { cancelAutomaticResearchSequence } from "../../../research-mode/run/automaticResearchExport";
+import { getResearchPlayerDestination } from "../../../research-mode/navigation/researchRoutes";
 import { getPlayerExperiencePolicy } from "../../../research-mode/navigation/playerExperience";
 import { PlayerControls } from "./PlayerControls";
 import { PlayerHeader } from "./PlayerHeader";
@@ -132,6 +135,7 @@ export function PlayerExperience({
     requestPlayerSlot,
     retry,
     reportBlackFrameStall,
+    requestResearchStop,
     sessionId,
     shareContext,
     stream,
@@ -140,6 +144,7 @@ export function PlayerExperience({
     telemetry,
   } = useWebRTC(id || "", streamProfile, {
     privateHealthyHandler,
+    formalResearchCadence: experience === "research" && !waitForHealthyRecorder && !healthyRecorder && researchConfig?.recordingDurationMs === 60_000 && researchConfig.warmupDurationMs === 15_000,
     displayName,
     videoElementRef: videoRef,
     mode: playerMode,
@@ -167,6 +172,24 @@ export function PlayerExperience({
     videoRef,
   });
   const stageTraceRecording = useBrowserStageTrace(videoRef, stream, status);
+  const presentationHoldMs = researchConfig?.nativePresentationHoldMs;
+  const presentationCanvasRef = useRef<HTMLCanvasElement>(null);
+  const presentationHandleRef = useRef<ReturnType<typeof startPresentationHold> | null>(null);
+  const [presentationReady, setPresentationReady] = useState(false);
+  useEffect(() => {
+    if (presentationHoldMs === undefined || experience !== "research" || status !== "playing" || !stream) return;
+    let handle: ReturnType<typeof startPresentationHold> | null = null;
+    const timer = window.setInterval(() => {
+      if (!handle && videoRef.current?.videoWidth && presentationCanvasRef.current) {
+        try { handle = startPresentationHold(videoRef.current, presentationCanvasRef.current, presentationHoldMs); presentationHandleRef.current = handle; }
+        catch { window.clearInterval(timer); return; }
+      }
+      if (handle?.ready) setPresentationReady(true);
+    }, 100);
+    return () => { window.clearInterval(timer); handle?.stop(); };
+  }, [experience, presentationHoldMs, status, stream]);
+  const getPresentationWitness = useCallback((startedAt: number) => presentationHandleRef.current?.witness(startedAt), []);
+
 
   useEffect(() => {
     setResearchSessionId(sessionId);
@@ -183,7 +206,8 @@ export function PlayerExperience({
     waitForHealthyRecorder,
     healthyRecorder,
     experience,
-    firstFrameObserved: visibleFrameGameId === id,
+    firstFrameObserved: visibleFrameGameId === id && (presentationHoldMs === undefined || presentationReady),
+    getPresentationWitness: presentationHoldMs === undefined ? undefined : getPresentationWitness,
     gameId: id,
     gameTitle,
     playerMode,
@@ -222,6 +246,7 @@ export function PlayerExperience({
     stop();
   };
   const retakeResearchPhase = () => {
+    cancelAutomaticResearchSequence(researchSession.config.runId);
     writeActiveResearchRun(window.sessionStorage, {
       ...researchSession.config,
       runId: createResearchRunId(),
@@ -229,9 +254,16 @@ export function PlayerExperience({
     navigate(`/research/games/${id || ""}/setup`);
   };
   const returnToResearchLibrary = () => {
+    cancelAutomaticResearchSequence(researchSession.config.runId);
     clearActiveResearchRun(window.sessionStorage);
     navigate("/home");
   };
+
+  const advanceAutomaticRun = useCallback((next: ResearchRunConfig) => {
+    if (!writeActiveResearchRun(window.sessionStorage, next)) return false;
+    navigate(getResearchPlayerDestination(next.gameId), { replace: true, state: { automaticRunId: next.runId } });
+    return true;
+  }, [navigate]);
 
   return (
     <div className="flex min-h-screen flex-col items-center px-4 pt-24 pb-24">
@@ -305,6 +337,8 @@ export function PlayerExperience({
           status={status}
           telemetry={telemetry}
           videoRef={videoRef}
+          presentationCanvasRef={presentationHoldMs === undefined ? undefined : presentationCanvasRef}
+          showPresentationCanvas={presentationReady && presentationHoldMs !== undefined}
         />
       </PlayerStreamGrid>
 
@@ -321,6 +355,10 @@ export function PlayerExperience({
           onRetake={retakeResearchPhase}
           onReturnToLibrary={returnToResearchLibrary}
           session={researchSession}
+          sessionId={sessionId}
+          onStopPlayback={stop}
+          onRequestStopPlayback={requestResearchStop}
+          onAdvance={advanceAutomaticRun}
         />
       )}
 

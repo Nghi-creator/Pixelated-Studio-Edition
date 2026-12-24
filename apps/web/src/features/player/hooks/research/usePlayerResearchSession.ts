@@ -1,3 +1,4 @@
+import type { PresentationWitness } from "../../research/researchPresentationHold";
 import type { HealthyRecorderCallbacks } from "../../research/healthyRecorderCallbacks";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type {
@@ -24,6 +25,7 @@ export function usePlayerResearchSession({
   healthyRecorder,
   experience,
   firstFrameObserved,
+  getPresentationWitness,
   gameId,
   gameTitle,
   playerMode,
@@ -40,6 +42,7 @@ export function usePlayerResearchSession({
   healthyRecorder?: HealthyRecorderCallbacks;
   experience: PlayerExperience;
   firstFrameObserved: boolean;
+  getPresentationWitness?: (startMs: number) => PresentationWitness | undefined;
   gameId: string | undefined;
   gameTitle: string;
   playerMode: "guest" | "host";
@@ -91,6 +94,8 @@ export function usePlayerResearchSession({
   );
   const engineTelemetry = useEngineResearchTelemetryRecording({
     healthyRecorder: recording.activeRecorder,
+    formalPassive: !bound && config.recordingDurationMs === PASSIVE_CAPTURE_DURATION_MS && config.warmupDurationMs === 15_000,
+    recordEvent: researchState.recordEvent,
     enabled: experience === "research",
     gameId: gameId || "",
     isRecording: recording.isRecordingCsv,
@@ -105,6 +110,7 @@ export function usePlayerResearchSession({
     if (bound) startCsvRecording();
     else startCsvRecording(startedAt, durationMs);
   }, [bound, startCsvRecording]);
+  const presentationWitness = useRef<PresentationWitness | undefined>(undefined);
   const getCompletionSnapshot = useCallback(() => {
     const computeSnapshot = getEngineTelemetrySnapshot();
     const startMs = recording.recordingStartedAt;
@@ -124,6 +130,10 @@ export function usePlayerResearchSession({
         if (reason) { coverageFailure = `${source}: ${reason}`; break; }
       }
     }
+    if (getPresentationWitness && startMs !== null) {
+      presentationWitness.current = getPresentationWitness(startMs);
+      if (!presentationWitness.current || presentationWitness.current.failed) coverageFailure = "Physical presentation-delay witness failed.";
+    }
     return {
       coverageFailure,
       hasUnavailableComputeSamples:
@@ -131,7 +141,7 @@ export function usePlayerResearchSession({
       sampleCount: getRecordedCsvSamples().length,
       validComputeSampleCount: computeSnapshot.validComputeSampleCount,
     };
-  }, [bound, config, getEngineTelemetrySnapshot, getRecordedCsvSamples, recording.recordingStartedAt]);
+  }, [bound, config, getEngineTelemetrySnapshot, getRecordedCsvSamples, recording.recordingStartedAt, getPresentationWitness]);
   const controller = useResearchRunController({
     config,
     currentProfileId: streamProfileId,
@@ -188,6 +198,7 @@ export function usePlayerResearchSession({
     engineTelemetry,
     exports,
     recording,
+    presentationWitness,
     setBaselineForm: researchState.setBaselineForm,
   };
 }

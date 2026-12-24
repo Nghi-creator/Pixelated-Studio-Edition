@@ -151,6 +151,15 @@ export function useWebRTC(
     socketRef,
   });
 
+  const requestResearchStop = useCallback((expectedSessionId: string) => {
+    const socket = socketRef.current;
+    if (options.mode !== "host" || sessionIdRef.current !== expectedSessionId || !socket?.connected) return false;
+    // The engine enforces actual lobby-host authorization. Keep the socket
+    // connected until the authenticated runtime state proves cleanup.
+    socket.emit("stop-session", { sessionId: expectedSessionId });
+    return true;
+  }, [options.mode]);
+
   const stop = useCallback(() => {
     cleanupRef.current?.();
     setStatus("idle");
@@ -165,6 +174,7 @@ export function useWebRTC(
     requestPlayerSlot,
     retry,
     reportBlackFrameStall,
+    requestResearchStop,
     sessionId,
     shareContext,
     stream,

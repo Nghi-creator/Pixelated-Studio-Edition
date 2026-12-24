@@ -22,6 +22,7 @@ type ResearchTelemetrySnapshotOptions = {
 };
 
 export const RESEARCH_TELEMETRY_SCHEMA_VERSION = 1;
+export const RESEARCH_TELEMETRY_SAMPLE_INTERVAL_MS = 950;
 
 export function createResearchTelemetrySnapshot(
   options: ResearchTelemetrySnapshotOptions,
@@ -92,7 +93,7 @@ export function createResearchTelemetrySnapshot(
       sampleSequence: ++sequence, sampleIntervalMs: interval });
   };
   // Readers never advance process counters. Sampling belongs to the engine.
-  const timer = options.autoStart === false ? null : setInterval(sample, 1_000);
+  const timer = options.autoStart === false ? null : setInterval(sample, RESEARCH_TELEMETRY_SAMPLE_INTERVAL_MS);
   timer?.unref();
   const getSnapshot = (sessionId: string) => {
     if (!snapshot || options.getRuntimeState().activeSessionId !== sessionId ||

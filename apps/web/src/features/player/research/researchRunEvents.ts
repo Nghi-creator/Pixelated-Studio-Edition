@@ -7,6 +7,8 @@ export type ResearchRunEventName =
   | "play_clicked"
   | "research_recording_completed"
   | "research_recording_started"
+  | "research_telemetry_read_failed"
+  | "research_telemetry_read_retried"
   | "research_run_cancelled"
   | "research_run_invalidated"
   | "research_warmup_started";
@@ -46,6 +48,8 @@ const SAFE_DETAIL_KEYS_BY_EVENT: Partial<
     "computeSampleCount",
     "sampleCount",
   ]),
+  research_telemetry_read_failed: new Set(["code"]),
+  research_telemetry_read_retried: new Set(["disposition"]),
   research_recording_started: new Set(["durationMs"]),
   research_run_invalidated: new Set(["reason"]),
   research_warmup_started: new Set(["durationMs"]),

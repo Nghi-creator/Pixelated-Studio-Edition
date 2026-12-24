@@ -173,7 +173,7 @@ export async function initializeWebRTCPeerSession({
       sendIntervalMs: STREAM_METRIC_SEND_INTERVAL_MS,
       sessionId: params.sessionId,
     });
-  });
+  }, params.options.formalResearchCadence === true);
 
   runtime.socket.connect();
 }

@@ -50,6 +50,7 @@ export type UseWebRTCOptions = {
   privateHealthyHandler?: PrivateHealthyHandler;
   videoElementRef?: { current: HTMLVideoElement | null };
   displayName?: string;
+  formalResearchCadence?: boolean;
   mode?: WebRTCMode;
   onResearchEvent?: (
     name: WebRTCResearchEventName,

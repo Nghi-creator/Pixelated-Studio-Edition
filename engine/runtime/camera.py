@@ -551,7 +551,12 @@ if private_campaign_factory is not None and (
     raise ValueError("private camera requires configured tracing, receipt and witness")
 
 sio.connect('http://localhost:8080', auth={'token': ENGINE_TOKEN})
-GLib.timeout_add_seconds(1, publish_encoder_telemetry)
+# Refresh encoder state slightly ahead of the 950ms engine snapshot cadence.
+# Preserve the private bound campaign's historical one-second publication.
+if private_campaign_factory is not None:
+    GLib.timeout_add_seconds(1, publish_encoder_telemetry)
+else:
+    GLib.timeout_add(900, publish_encoder_telemetry)
 loop = GLib.MainLoop()
 if WORKERS is not None:
     import signal

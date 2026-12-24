@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { drainResearchTelemetryRead, isInResearchRecording, isRecoveredSnapshotContinuous, readResearchTelemetryWithRetry, ResearchTelemetryHttpError } from "../../../src/features/player/telemetry/researchTelemetryPoll.ts";
+import { classifyFormalSnapshot, isTransientReadFailure, isRecoverableFormalPollFailure, FORMAL_RESEARCH_POLL_INTERVAL_MS, drainResearchTelemetryRead, isInResearchRecording, isRecoveredSnapshotContinuous, readResearchTelemetryWithRetry, ResearchTelemetryHttpError } from "../../../src/features/player/telemetry/researchTelemetryPoll.ts";
 test("transient read failure retries only once within the original poll interval", async () => {
   let calls = 0;
   const response = { sampleSequence: 3911 };
@@ -63,4 +63,30 @@ test("a late retrieval cannot turn an out-of-window snapshot into evidence", () 
   assert.equal(isInResearchRecording(1000, 1000, 61000), true);
   assert.equal(isInResearchRecording(60999, 1000, 61000), true);
   assert.equal(isInResearchRecording(61000, 1000, 61000), false);
+});
+
+test("formal cache retrieval ignores duplicates but rejects skipped or ambiguous native identities", () => {
+  const previousCapturedAt = "2026-12-24T08:37:01.000Z";
+  const previousSequence = 28;
+  const classify = (capturedAt: string, sequence: number | undefined) =>
+    classifyFormalSnapshot({ previousCapturedAt, previousSequence, capturedAt, sequence });
+  assert.equal(classify(previousCapturedAt, 28), "duplicate");
+  assert.equal(classify(previousCapturedAt, 29), "invalid");
+  assert.equal(classify("2026-12-24T08:37:01.950Z", 29), "accept");
+  assert.equal(classify("2026-12-24T08:37:01.950Z", 30), "invalid");
+  assert.equal(classify("2026-12-24T08:37:02.900Z", 29), "invalid");
+  assert.equal(classify("2026-12-24T08:37:01.950Z", undefined), "invalid");
+  assert.equal(isTransientReadFailure(new ResearchTelemetryHttpError(503)), true);
+  assert.equal(isTransientReadFailure(new ResearchTelemetryHttpError(401)), false);
+  assert.equal(isTransientReadFailure(new Error("invalid measurement")), false);
+});
+
+test("formal polling leaves rate-limit headroom without retrying a 429", async () => {
+  assert.ok(Math.ceil(10_000 / FORMAL_RESEARCH_POLL_INTERVAL_MS) + 2 <= 20);
+  assert.ok(FORMAL_RESEARCH_POLL_INTERVAL_MS < 950);
+  const limited = new ResearchTelemetryHttpError(429);
+  assert.equal(isTransientReadFailure(limited), false);
+  assert.equal(isRecoverableFormalPollFailure(limited), true);
+  assert.equal(isRecoverableFormalPollFailure(new ResearchTelemetryHttpError(403)), false);
+  assert.equal(isRecoverableFormalPollFailure(new Error("bad data")), false);
 });
