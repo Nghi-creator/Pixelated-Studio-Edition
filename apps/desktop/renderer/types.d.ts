@@ -89,6 +89,8 @@ type ClientAccessController = {
 };
 
 type DockerRecoveryController = {
+  afterRetryMinimum: (action: () => void) => void;
+  isRetryPending: () => boolean;
   setDockerRecoveryPending: (pending: boolean) => void;
   setDockerRecoveryVisible: (
     visible: boolean,
@@ -104,7 +106,7 @@ type DockerRecoveryController = {
 type DesktopLifecycleController = {
   getIsRunning: () => boolean;
   handleEngineCompanion: (payload: EngineCompanionPayload) => void;
-  initializeEngine: () => void;
+  initializeEngine: (retry?: boolean) => void;
   setLifecycleState: (state: EngineStatePayload) => void;
   setPowerPending: (pending: boolean) => void;
 };
@@ -246,7 +248,7 @@ type PixelatedWindow = Window &
         exposure: ExposureController;
         getIsRunning: () => boolean;
         handleEngineCompanion: (payload: EngineCompanionPayload) => void;
-        initializeEngine: () => void;
+        initializeEngine: (retry?: boolean) => void;
         launchWebButton: HTMLButtonElement;
         logs: LogController;
         powerButton: HTMLButtonElement;
@@ -273,7 +275,7 @@ type PixelatedWindow = Window &
         getExposureMode: () => ExposureMode;
         guideButton: HTMLButtonElement;
         guidance: HTMLElement;
-        initializeEngine: () => void;
+        initializeEngine: (retry?: boolean) => void;
         logs: LogController;
         openDockerResource: (
           resource: "guide" | "install",

@@ -98,9 +98,9 @@ pixelatedWindow.PixelatedModal.bindDocsModal({
 });
 
 let lifecycle: DesktopLifecycleController | null = null;
-const initializeEngine = () => {
+const initializeEngine = (retry = false) => {
   if (!lifecycle) throw new Error("Desktop lifecycle has not been initialized.");
-  lifecycle.initializeEngine();
+  lifecycle.initializeEngine(retry);
 };
 
 const recovery = pixelatedWindow.PixelatedRecovery.createDockerRecoveryController({
