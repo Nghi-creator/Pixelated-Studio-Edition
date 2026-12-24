@@ -41,8 +41,9 @@ test("synthetic native capture rejects a missing input for each scoring metric",
   const host = {emulatorCpuPercent:1,cameraCpuPercent:1,nodeCpuPercent:1};
   const encoder = {queueLevelBuffers:0,framesDroppedTotal:0};
   const check = () => missingScoringInput([browser as StreamTelemetryCsvSample],[
-    {source:"engine_runtime",...host},{source:"encoder_pipeline",...encoder},
-  ] as Parameters<typeof missingScoringInput>[1]);
+    {source:"engine_runtime",queueLevelBuffers:null,framesDroppedTotal:null,...host},
+    {source:"encoder_pipeline",emulatorCpuPercent:null,cameraCpuPercent:null,nodeCpuPercent:null,...encoder},
+  ]);
   assert.equal(check(),null);
   for (const sample of [browser,host,encoder]) {
     for (const [key,value] of Object.entries(sample)) {

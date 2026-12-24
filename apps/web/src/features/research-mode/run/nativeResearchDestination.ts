@@ -168,36 +168,50 @@ export async function readBackgroundResearchStatus(id:string) {
   if(!/^[a-f0-9]{32}$/.test(id))throw Error("Invalid run identifier");
   const response=await engineFetch(`http://127.0.0.1:8091/research/run/start?id=${id}`,{method:"GET",credentials:"omit",cache:"no-store",redirect:"error",headers:engineControlAuthHeaders()},5000);
   if(!response.ok)throw Error("Background run status unavailable");
-  const data=await response.json() as {state?:string;folder?:string};
+  const data=await response.json() as {state?:string;folder?:string;condition?:string;runHash?:string;sessionHash?:string};
   if(data.state!=="running"&&data.state!=="saved"&&data.state!=="failed")throw Error("Invalid status");
   return data;
 }
 
 // A checkpoint lives only in the initiating setup page. A lost status read can
 // resume by ID. An ambiguous POST must never be replayed automatically.
-export type SweepProgress = { folders: string[]; active: string };
+export type SweepProgress = { folders: string[]; identities: Set<string>; active: string };
 
 export async function runQualificationSweep(
   game: string,
   progress: SweepProgress,
   report: (message: string) => void,
   pause = () => new Promise<void>(resolve => setTimeout(resolve, 2500)),
+  signal?: AbortSignal,
 ) {
   for (const item of NATIVE_RESEARCH_CASES.slice(progress.folders.length)) {
+    signal?.throwIfAborted();
     report(`Qualification ${progress.folders.length + 1}/7 · ${item.label}`);
     if (!progress.active) {
       const result = await startPairedResearchCase(game, item.id, "background", 1);
       if (!result.backgroundRunId) throw Error("Missing background ID");
       progress.active = result.backgroundRunId;
     }
+    const deadline = Date.now() + 300_000;
     for (;;) {
       await pause();
+      signal?.throwIfAborted();
+      if (Date.now() > deadline) throw Error("Status deadline exceeded");
       const status = await readBackgroundResearchStatus(progress.active);
       if (status.state === "running") continue;
-      if (status.state !== "saved" || !status.folder ||
+      if (status.state === "failed") {
+        progress.active = "";
+        throw Error("Capture failed");
+      }
+      const { runHash, sessionHash } = status;
+      if (status.condition !== item.id || !runHash || !sessionHash ||
+          !/^[a-f0-9]{64}$/.test(runHash) || !/^[a-f0-9]{64}$/.test(sessionHash) ||
+          progress.identities.has(runHash) || progress.identities.has(sessionHash) ||
+          status.state !== "saved" || !status.folder ||
           !/^native-[A-Za-z0-9-]+$/.test(status.folder) || progress.folders.includes(status.folder)) {
         throw Error("Missing unique validated export");
       }
+      progress.identities.add(runHash).add(sessionHash);
       progress.folders.push(status.folder);
       progress.active = "";
       break;

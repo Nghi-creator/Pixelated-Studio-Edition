@@ -44,7 +44,9 @@ try {
     if (id === "0".repeat(32)) return route.fulfill({headers,status:404});
     assert.equal(id,active);
     active = "";
-    await route.fulfill({headers,json:{state:"saved",folder:"native-synthetic-"+starts.length}});
+    await route.fulfill({headers,json:{state:"saved",condition:starts.at(-1),
+      runHash:String(starts.length).padStart(64,"a"),sessionHash:String(starts.length).padStart(64,"b"),
+      folder:"native-synthetic-"+starts.length}});
   });
   await page.goto("http://127.0.0.1:5173/tests/interaction/qualificationSweep.html");
   await page.getByRole("button",{name:"Qualify all seven in background"}).click();

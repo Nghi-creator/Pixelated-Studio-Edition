@@ -97,7 +97,8 @@ export function recordedMetricGroups(
 // Window aggregation and counter arithmetic stay with the analyzer.
 export function missingScoringInput(
   browser: readonly StreamTelemetryCsvSample[],
-  compute: readonly EngineResearchTelemetrySample[],
+  compute: readonly Pick<EngineResearchTelemetrySample,
+    "source" | "emulatorCpuPercent" | "cameraCpuPercent" | "nodeCpuPercent" | "queueLevelBuffers" | "framesDroppedTotal">[],
 ): string | null {
   function check<T>(rows: readonly T[], keys: readonly (keyof T)[]) {
     for (const row of rows) {

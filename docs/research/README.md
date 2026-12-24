@@ -27,3 +27,29 @@ Historical guides for retired trials and paired/action studies are preserved in 
 
 The [N11 contained raw-observation collector](observations/raw-observation.md) records
 read-only engineering samples through the existing camera/native fixture.
+
+## Paired background qualification
+
+Use matching desktop and web builds with the local preview on
+`http://127.0.0.1:5173`, a paired local host, the dedicated research Chrome
+profile and the three verified research images installed. With no active game,
+open Research run setup and choose **Qualify all seven in background** once.
+Leave setup open. This button uses the fixed muted protocol regardless of
+single-run form values. The CLI sweep planner is separate.
+
+Each case starts a fresh background worker with a one-use ticket after image
+preparation. The next start requires a saved original archive, the matching
+release receipt and a clean worker exit. A lost status read can be resumed in
+the same page. Check desktop state and preserve every attempt before explicitly
+retrying a failed or uncertain start. Refreshing loses the in-memory checkpoint.
+
+Review each native acquisition directory for its TAR, case receipt and physical
+witnesses. Check each TAR with the analyzer for six complete ten-second windows
+and all twelve scoring metrics. Qualification outputs are excluded from training
+and held-out evaluation. The final case leaves the capture image selected.
+The next baseline start requests the normal image.
+
+For an isolated UI regression, run
+`node scripts/research/acquisition/qualificationSweep.browser.mjs` with port
+5173 free and Playwright Chromium installed, or set `CHROMIUM_PATH` to a local
+Chromium executable. This uses synthetic desktop replies and creates no runs.

@@ -55,6 +55,11 @@ export default function ResearchRunSetup() {
   },[backgroundRunId]);
   const sweep = useRef<SweepProgress | null>(null);
   const sweepBusy = useRef(false);
+  const sweepAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    sweepAbort.current?.abort();
+    sweep.current = null;
+  }, [id]);
   const [paused, setPaused] = useState(false);
   const launchSweep = async () => {
     if (startingCase || sweepBusy.current || picker) return;
@@ -62,16 +67,18 @@ export default function ResearchRunSetup() {
     setStartingCase(true);
     setPaused(false);
     setErrors([]);
-    const progress = sweep.current ?? { folders: [], active: "" };
+    const progress = sweep.current ?? { folders: [], active: "", identities: new Set<string>() };
     sweep.current = progress;
     try {
-      await runQualificationSweep(id, progress, setBackgroundMessage);
+      sweepAbort.current = new AbortController();
+      await runQualificationSweep(id, progress, setBackgroundMessage, undefined, sweepAbort.current.signal);
       sweep.current = null;
     } catch {
-      setPaused(Boolean(progress.active));
+      if (!sweep.current) return;
+      setPaused(true);
       setBackgroundMessage(`Stopped after ${progress.folders.length}/7 saved. ${progress.active
         ? "Check the desktop and diagnostics. Resume checks the same worker without relaunching."
-        : "Launch outcome uncertain. Check the desktop before starting again."}`);
+        : "Capture failed or launch uncertain. Check desktop and retained evidence before retrying this case."}`);
     } finally {
       sweepBusy.current = false;
       setStartingCase(false);
@@ -219,7 +226,7 @@ export default function ResearchRunSetup() {
             <button type="button" disabled={startingCase || choosingDirectory}
               className="mr-3 rounded-lg border px-4 py-2 disabled:opacity-50"
               onClick={() => void launchSweep()}>
-              {paused ? "Resume status check" : "Qualify all seven in background"}
+              {paused ? (sweep.current?.active ? "Resume status check" : "Retry current case") : "Qualify all seven in background"}
             </button>
             Keep setup open. One muted run per case, 15 s warmup and 60 s recording. Stops on failure.
           </div>
