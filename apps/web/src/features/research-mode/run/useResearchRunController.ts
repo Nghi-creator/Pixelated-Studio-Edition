@@ -6,6 +6,7 @@ import {
   createResearchRunControllerState,
   getResearchCompletionInvalidReason,
   getResearchRunRemainingMs,
+  researchVisibilityInvalidReason,
   researchRunControllerReducer,
 } from "./researchRunController";
 
@@ -112,6 +113,7 @@ export function useResearchRunController({
 
   const invalidate = useCallback(
     (reason: string) => {
+      if (cancelledRef.current) return;
       cancelledRef.current = true;
       if (isRecording) onStopRecording();
       recordEvent("research_run_invalidated", { reason });
@@ -124,6 +126,18 @@ export function useResearchRunController({
     },
     [getCompletionSnapshot, isRecording, onStopRecording, recordEvent],
   );
+
+  useEffect(() => {
+    if (!enabled || !["warming_up","recording"].includes(state.stage)) return;
+    const check = () => {
+      const reason = researchVisibilityInvalidReason(state.stage, document.visibilityState,
+        config.warmupDurationMs === 15_000 && config.recordingDurationMs === 60_000);
+      if (reason) invalidate(reason);
+    };
+    document.addEventListener("visibilitychange", check);
+    check();
+    return () => document.removeEventListener("visibilitychange", check);
+  }, [config.warmupDurationMs, config.recordingDurationMs, enabled, invalidate, state.stage]);
 
   useEffect(() => {
     if (!enabled) return;

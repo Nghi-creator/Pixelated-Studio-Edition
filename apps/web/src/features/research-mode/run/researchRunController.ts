@@ -12,6 +12,14 @@ export type ResearchRunStage =
 
 export const MIN_RESEARCH_BROWSER_SAMPLES = 2;
 
+// A formal acquisition measures the visible player. Background timer and draw
+// throttling can invalidate both telemetry coverage and the physical witness.
+export function researchVisibilityInvalidReason(stage: ResearchRunStage, visibility: DocumentVisibilityState, formalCapture: boolean) {
+  if (formalCapture && visibility !== "visible" && (stage === "warming_up" || stage === "recording"))
+    return "Research player was hidden during the controlled run. Keep the game tab visible and retry.";
+  return null;
+}
+
 export type ResearchRunControllerState = {
   completionKind: "automatic" | "manual" | null;
   endedAtMs: number | null;

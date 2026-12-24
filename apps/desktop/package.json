@@ -84,6 +84,16 @@
     ],
     "extraResources": [
       {
+        "from": "../../research",
+        "to": "research-runner/research",
+        "filter": ["**/*", "!**/*.test.*", "!**/*_test.py", "!**/__pycache__/**"]
+      },
+      {
+        "from": "../../scripts/research/acquisition",
+        "to": "research-runner/scripts/research/acquisition",
+        "filter": ["nativeRun.mjs", "passiveRun.mjs"]
+      },
+      {
         "from": "../../engine/runtime",
         "to": "engine-runtime",
         "filter": [

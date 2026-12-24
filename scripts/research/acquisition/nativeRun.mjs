@@ -387,8 +387,9 @@ function openNativeResearch(plan, launchUrl) {
   assert.equal(result,"reused","Unable to reuse selected research tab");
 }
 
-async function prepareNativeRun(plan) {
-  const output=path.join(repo,"local","acquisitions","native-"+new Date().toISOString().replace(/[:.]/g,"-")+"-"+randomBytes(4).toString("hex"));
+async function prepareNativeRun(plan, outputRoot=path.join(repo,"local","acquisitions")) {
+  await fs.mkdir(outputRoot,{recursive:true,mode:0o700});
+  const output=path.join(outputRoot,"native-"+new Date().toISOString().replace(/[:.]/g,"-")+"-"+randomBytes(4).toString("hex"));
   const host=plan.runs[0].condition===hostCondition?verifyHostRuntime():undefined;
   const capture=plan.runs[0].condition===captureCondition?verifyCaptureRuntime():undefined;
   const mode=plan.runs[0].relayMode;
@@ -405,6 +406,27 @@ async function awaitNativeRun(session) {
     if(session.relay){const proof=await session.relay.witness().catch(()=>null);await fs.writeFile(path.join(session.output,"relay-failure.json"),JSON.stringify({message:error.message,proof},null,2),{flag:"wx",mode:0o600});}
     throw error;
   }finally{session.relay?.close();}
+}
+
+// Desktop owns this single lease. The browser supplies only a known case and game.
+let desktopResearchActive = false;
+export async function startDesktopResearch({ game, condition, outputRoot }) {
+  assert(!desktopResearchActive, "A research acquisition is already active");
+  assert(qualificationCases.includes(condition), "Unknown case");
+  desktopResearchActive = true;
+  try {
+    const available = selectorOptions().find(option => option.condition === condition);
+    assert(available?.available, available?.reason || "Selected actuator unavailable");
+    execFileSync(docker,["exec","pixelated-node","grep","-Fq","RESEARCH_TELEMETRY_SAMPLE_INTERVAL_MS = 950","/app/dist/src/telemetry/researchTelemetrySnapshot.js"],{timeout:5000});
+    const catalog = { schema_version:"condition-catalog-v1", conditions:qualificationCases.map(id=>({id})) };
+    const plan=nativePlan(["--game",game,"--case",condition,"--qualify","--execute","--url","http://127.0.0.1:5173"],catalog);
+    const session=await prepareNativeRun(plan,outputRoot);
+    void awaitNativeRun(session).catch(error=>console.error("Research acquisition stopped:",error.message)).finally(()=>{desktopResearchActive=false;});
+    return {launchUrl:session.launchUrl};
+  } catch(error) {
+    desktopResearchActive=false;
+    throw error;
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

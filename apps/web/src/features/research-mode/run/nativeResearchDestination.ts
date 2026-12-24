@@ -1,3 +1,5 @@
+import { engineControlAuthHeaders } from "../../../lib/engine/engineAuth.ts";
+import { engineFetch } from "../../../lib/engine/engineRequest.ts";
 import { createResearchRelay } from "../../../lib/webrtc/transport/researchRelay.ts";
 import { isNativeCaseRun, type NativeCaseRun, type NativeResearchDestination } from "./automaticResearchExport.ts";
 
@@ -103,4 +105,29 @@ export function connectNativeCasePicker(launch:{port:number;token:string},expect
       return target.href;
     }
   };
+}
+
+let preparingResearchPath: string | null = null;
+export async function startPairedResearchCase(game:string,condition:NativeCaseId) {
+  if(preparingResearchPath) throw Error("Another research preparation is active.");
+  preparingResearchPath=`/research/games/${game}/setup`;
+  try {
+    return await requestPairedResearchCase(game,condition);
+  } finally {
+    preparingResearchPath=null;
+  }
+}
+
+async function requestPairedResearchCase(game:string,condition:NativeCaseId) {
+  if(location.origin!=="http://127.0.0.1:5173" || !NATIVE_RESEARCH_CASES.some(item=>item.id===condition))throw Error("Local research preview required.");
+  const response=await engineFetch("http://127.0.0.1:8091/research/run/start",{
+    method:"POST",credentials:"omit",redirect:"error",cache:"no-store",
+    headers:{...engineControlAuthHeaders(),"Content-Type":"application/json"},body:JSON.stringify({game,condition})
+  },30000);
+  if(!response.ok)throw Error("Desktop research runner unavailable or actuator not ready.");
+  const data=await response.json() as {launchUrl?:string};
+  if(typeof data.launchUrl!=="string")throw Error("Invalid selected run.");
+  const target=new URL(data.launchUrl);
+  if(target.origin!==location.origin||target.pathname!==`/research/games/${game}/setup`||!parseNativeResearchLaunch(target.hash,target.search))throw Error("Invalid run destination.");
+  return target.href;
 }

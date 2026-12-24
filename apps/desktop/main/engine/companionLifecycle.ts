@@ -1,5 +1,6 @@
 import type { IpcMainEvent } from "electron";
 import path from "path";
+import { createDesktopResearchStart } from "./researchRunner";
 import { companionPort, hostedWebUrl } from "../runtime/config";
 import {
   createCompanionLaunchTicket,
@@ -44,6 +45,7 @@ export async function startCompanionForEngine({
         "http://127.0.0.1:5173",
       ],
       onRuntimeSwitch: (runtimeKind) => onRuntimeSwitch(event, runtimeKind),
+      onResearchStart: launchContext.exposureMode === "local" ? createDesktopResearchStart(dependencies.getUserDataPath) : undefined,
       port: companionPort,
       preserveSecurityState: launchContext.preserveCompanionSecurity,
     });

@@ -96,6 +96,7 @@ export async function startCompanionServer({
   lanAddresses,
   launchAllowedOrigins,
   onRuntimeSwitch,
+  onResearchStart,
   port,
   preserveSecurityState = false,
 }: CompanionServerOptions) {
@@ -111,6 +112,7 @@ export async function startCompanionServer({
     engineToken,
     launchAllowedOrigins,
     onRuntimeSwitch,
+    onResearchStart,
   };
   const server = https.createServer(
     {

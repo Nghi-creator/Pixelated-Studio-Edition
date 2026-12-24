@@ -23,10 +23,13 @@ export type RuntimeSwitchHandler = (
   runtimeKind: RuntimeKind,
 ) => Promise<RuntimeSwitchResult> | RuntimeSwitchResult;
 
+export type ResearchStartHandler = (request: {game:string;condition:string}) => Promise<{launchUrl:string}>;
+
 export type CompanionRequestOptions = {
   engineToken: string;
   launchAllowedOrigins: string[];
   onRuntimeSwitch?: RuntimeSwitchHandler;
+  onResearchStart?: ResearchStartHandler;
 };
 
 export type CompanionServerOptions = CompanionRequestOptions & {

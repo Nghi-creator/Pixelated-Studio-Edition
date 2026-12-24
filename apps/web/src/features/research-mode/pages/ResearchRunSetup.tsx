@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useGameMetadata } from "../../player/hooks/data/useGameMetadata";
 import { beginAutomaticResearchPlan, beginAutomaticResearchSequence, cancelAutomaticResearchSequence } from "../run/automaticResearchExport";
-import { connectNativeResearchDestination, parseNativeResearchLaunch, connectNativeCasePicker, parseNativeCasePicker, NATIVE_RESEARCH_CASES, type NativeCaseId, type NativeCaseAvailability } from "../run/nativeResearchDestination";
+import { connectNativeResearchDestination, parseNativeResearchLaunch, connectNativeCasePicker, parseNativeCasePicker, startPairedResearchCase, NATIVE_RESEARCH_CASES, type NativeCaseId, type NativeCaseAvailability } from "../run/nativeResearchDestination";
 import { ResearchRunSetupForm } from "../components/ResearchRunSetupForm";
 import { getResearchPlayerDestination } from "../navigation/researchRoutes";
 import {
@@ -50,9 +50,9 @@ export default function ResearchRunSetup() {
     }).catch(()=>setErrors(["Local research case selector did not connect. No capture started."]));
   },[location.hash,location.search,location.pathname,id]);
   const launchSelectedCase=async()=>{
-    if(!picker||!selectedAvailability?.available||startingCase)return;
+    if((picker&&!selectedAvailability?.available)||startingCase)return;
     setStartingCase(true);setErrors([]);
-    try{window.location.replace(await picker.select(selectedCase));}
+    try{window.location.replace(await (picker?picker.select(selectedCase):startPairedResearchCase(id,selectedCase)));}
     catch{setErrors(["The selected actuator is not ready. No capture started."]);setStartingCase(false);}
   };
 
@@ -168,17 +168,13 @@ export default function ResearchRunSetup() {
             <div className="flex-1 text-sm leading-6 text-gray-300 sm:pt-6">
               {selected.description}
               <p className={selectedAvailability?.available?"mt-1 text-emerald-300":"mt-1 text-amber-300"} aria-live="polite">
-                {picker?selectedAvailability?.reason||"Actuator unavailable.":"Connect the local research runner to activate a verified fault."}
+                {picker?selectedAvailability?.reason||"Actuator unavailable.":"Start activates the selected fault through the paired desktop. Keep the game tab visible during recording."}
               </p>
             </div>
           </div>
-          {picker ? <div className="mt-4 flex flex-wrap gap-3"><button type="button" onClick={()=>void launchSelectedCase()} disabled={!selectedAvailability?.available||startingCase||choosingDirectory} className="rounded-lg bg-synth-action px-5 py-2.5 font-bold text-white disabled:opacity-50">
-            {startingCase?"Preparing selected actuator…":"Run selected case"}
-          </button><button type="button" disabled={startingCase} onClick={()=>void picker.list().then(setAvailability).catch(()=>setErrors(["Local case runner is no longer connected."]))} className="rounded-lg border border-synth-border px-4 py-2.5 text-sm font-semibold text-gray-200">Refresh readiness</button></div> : <details className="mt-3 text-sm text-gray-400">
-            <summary className="cursor-pointer font-medium text-gray-300">Connect the local case runner</summary>
-            <p className="mt-2">Start this command from the Pixelated checkout. The research setup will open with the available verified actuators.</p>
-            <code className="mt-2 block break-all rounded-md bg-synth-surface p-3 text-xs text-gray-200">npm run research:native -- --url http://127.0.0.1:5173 --game {id} --choose --execute</code>
-          </details>}
+          <div className="mt-4 flex flex-wrap gap-3"><button type="button" onClick={()=>void launchSelectedCase()} disabled={(Boolean(picker)&&!selectedAvailability?.available)||startingCase||choosingDirectory} className="rounded-lg bg-synth-action px-5 py-2.5 font-bold text-white disabled:opacity-50">
+            {startingCase?"Preparing selected actuator…":"Start experiment"}
+          </button>{picker&&<button type="button" disabled={startingCase} onClick={()=>void picker.list().then(setAvailability).catch(()=>setErrors(["Local case runner is no longer connected."]))} className="rounded-lg border border-synth-border px-4 py-2.5 text-sm font-semibold text-gray-200">Refresh readiness</button>}</div>
         </fieldset>
         {picker && <p className="mt-4 text-sm text-gray-400">Qualification uses the fixed research protocol below. Configuration remains visible for review.</p>}
           </>}

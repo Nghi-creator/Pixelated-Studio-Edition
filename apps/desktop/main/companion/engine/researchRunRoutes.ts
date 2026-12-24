@@ -1,0 +1,35 @@
+import type { IncomingMessage, ServerResponse } from "http";
+import { matchesCompanionRequestPath, readJsonBody, sendJson, serializeHeaderValue, setCompanionCorsHeaders } from "../httpUtils";
+import { canUseRuntimeSwitchToken } from "./runtimeSwitchRoutes";
+import type { ResearchStartHandler } from "../types";
+
+const CASES = new Set(["normal_playback","client_delay_before_draw","fixed_relay_delay","variable_path_delay","sender_queue_buildup","host_frame_production_slowdown","capture_pre_encode_delay"]);
+const LOCAL_ORIGIN = "http://127.0.0.1:5173";
+
+// Only the local paired host may request a known case. No arbitrary executable,
+// filesystem path, image reference, or remote origin enters the runner.
+export async function handleResearchRunRequest(req: IncomingMessage, res: ServerResponse, engineToken: string, start?: ResearchStartHandler) {
+  if (!matchesCompanionRequestPath(req.url, "/research/run/start")) return false;
+  const local = ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress || "");
+  if (!local || !setCompanionCorsHeaders(req,res,[LOCAL_ORIGIN])) {
+    sendJson(res,403,{error:"Local research host required"});return true;
+  }
+  if (req.method==="OPTIONS") {res.writeHead(204);res.end();return true;}
+  if (req.method!=="POST") {sendJson(res,405,{error:"POST required"});return true;}
+  if (!canUseRuntimeSwitchToken(serializeHeaderValue(req.headers["x-engine-token"]),engineToken)) {
+    sendJson(res,401,{error:"Paired host access required"});return true;
+  }
+  if (!start) {sendJson(res,503,{error:"Research runner is unavailable on this desktop"});return true;}
+  try {
+    const body=await readJsonBody(req) as {game?:unknown;condition?:unknown}|null;
+    if (!body || Object.keys(body).length!==2 || typeof body.game!=="string" || !/^[A-Za-z0-9_-]{1,100}$/.test(body.game) ||
+        typeof body.condition!=="string" || !CASES.has(body.condition)) {
+      sendJson(res,400,{error:"Invalid research case or game"});return true;
+    }
+    const result=await start({game:body.game,condition:body.condition});
+    sendJson(res,200,result);
+  } catch {
+    sendJson(res,409,{error:"Research actuator not ready or engine busy. No capture started."});
+  }
+  return true;
+}

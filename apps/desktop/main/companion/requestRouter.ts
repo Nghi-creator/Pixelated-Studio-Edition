@@ -10,6 +10,7 @@ import {
 import { handleInviteRequest } from "./invite/inviteRoutes";
 import { handleLaunchRequest } from "./invite/launchRoutes";
 import { handleRuntimeSwitchRequest } from "./engine/runtimeSwitchRoutes";
+import { handleResearchRunRequest } from "./engine/researchRunRoutes";
 import type { CompanionRequestOptions } from "./types";
 
 export async function handleCompanionRequest(
@@ -19,6 +20,7 @@ export async function handleCompanionRequest(
     engineToken,
     launchAllowedOrigins,
     onRuntimeSwitch,
+    onResearchStart,
   }: CompanionRequestOptions,
 ) {
   if (await handleInviteRequest(req, res, launchAllowedOrigins)) {
@@ -40,6 +42,8 @@ export async function handleCompanionRequest(
   ) {
     return;
   }
+
+  if (await handleResearchRunRequest(req,res,engineToken,onResearchStart)) return;
 
   if (shouldProxy(req.url || "")) {
     proxyHttpRequest(req, res, engineToken);
