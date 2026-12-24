@@ -5,7 +5,9 @@ import {
   RotateCcw,
   TriangleAlert,
 } from "lucide-react";
-import type { WebRTCTelemetry } from "../../../lib/webrtc/telemetry/webrtcTelemetry";
+import type { StreamTelemetryCsvSample } from "../../player/telemetry/streamTelemetryExport";
+import { recordedMetricGroups } from "./researchRecordedMetrics";
+import { ResearchRecordedGraphs } from "./ResearchRecordedGraphs";
 import type { EngineResearchTelemetrySample } from "../../player/telemetry/engineResearchTelemetry";
 import { ResearchBaselineFields } from "../../player/components/research/ResearchBaselineFields";
 import type { ResearchBaselineForm } from "../../player/research/researchBaseline";
@@ -15,8 +17,17 @@ import {
   type ResearchRunControllerState,
 } from "../run/researchRunController";
 
-function formatMetric(value: number | null, suffix = "") {
-  return value === null ? "Unavailable" : `${Number(value.toFixed(2))}${suffix}`;
+function MetricGrid({ metrics }: { metrics: [string, string][] }) {
+  return (
+    <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {metrics.map(([label, value]) => (
+        <div className="rounded-lg border border-synth-border bg-synth-bg px-3 py-3" key={label}>
+          <dt className="text-[11px] font-bold uppercase text-gray-400">{label}</dt>
+          <dd className="mt-1 break-words font-semibold text-white">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
 }
 
 export function ResearchRunResults({
@@ -24,8 +35,10 @@ export function ResearchRunResults({
   canExport,
   config,
   computeSampleCount = 0,
-  latestEncoderSample = null,
-  latestEngineSample = null,
+  browserSamples,
+  engineSamples,
+  csvStatusText,
+  csvStatusTitle,
   layoutClassName,
   metadataPreviewJson,
   onBaselineFormChange,
@@ -34,14 +47,15 @@ export function ResearchRunResults({
   onReturnToLibrary,
   onRetake,
   state,
-  telemetry,
 }: {
   baselineForm: ResearchBaselineForm;
   canExport: boolean;
   config: ResearchRunConfig;
   computeSampleCount?: number;
-  latestEncoderSample?: EngineResearchTelemetrySample | null;
-  latestEngineSample?: EngineResearchTelemetrySample | null;
+  browserSamples: readonly StreamTelemetryCsvSample[];
+  engineSamples: readonly EngineResearchTelemetrySample[];
+  csvStatusText: string;
+  csvStatusTitle?: string;
   layoutClassName: string;
   metadataPreviewJson: string;
   onBaselineFormChange: (form: ResearchBaselineForm) => void;
@@ -50,10 +64,10 @@ export function ResearchRunResults({
   onReturnToLibrary: () => void;
   onRetake: () => void;
   state: ResearchRunControllerState;
-  telemetry: WebRTCTelemetry;
 }) {
   const isValid = state.stage === "completed";
   const durationSeconds = getResearchRecordingDurationMs(state) / 1000;
+  const { scoring, diagnostics, ice } = recordedMetricGroups(browserSamples, engineSamples);
 
   return (
     <section
@@ -72,8 +86,9 @@ export function ResearchRunResults({
             {config.phase} · {config.streamProfileId} · {config.runId}
           </p>
         </div>
+        <div className="flex shrink-0 flex-col items-start gap-2 sm:items-end">
         <span
-          className={`inline-flex self-start rounded-full border px-3 py-1 text-xs font-bold uppercase ${
+          className={`inline-flex rounded-full border px-3 py-1 text-xs font-bold uppercase ${
             isValid
               ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
               : "border-amber-500/50 bg-amber-500/15 text-amber-200"
@@ -81,6 +96,10 @@ export function ResearchRunResults({
         >
           {state.stage}
         </span>
+        <span className="rounded-full border border-synth-secondary/40 bg-synth-secondary/15 px-3 py-1 text-xs font-semibold text-synth-secondary-hover" title={csvStatusTitle}>
+          {csvStatusText}
+        </span>
+        </div>
       </div>
 
       {state.invalidReason && (
@@ -90,62 +109,40 @@ export function ResearchRunResults({
         </div>
       )}
 
-      <dl className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {[
+      <div className="mt-5">
+        <h3 className="mb-3 text-sm font-bold text-white">Capture status</h3>
+        <MetricGrid metrics={[
           ["Duration", `${Number(durationSeconds.toFixed(2))}s`],
-          ["Samples", String(state.sampleCount)],
+          ["Browser samples", String(browserSamples.length)],
           ["Compute samples", String(computeSampleCount)],
-          [
-            "Node CPU",
-            formatMetric(latestEngineSample?.nodeCpuPercent ?? null, "%"),
-          ],
-          [
-            "Game CPU",
-            formatMetric(latestEngineSample?.emulatorCpuPercent ?? null, "%"),
-          ],
-          [
-            "Camera/GStreamer CPU",
-            formatMetric(latestEngineSample?.cameraCpuPercent ?? null, "%"),
-          ],
-          [
-            "Encoder-path drops",
-            formatMetric(latestEncoderSample?.framesDroppedTotal ?? null),
-          ],
-          [
-            "Encoder queue",
-            formatMetric(latestEncoderSample?.queueLevelBuffers ?? null, " buffers"),
-          ],
-          ["Latest FPS", formatMetric(telemetry.fps)],
-          ["Latest bitrate", formatMetric(telemetry.bitrateKbps, " kbps")],
-          ["Latest jitter", formatMetric(telemetry.jitterMs, " ms")],
-          ["Latest RTT", formatMetric(telemetry.roundTripTimeMs, " ms")],
-          ["Mean decode", formatMetric(telemetry.decodeTimeMeanMs, " ms")],
-          [
-            "Mean jitter buffer",
-            formatMetric(telemetry.jitterBufferDelayMeanMs, " ms"),
-          ],
-          ["Frames decoded", formatMetric(telemetry.framesDecoded)],
-          ["Frames dropped", formatMetric(telemetry.framesDropped)],
-          ["Freeze count", formatMetric(telemetry.freezeCount)],
-          [
-            "Available incoming",
-            formatMetric(telemetry.availableIncomingBitrateKbps, " kbps"),
-          ],
-          ["Packet loss total", String(telemetry.packetsLost)],
-          ["ICE", telemetry.iceConnectionState],
+          ["ICE", ice],
           ["Completion", state.completionKind || state.stage],
-        ].map(([label, value]) => (
-          <div
-            className="rounded-lg border border-synth-border bg-synth-bg px-3 py-3"
-            key={label}
-          >
-            <dt className="text-[11px] font-bold uppercase text-gray-500">
-              {label}
-            </dt>
-            <dd className="mt-1 truncate font-semibold text-white">{value}</dd>
-          </div>
+        ]} />
+      </div>
+
+      <div className="mt-5 space-y-4">
+        <div>
+          <h3 className="text-sm font-bold text-white">Fingerprint metrics (12)</h3>
+          <p className="mt-1 text-xs text-gray-400">Last recorded observations and counter rates over the last observed interval. Final six-window fingerprints are calculated by the offline analyzer.</p>
+        </div>
+        {scoring.map(({ label, metrics }) => (
+          <section key={label}>
+            <h4 className="mb-2 text-xs font-bold uppercase tracking-wide text-synth-secondary">{label}</h4>
+            <MetricGrid metrics={metrics} />
+          </section>
         ))}
-      </dl>
+      </div>
+
+      <div className="mt-5">
+        <ResearchRecordedGraphs samples={browserSamples} />
+      </div>
+
+      <details className="mt-5 rounded-lg border border-synth-border bg-synth-bg">
+        <summary className="cursor-pointer px-4 py-3 text-sm font-bold text-white">Additional diagnostics (10)</summary>
+        <div className="border-t border-synth-border p-3">
+          <MetricGrid metrics={diagnostics} />
+        </div>
+      </details>
 
       {config.scenario === "browser_only_baseline" && (
         <ResearchBaselineFields

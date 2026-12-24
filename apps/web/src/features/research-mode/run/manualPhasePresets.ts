@@ -23,5 +23,7 @@ export function researchRunConfigForPhase(
   config: ResearchRunConfig,
   phase: ResearchRunPhase,
 ): ResearchRunConfig {
-  return { ...config, ...presets[phase], phase };
+  const next = { ...config, ...presets[phase], phase };
+  if (config.interventionLabel === undefined) delete next.interventionLabel;
+  return next;
 }

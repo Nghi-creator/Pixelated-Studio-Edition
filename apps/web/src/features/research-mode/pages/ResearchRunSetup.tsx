@@ -2,12 +2,12 @@ import { ArrowLeft, FlaskConical, Play } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { useGameMetadata } from "../../player/hooks/data/useGameMetadata";
-import { createResearchRunId } from "../../player/research/researchRunMetadata";
 import { armAutomaticResearchExport, clearAutomaticResearchExport } from "../run/automaticResearchExport";
 import { ResearchRunSetupForm } from "../components/ResearchRunSetupForm";
 import { getResearchPlayerDestination } from "../navigation/researchRoutes";
 import {
   createDefaultResearchRunConfig,
+  freshIndependentResearchRun,
   validateResearchRunConfig,
 } from "../run/researchRunConfig";
 import {
@@ -20,8 +20,8 @@ export default function ResearchRunSetup() {
   const navigate = useNavigate();
   const { gameTitle } = useGameMetadata(id);
   const [config, setConfig] = useState(() =>
-    readActiveResearchRun(window.sessionStorage, id) ||
-    createDefaultResearchRunConfig(id),
+    freshIndependentResearchRun(readActiveResearchRun(window.sessionStorage, id) ||
+    createDefaultResearchRunConfig(id)),
   );
   const [errors, setErrors] = useState<string[]>([]);
 
@@ -55,13 +55,10 @@ export default function ResearchRunSetup() {
     }
     // This is a bounded engineering pilot, not a new fault-injection implementation.
     const runConfig = {
-      ...config,
-      runId: createResearchRunId(),
-      comparisonCaseId: `engineering-normal-${crypto.randomUUID()}`,
+      ...freshIndependentResearchRun(config),
       phase: "healthy" as const,
       scenario: "localhost" as const,
       streamProfileId: "balanced" as const,
-      interventionLabel: "none",
       networkType: "Localhost",
       warmupDurationMs: 15_000,
       recordingDurationMs: 60_000,

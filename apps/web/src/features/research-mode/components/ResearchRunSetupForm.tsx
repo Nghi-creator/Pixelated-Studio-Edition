@@ -29,7 +29,7 @@ export function ResearchRunSetupForm({
     value: ResearchRunConfig[Key],
   ) => onChange({ ...config, [key]: value });
   const metadataForm: ResearchRunMetadataForm = {
-    coldStart: config.coldStart,
+    coldStart: config.coldStart ?? false,
     networkType: config.networkType,
     notes: config.notes,
     scenario: config.scenario,
@@ -62,18 +62,7 @@ export function ResearchRunSetupForm({
         <legend className="px-2 text-xs font-bold uppercase tracking-[0.16em] text-synth-secondary">
           Run identity
         </legend>
-        <label className="text-xs font-semibold uppercase text-white">
-          Comparison case ID
-          <input
-            className={FIELD_CLASS}
-            onChange={(event) =>
-              setField("comparisonCaseId", event.target.value)
-            }
-            placeholder="controlled-run-001"
-            value={config.comparisonCaseId}
-          />
-        </label>
-        <label className="text-xs font-semibold uppercase text-white">
+        <label className="text-xs font-semibold uppercase text-white sm:col-span-2">
           Run ID
           <input className={`${FIELD_CLASS} text-gray-400`} readOnly value={config.runId} />
         </label>
@@ -154,17 +143,6 @@ export function ResearchRunSetupForm({
             value={config.runtimeLabel}
           />
         </label>
-        <label className="text-xs font-semibold uppercase text-white sm:col-span-2">
-          Intervention label
-          <input
-            className={FIELD_CLASS}
-            onChange={(event) =>
-              setField("interventionLabel", event.target.value)
-            }
-            placeholder="none"
-            value={config.interventionLabel}
-          />
-        </label>
       </fieldset>
 
       <fieldset className="rounded-lg border border-synth-border bg-synth-bg/40 p-4">
@@ -176,7 +154,6 @@ export function ResearchRunSetupForm({
           onChange={(form) =>
             onChange({
               ...config,
-              coldStart: form.coldStart,
               networkType: form.networkType,
               notes: form.notes,
               scenario: form.scenario,

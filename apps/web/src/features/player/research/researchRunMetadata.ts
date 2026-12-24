@@ -82,13 +82,13 @@ export function exportResearchRunConfiguration(config: ResearchRunConfig) {
     schemaVersion: 1,
     nodeLabel: label(config.nodeLabel),
     runtimeLabel: label(config.runtimeLabel),
-    interventionLabel: label(config.interventionLabel),
+    ...(config.interventionLabel !== undefined ? { interventionLabel: label(config.interventionLabel) } : {}),
     audioMuted: config.audioMuted,
     audioVolume: config.audioVolume,
     warmupDurationMs: config.warmupDurationMs,
     recordingDurationMs: config.recordingDurationMs,
     streamProfileId: config.streamProfileId,
-    coldStart: config.coldStart,
+    ...(config.coldStart !== undefined ? { coldStart: config.coldStart } : {}),
     phase: config.phase,
   };
 }

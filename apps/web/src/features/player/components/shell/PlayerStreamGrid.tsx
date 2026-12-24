@@ -24,29 +24,3 @@ export function PlayerStreamGrid({
     </div>
   );
 }
-
-export function PlayerRecordingStatusButton({
-  csvStatusText,
-  csvStatusTitle,
-  isVisible,
-  onOpen,
-}: {
-  csvStatusText: string;
-  csvStatusTitle?: string;
-  isVisible: boolean;
-  onOpen: () => void;
-}) {
-  if (!isVisible) return null;
-
-  return (
-    <button
-      className="rounded-full border border-synth-border bg-synth-surface px-3 py-1 text-xs font-semibold text-synth-secondary transition hover:bg-synth-elevated hover:text-white"
-      onClick={onOpen}
-      title={csvStatusTitle}
-      type="button"
-    >
-      {csvStatusText}
-    </button>
-  );
-}
-

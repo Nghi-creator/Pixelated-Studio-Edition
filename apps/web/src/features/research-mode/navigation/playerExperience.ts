@@ -27,7 +27,7 @@ const RESEARCH_PLAYER_POLICY = Object.freeze({
   allowLobbyAndSharing: false,
   recordPlayCount: false,
   showCommunity: false,
-  showStreamTelemetryControls: true,
+  showStreamTelemetryControls: false,
 }) satisfies PlayerExperiencePolicy;
 
 export function getPlayerExperiencePolicy(

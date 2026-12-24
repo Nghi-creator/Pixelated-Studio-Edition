@@ -14,10 +14,11 @@ export type ResearchRunPhase = (typeof RESEARCH_RUN_PHASES)[number];
 export type ResearchRunConfig = {
   audioMuted: boolean;
   audioVolume: number;
-  coldStart: boolean;
-  comparisonCaseId: string;
+  /** Legacy export compatibility only; new independent runs omit it. */
+  coldStart?: boolean;
+  comparisonCaseId?: string;
   gameId: string;
-  interventionLabel: string;
+  interventionLabel?: string;
   networkType: string;
   nodeLabel: string;
   notes: string;
@@ -66,10 +67,7 @@ export function createDefaultResearchRunConfig(
   return {
     audioMuted: false,
     audioVolume: 1,
-    coldStart: false,
-    comparisonCaseId: "",
     gameId,
-    interventionLabel: "none",
     networkType: "Localhost",
     nodeLabel: "local-edge-node",
     notes: "",
@@ -95,8 +93,8 @@ export function validateResearchRunConfig(value: unknown): string[] {
     errors.push("Run ID is required.");
   }
   if (
-    !isString(value.comparisonCaseId) ||
-    value.comparisonCaseId.trim().length === 0
+    value.comparisonCaseId !== undefined &&
+    (!isString(value.comparisonCaseId) || value.comparisonCaseId.trim().length === 0)
   ) {
     errors.push("Comparison case ID is required.");
   }
@@ -130,7 +128,7 @@ export function validateResearchRunConfig(value: unknown): string[] {
   ) {
     errors.push("Recording duration is outside the supported range.");
   }
-  if (typeof value.coldStart !== "boolean") {
+  if (value.coldStart !== undefined && typeof value.coldStart !== "boolean") {
     errors.push("Cold-start state is required.");
   }
   if (typeof value.audioMuted !== "boolean") {
@@ -149,12 +147,14 @@ export function validateResearchRunConfig(value: unknown): string[] {
     "networkType",
     "nodeLabel",
     "runtimeLabel",
-    "interventionLabel",
     "notes",
   ] as const;
   textFields.forEach((field) => {
     if (!isString(value[field])) errors.push(`${field} must be text.`);
   });
+  if (value.interventionLabel !== undefined && !isString(value.interventionLabel)) {
+    errors.push("interventionLabel must be text.");
+  }
   if (!isString(value.nodeLabel) || value.nodeLabel.trim().length === 0) {
     errors.push("An anonymized node label is required.");
   }
@@ -167,4 +167,13 @@ export function validateResearchRunConfig(value: unknown): string[] {
 
 export function isResearchRunConfig(value: unknown): value is ResearchRunConfig {
   return validateResearchRunConfig(value).length === 0;
+}
+
+/** Fresh independent run; never reuse legacy labels or a prior run ID. */
+export function freshIndependentResearchRun(config: ResearchRunConfig): ResearchRunConfig {
+  const fresh = { ...config, runId: createResearchRunId() };
+  delete fresh.comparisonCaseId;
+  delete fresh.interventionLabel;
+  delete fresh.coldStart;
+  return fresh;
 }

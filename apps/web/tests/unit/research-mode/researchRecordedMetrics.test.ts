@@ -1,0 +1,35 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { formatRecordedMetric, recordedCounterRate, recordedMetricGroups, validBrowserSample } from "../../../src/features/research-mode/components/researchRecordedMetrics.ts";
+import type { StreamTelemetryCsvSample } from "../../../src/features/player/telemetry/streamTelemetryExport.ts";
+
+test("counter previews use real elapsed intervals and reject missing or reset observations", () => {
+  const first = { elapsedMs: 100, total: 2, valid: true };
+  const second = { elapsedMs: 1100, total: 5, valid: true };
+  const pair = [first, second];
+  const rate = (samples: typeof pair) => recordedCounterRate(samples, (s) => s.total, (s) => s.valid);
+  assert.equal(rate(pair), 3);
+  assert.equal(rate([first, { ...second, elapsedMs: 1701 }]), null);
+  assert.equal(rate([first, { ...second, total: 1 }]), null);
+  assert.equal(rate([first, { ...second, valid: false }]), null);
+  assert.equal(rate([first, { ...second, elapsedMs: 100 }]), null);
+  assert.equal(rate([first]), null);
+  assert.equal(formatRecordedMetric(null), "Unavailable");
+  assert.equal(formatRecordedMetric(NaN), "Unavailable");
+  assert.equal(formatRecordedMetric(0, " ms"), "0 ms");
+});
+
+test("research preview has exactly twelve scoring metrics and ten diagnostics", () => {
+  const result = recordedMetricGroups([], []);
+  assert.deepEqual(result.scoring.map((group) => [group.label, group.metrics.length]),
+    [["Host", 3], ["Encoder", 2], ["Network", 3], ["Client", 4]]);
+  assert.equal(result.diagnostics.length, 10);
+  assert.ok(result.scoring.flatMap((group) => group.metrics).every(([, value]) => value === "Unavailable"));
+});
+
+test("browser samples must be from a connected playing session", () => {
+  const playing = { status: "playing", iceConnectionState: "connected", connectionState: "connected" } as StreamTelemetryCsvSample;
+  assert.equal(validBrowserSample(playing), true);
+  assert.equal(validBrowserSample({ ...playing, status: "idle" }), false);
+  assert.equal(validBrowserSample({ ...playing, connectionState: "failed" }), false);
+});

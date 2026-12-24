@@ -67,7 +67,7 @@ export function ResearchRunHud({
           </span>
         </div>
         <p className="mt-0.5 truncate text-xs text-gray-400">
-          {config.comparisonCaseId} · {config.runId}
+          {config.runId}
         </p>
       </div>
       {remaining && (
