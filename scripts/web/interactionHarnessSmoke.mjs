@@ -315,6 +315,19 @@ async function run() {
     await page.getByRole("button", { name: "Next page" }).click();
     await page.getByText("Current page: 3").waitFor();
 
+    const result = page.getByRole("region", { name: "Research result harness" });
+    await result.getByText("CSV ready - 2 rows", { exact: true }).waitFor();
+    await result.getByText("Fingerprint metrics (12)", { exact: true }).waitFor();
+    for (const heading of ["Host", "Encoder", "Network", "Client"]) {
+      await result.getByRole("heading", { name: heading, exact: true }).waitFor();
+    }
+    await result.getByRole("img", { name: "Performance history" }).waitFor();
+    await result.getByRole("img", { name: "Network history" }).waitFor();
+    assert.equal(await result.getByText("Received FPS", { exact: true }).isVisible(), false);
+    await result.getByText("Additional diagnostics (10)", { exact: true }).click();
+    await result.getByText("Received FPS", { exact: true }).waitFor();
+    await result.getByRole("button", { name: "Download TAR" }).waitFor();
+
     const streamStage = page.getByRole("region", {
       name: "Stream stage harness",
     });

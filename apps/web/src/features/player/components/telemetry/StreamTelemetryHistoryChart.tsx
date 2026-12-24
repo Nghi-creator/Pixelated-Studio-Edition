@@ -1,18 +1,23 @@
-const makePoints = (values: number[], width = 240, height = 54) => {
-  if (values.length === 0) return "";
-
-  const maximum = Math.max(...values, 1);
-  const minimum = Math.min(...values, 0);
+const makeSegments = (values: (number | null)[], width = 240, height = 54) => {
+  const finite = values.filter((value): value is number => value !== null && Number.isFinite(value));
+  if (!finite.length) return [];
+  const maximum = Math.max(...finite, 1);
+  const minimum = Math.min(...finite, 0);
   const range = Math.max(maximum - minimum, 1);
-
-  return values
-    .map((value, index) => {
-      const x =
-        values.length === 1 ? width : (index / (values.length - 1)) * width;
-      const y = height - ((value - minimum) / range) * height;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(" ");
+  const segments: string[][] = [];
+  let segment: string[] = [];
+  values.forEach((value, index) => {
+    if (value === null || !Number.isFinite(value)) {
+      if (segment.length) segments.push(segment);
+      segment = [];
+      return;
+    }
+    const x = values.length === 1 ? width : index / (values.length - 1) * width;
+    const y = height - ((value - minimum) / range) * height;
+    segment.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+  });
+  if (segment.length) segments.push(segment);
+  return segments.map((points) => points.join(" "));
 };
 
 export function StreamTelemetryHistoryChart({
@@ -24,9 +29,9 @@ export function StreamTelemetryHistoryChart({
 }: {
   label: string;
   primaryLabel: string;
-  primaryValues: number[];
+  primaryValues: (number | null)[];
   secondaryLabel?: string;
-  secondaryValues?: number[];
+  secondaryValues?: (number | null)[];
 }) {
   return (
     <div className="rounded-md border border-synth-border bg-synth-bg/90 p-3">
@@ -55,23 +60,14 @@ export function StreamTelemetryHistoryChart({
         viewBox="0 0 240 54"
       >
         <path d="M0 18H240 M0 36H240" stroke="rgba(255,255,255,0.06)" />
-        <polyline
-          fill="none"
-          points={makePoints(primaryValues)}
-          stroke="#B00052"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth="2"
-        />
-        {secondaryValues && (
-          <polyline
-            fill="none"
-            points={makePoints(secondaryValues)}
-            stroke="#D8A4B5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="2"
-          />
+        {[
+          { values: primaryValues, color: "#B00052" },
+          { values: secondaryValues ?? [], color: "#D8A4B5" },
+        ].flatMap(({ values, color }) =>
+          makeSegments(values).map((points, index) => (
+            <polyline key={`${color}-${index}`} fill="none" points={points}
+              stroke={color} strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" />
+          ))
         )}
       </svg>
     </div>

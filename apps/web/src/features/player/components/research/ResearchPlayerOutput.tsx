@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { clearAutomaticResearchExport, getAutomaticResearchExport, saveAutomaticResearchExport, shouldExportCompletedResearchRun } from "../../../research-mode/run/automaticResearchExport";
-import type { WebRTCTelemetry } from "../../../../lib/webrtc/telemetry/webrtcTelemetry";
 import { ResearchRunHud } from "../../../research-mode/components/ResearchRunHud";
+import { ResearchRecordedGraphs } from "../../../research-mode/components/ResearchRecordedGraphs";
 import { ResearchRunResults } from "../../../research-mode/components/ResearchRunResults";
 import type { PlayerResearchSession } from "../../hooks/research/usePlayerResearchSession";
 
@@ -10,13 +10,11 @@ export function ResearchPlayerOutput({
   onRetake,
   onReturnToLibrary,
   session,
-  telemetry,
 }: {
   layoutClassName: string;
   onRetake: () => void;
   onReturnToLibrary: () => void;
   session: PlayerResearchSession;
-  telemetry: WebRTCTelemetry;
 }) {
   const {
     baselineForm,
@@ -66,14 +64,22 @@ export function ResearchPlayerOutput({
         />
       </div>
 
+      {!showResults && recording.recordedCsvSamples.length > 0 && (
+        <section className={`mt-3 w-full ${layoutClassName}`} data-ignore-game-input>
+          <ResearchRecordedGraphs samples={recording.recordedCsvSamples} />
+        </section>
+      )}
+
       {showResults && (
         <ResearchRunResults
           canExport={exports.canExportBundle}
           baselineForm={baselineForm}
           config={config}
           computeSampleCount={engineTelemetry.validComputeSampleCount}
-          latestEncoderSample={engineTelemetry.latestEncoderSample}
-          latestEngineSample={engineTelemetry.latestEngineSample}
+          browserSamples={recording.recordedCsvSamples}
+          engineSamples={engineTelemetry.recordedEngineSamples}
+          csvStatusText={recording.csvStatusText}
+          csvStatusTitle={recording.csvStatusTitle}
           layoutClassName={layoutClassName}
           metadataPreviewJson={exports.bundleMetadataJson}
           onBaselineFormChange={setBaselineForm}
@@ -82,7 +88,6 @@ export function ResearchPlayerOutput({
           onRetake={onRetake}
           onReturnToLibrary={onReturnToLibrary}
           state={controller.state}
-          telemetry={telemetry}
         />
       )}
     </>

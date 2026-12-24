@@ -15,6 +15,7 @@ import { BootRecoveryHarness } from "./admin-harness/BootRecoveryHarness";
 import { LobbyHarness } from "./admin-harness/LobbyHarness";
 import { LocalVaultHarness } from "./admin-harness/LocalVaultHarness";
 import { PublishFormHarness } from "./admin-harness/PublishFormHarness";
+import { ResearchResultHarness } from "./admin-harness/ResearchResultHarness";
 import { StreamStageHarness } from "./admin-harness/StreamStageHarness";
 
 declare global {
@@ -130,6 +131,7 @@ export function AdminHarness() {
         />
       </section>
 
+      <ResearchResultHarness />
       <StreamStageHarness
         onOpenKeyboard={() => setShowKeyboard(true)}
         onOpenLobby={() => setShowLobby(true)}

@@ -73,7 +73,7 @@ test("research player policy keeps gameplay controls and suppresses social effec
     allowLobbyAndSharing: false,
     recordPlayCount: false,
     showCommunity: false,
-    showStreamTelemetryControls: true,
+    showStreamTelemetryControls: false,
   });
 });
 

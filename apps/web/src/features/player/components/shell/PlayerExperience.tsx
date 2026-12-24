@@ -32,7 +32,6 @@ import { getPlayerExperiencePolicy } from "../../../research-mode/navigation/pla
 import { PlayerControls } from "./PlayerControls";
 import { PlayerHeader } from "./PlayerHeader";
 import {
-  PlayerRecordingStatusButton,
   PlayerStreamGrid,
 } from "./PlayerStreamGrid";
 
@@ -309,6 +308,12 @@ export function PlayerExperience({
         />
       </PlayerStreamGrid>
 
+      {authorName && (
+        <p className={`mt-3 w-full text-sm font-medium text-synth-primary ${playerLayoutClassName}`}>
+          Developed by: {authorName}
+        </p>
+      )}
+
       <StageTraceExportButton recording={stageTraceRecording} />
       {experience === "research" && (
         <ResearchPlayerOutput
@@ -316,31 +321,8 @@ export function PlayerExperience({
           onRetake={retakeResearchPhase}
           onReturnToLibrary={returnToResearchLibrary}
           session={researchSession}
-          telemetry={telemetry}
         />
       )}
-
-      <div
-        className={`mt-3 flex w-full flex-wrap items-center justify-between gap-2 ${playerLayoutClassName}`}
-      >
-        {authorName ? (
-          <p className="text-sm font-medium text-synth-primary">
-            Developed by: {authorName}
-          </p>
-        ) : (
-          <span />
-        )}
-        <PlayerRecordingStatusButton
-          csvStatusText={researchSession.recording.csvStatusText}
-          csvStatusTitle={researchSession.recording.csvStatusTitle}
-          isVisible={
-            experience === "research" &&
-            (researchSession.recording.isRecordingCsv ||
-              researchSession.recording.recordedCsvSamples.length > 0)
-          }
-          onOpen={() => setShowStreamTelemetry(true)}
-        />
-      </div>
 
       {experiencePolicy.allowLobbyAndSharing && (
         <LobbyPanel
