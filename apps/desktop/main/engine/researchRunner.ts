@@ -43,7 +43,7 @@ export function createDesktopResearchStart(userDataPath: () => string, switchIma
           child.on("message",(message:unknown)=>{
             if(!message||typeof message!=="object"||!("state" in message))return;
             if(message.state==="running"&&!admitted){admitted=true;clearTimeout(timer);statuses.set(id,{state:"running"});resolve();}
-            else if(message.state==="saved"&&"folder" in message&&typeof message.folder==="string"&&/^native-[A-Za-z0-9-]+$/.test(message.folder)){statuses.set(id,{state:"saved",folder:message.folder});}
+            else if(message.state === "saved" && ("folder" in message) && typeof message.folder === "string" && /^native-[A-Za-z0-9-]+$/.test(message.folder)){statuses.set(id,{state:"saved",folder:message.folder});}
             else if(message.state==="failed"){statuses.set(id,{state:"failed"});if(!admitted){clearTimeout(timer);reject(Error("Background runner failed"));}}
           });
           child.once("error",error=>{clearTimeout(timer);backgroundActive=false;statuses.set(id,{state:"failed"});reject(error);});

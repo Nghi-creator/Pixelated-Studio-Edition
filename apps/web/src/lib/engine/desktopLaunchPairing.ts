@@ -8,7 +8,6 @@ type LaunchRedemption = {
 type DesktopLaunchPairingDependencies = {
   createCompanionEngineToken: (token: string) => string;
   engineAuthHeaders: () => Record<string, string>;
-  getEngineUrl?: () => string;
   fetch: typeof fetch;
   pairLocalEngine: (engineUrl: string) => Promise<unknown>;
   replaceState: (url: URL) => void;
@@ -75,7 +74,6 @@ export async function pairFromDesktopLaunchUrl(
   {
     createCompanionEngineToken,
     engineAuthHeaders,
-    getEngineUrl,
     fetch,
     pairLocalEngine,
     replaceState,
@@ -104,21 +102,7 @@ export async function pairFromDesktopLaunchUrl(
   }
 
   setConnectionStatus("checking");
-  // A research-only browser may already be paired to the exact local engine.
-  // Verify the existing credential against the authenticated host before
-  // consuming the one-use fallback ticket. Do not refresh a valid pairing.
-  const nativeResearch=url.origin==="http://127.0.0.1:5173"&&
-    /^\/research\/games\/[A-Za-z0-9_-]{1,100}\/setup$/.test(url.pathname)&&
-    /^#native=\d{1,5}\.[a-f0-9]{64}$/.test(url.hash)&&companionUrl==="http://127.0.0.1:8091";
-  if(nativeResearch&&getEngineUrl?.()===companionUrl) {
-    const headers=engineAuthHeaders();
-    if(headers["X-Engine-Token"]) {
-      try {
-        const existing=await fetchWithTimeout(fetch,`${companionUrl}/health/connection`,{cache:"no-store",headers});
-        if(existing.ok){setConnectionStatus("online");replaceState(scrubDesktopLaunchParams(url));return true;}
-      } catch { /* fall back to the normal one-use ticket */ }
-    }
-  }
+  // Every desktop launch must redeem its one-use ticket before pairing.
   try {
     let response: Response | null = null;
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -185,7 +169,6 @@ export async function pairFromDesktopLaunchUrl(
         setConnectionStatus("offline");
         console.warn("Desktop launch client presence ping failed.", error);
       });
-    if(!nativeResearch)replaceState(scrubDesktopLaunchParams(url));
 
     try {
       await pairLocalEngine(companionUrl);
@@ -195,7 +178,7 @@ export async function pairFromDesktopLaunchUrl(
         error,
       );
     }
-    if(nativeResearch)replaceState(scrubDesktopLaunchParams(url));
+    replaceState(scrubDesktopLaunchParams(url));
     return true;
   } catch (error) {
     console.error(

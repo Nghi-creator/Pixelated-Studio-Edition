@@ -39,7 +39,7 @@ export function useResearchRunEvents({
       });
       sink.current?.event?.(event, runStartedAt);
       const destination=getAutomaticResearchExport(runId);
-      if(destination&&"reportStage" in destination)destination.reportStage?.(name,runId,sessionIdRef.current);
+      if (destination && ("reportStage" in destination)) destination.reportStage?.(name,runId,sessionIdRef.current);
       setEvents(currentEvents => [...currentEvents, event]);
     },
     [runId, sessionIdRef],

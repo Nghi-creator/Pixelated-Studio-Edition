@@ -76,8 +76,8 @@ export default function ResearchRunSetup() {
     try{
       if(picker){window.location.replace(await picker.select(selectedCase));return;}
       const result=await startPairedResearchCase(id,selectedCase,background?"background":"visible",selectedCase==="normal_playback"?repeatCount:1);
-      if("backgroundRunId" in result&&result.backgroundRunId){setBackgroundRunId(result.backgroundRunId);setBackgroundMessage("Experiment running in the background.");}
-      else if("launchUrl" in result&&result.launchUrl)window.location.replace(result.launchUrl);
+      if (("backgroundRunId" in result) && result.backgroundRunId) {setBackgroundRunId(result.backgroundRunId);setBackgroundMessage("Experiment running in the background.");}
+      else if (("launchUrl" in result) && result.launchUrl) window.location.replace(result.launchUrl);
       else throw Error("Unknown response");
     }
     catch{setErrors(["The selected actuator is not ready. No capture started."]);setStartingCase(false);}
