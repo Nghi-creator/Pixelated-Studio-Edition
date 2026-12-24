@@ -65,15 +65,6 @@ export function ResearchMetadataFields({
         />
       </label>
 
-      <label className="flex items-center gap-2 rounded-md border border-synth-border bg-synth-bg px-3 py-2 text-sm font-semibold text-white sm:col-span-2">
-        <input
-          checked={form.coldStart}
-          className="h-4 w-4 accent-synth-primary"
-          onChange={(event) => setField("coldStart", event.target.checked)}
-          type="checkbox"
-        />
-        Cold start
-      </label>
 
       <label className="block text-xs font-semibold uppercase text-white sm:col-span-2">
         Notes

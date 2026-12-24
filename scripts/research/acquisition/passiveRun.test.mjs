@@ -66,6 +66,7 @@ test("validate native metadata, timing, identities and all three telemetry sourc
   assert.equal(validateExport(f).durationMs, 60000);
   for (const mutate of [
     f => { f.metadata.runId = "wrong"; },
+    f => { f.manifest.comparisonCaseId = "wrong"; },
     f => { f.manifest.telemetrySources.encoder_pipeline = "unavailable"; },
     f => { f.metadata.runConfiguration.interventionLabel = "other"; },
     f => { f.metadata.scenario = "browser_only_baseline"; },
@@ -106,4 +107,12 @@ test("execute refuses an existing destination before starting browser", async ()
   try {
     await assert.rejects(acquire({ ...parseRunOptions(args), output: dir, execute: true }), { code: "EEXIST" });
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+
+test("independent acquisition uses generated run ID without legacy manual labels", () => {
+  const f = fixture();
+  f.manifest.comparisonCaseId = f.expected.runId;
+  delete f.metadata.runConfiguration.interventionLabel;
+  assert.equal(validateExport(f).runId, f.expected.runId);
 });

@@ -113,7 +113,7 @@ export function PlayerExperience({
     gameId: id,
     initialMetadataForm: researchConfig
       ? {
-          coldStart: researchConfig.coldStart,
+          coldStart: researchConfig.coldStart ?? false,
           networkType: researchConfig.networkType,
           notes: researchConfig.notes,
           scenario: researchConfig.scenario,

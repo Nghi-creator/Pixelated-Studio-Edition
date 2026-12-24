@@ -155,7 +155,7 @@ test("research run metadata filenames are filesystem-safe", () => {
 test("formal metadata preserves experiment configuration while excluding private notes", () => {
   const researchConfig = { ...createDefaultResearchRunConfig("game-1"),
     nodeLabel: "anonymous-node-a", runtimeLabel: "docker-libretro-v2",
-    interventionLabel: "bounded_cpu_pressure", audioMuted: true, audioVolume: 0.25,
+    interventionLabel: "bounded_cpu_pressure", coldStart: false, audioMuted: true, audioVolume: 0.25,
     notes: "/Users/private/research secret", recordingDurationMs: 120000 };
   const metadata = sanitizeResearchRunMetadata(createResearchRunMetadata({
     researchConfig, form, gameId: "game-1", gameTitle: "Test", playerMode: "host",
@@ -170,4 +170,18 @@ test("formal metadata preserves experiment configuration while excluding private
     coldStart: false, phase: "healthy",
   });
   assert.doesNotMatch(JSON.stringify(roundTrip), /private|secret|notes|shareUrl/);
+});
+
+
+test("new independent run metadata omits legacy comparison inputs and intervention/cold-start configuration labels", () => {
+  const researchConfig = createDefaultResearchRunConfig("game-1");
+  const metadata = sanitizeResearchRunMetadata(createResearchRunMetadata({
+    researchConfig, form, gameId: "game-1", gameTitle: "Test", playerMode: "host",
+    runId: researchConfig.runId, sessionId: "session-1", shareUrl: "", status: "playing",
+    streamProfile: { id: "balanced" }, userAgent: "test",
+  }));
+  const roundTrip = JSON.parse(sanitizedResearchRunMetadataToJson(metadata));
+  for (const field of ["comparisonCaseId", "interventionLabel", "coldStart"]) {
+    assert.equal(Object.hasOwn(roundTrip.runConfiguration, field), false);
+  }
 });
