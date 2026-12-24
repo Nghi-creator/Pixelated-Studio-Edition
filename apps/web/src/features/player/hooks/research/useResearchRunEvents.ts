@@ -1,3 +1,4 @@
+import { getAutomaticResearchExport } from "../../../research-mode/run/automaticResearchExport";
 import type { HealthyRecorderCallbacks } from "../../research/healthyRecorderCallbacks";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
@@ -37,6 +38,8 @@ export function useResearchRunEvents({
         details, name, nowMs, runId, runStartedAt, sessionId: sessionIdRef.current,
       });
       sink.current?.event?.(event, runStartedAt);
+      const destination=getAutomaticResearchExport(runId);
+      if(destination&&"reportStage" in destination)destination.reportStage?.(name,runId,sessionIdRef.current);
       setEvents(currentEvents => [...currentEvents, event]);
     },
     [runId, sessionIdRef],

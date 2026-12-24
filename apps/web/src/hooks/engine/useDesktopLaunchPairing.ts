@@ -9,7 +9,7 @@ import {
   setEngineToken,
 } from "../../lib/engine/engineAuth";
 import { setEngineConnectionStatus } from "../../lib/engine/engineConnectionState";
-import { setEngineControlUrl, setEngineUrl } from "../../lib/engine/engineConfig";
+import { getEngineUrl, setEngineControlUrl, setEngineUrl } from "../../lib/engine/engineConfig";
 
 export function useDesktopLaunchPairing() {
   const navigate = useNavigate();
@@ -18,6 +18,7 @@ export function useDesktopLaunchPairing() {
     void pairFromDesktopLaunchUrl(new URL(window.location.href), {
       createCompanionEngineToken,
       engineAuthHeaders,
+      getEngineUrl,
       fetch: window.fetch.bind(window),
       pairLocalEngine: api.pairLocalEngine,
       replaceState: (url) =>

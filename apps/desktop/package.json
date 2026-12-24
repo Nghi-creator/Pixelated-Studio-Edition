@@ -91,7 +91,7 @@
       {
         "from": "../../scripts/research/acquisition",
         "to": "research-runner/scripts/research/acquisition",
-        "filter": ["nativeRun.mjs", "passiveRun.mjs"]
+        "filter": ["nativeRun.mjs", "passiveRun.mjs", "backgroundWorker.mjs"]
       },
       {
         "from": "../../engine/runtime",

@@ -5,7 +5,7 @@ import { freshIndependentResearchRun, type ResearchRunConfig } from "./researchR
 export type ResearchOutputDirectory = Pick<FileSystemDirectoryHandle, "getFileHandle" | "name">;
 export type ResearchExportArtifact = { filename: string; blob: Blob };
 type SavedArtifact = { filename: string; size: number; folder: string; sha256: string };
-export type NativeResearchDestination = { relay?: import("../../../lib/webrtc/transport/researchRelay").ResearchRelay; name: string; saveArtifact: (artifact: ResearchExportArtifact, runId: string, invalidReason?: string, witness?: PresentationWitness) => Promise<SavedArtifact>; confirmRelease?: (runId: string, released: boolean) => Promise<void> };
+export type NativeResearchDestination = { relay?: import("../../../lib/webrtc/transport/researchRelay").ResearchRelay; reportStage?: (stage:string,runId:string,sessionId:string)=>void; name: string; saveArtifact: (artifact: ResearchExportArtifact, runId: string, invalidReason?: string, witness?: PresentationWitness) => Promise<SavedArtifact>; confirmRelease?: (runId: string, released: boolean) => Promise<void> };
 export type ResearchDestination = ResearchOutputDirectory | NativeResearchDestination;
 
 let destination: { runId: string; directory: ResearchDestination } | null = null;

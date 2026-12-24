@@ -20,3 +20,9 @@ The existing runner command remains `npm run research:native`.
 ## Browser-initiated qualification
 
 The paired local desktop accepts the seven allowlisted cases at the authenticated loopback research-start route. The desktop starts the same native acquisition receiver only when the correct locally qualified engine image is ready and idle. Automatic runtime switching is not part of this checkpoint. The new desktop build is required; the previously installed binary cannot handle this route. The local research preview remains the engineering qualification origin.
+
+### Background capture (local macOS engineering qualification)
+
+Select **Run in background** and **Start experiment** to use the same native capture protocol in a dedicated installed-Chrome profile. The visible mode remains available. The background worker uses the local Node.js installation and requires a one-time Pixelated sign-in in the dedicated research Chrome profile. It reuses a valid local pairing or redeems a one-use desktop pairing ticket. In macOS Privacy & Security → Local Network, allow Pixelated Studio if access is requested, and quit/relaunch Studio after granting access. No changes to the normal Chrome profile are required.
+
+The background profile is separate from the visible qualification context; compare measurements before combining final datasets. The permission-and-relaunch qualification completed a 15-second warm-up, 60-second recording, six valid windows with twelve scoring features each, and verified engine release. Automatic engine-image switching is a separate unqualified change and is not included in this checkpoint.

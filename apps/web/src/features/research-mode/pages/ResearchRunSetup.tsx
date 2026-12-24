@@ -1,9 +1,9 @@
-import { ArrowLeft, ChevronDown, FlaskConical, Play } from "lucide-react";
+import { ArrowLeft, ChevronDown, FlaskConical } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useGameMetadata } from "../../player/hooks/data/useGameMetadata";
-import { beginAutomaticResearchPlan, beginAutomaticResearchSequence, cancelAutomaticResearchSequence } from "../run/automaticResearchExport";
-import { connectNativeResearchDestination, parseNativeResearchLaunch, connectNativeCasePicker, parseNativeCasePicker, startPairedResearchCase, NATIVE_RESEARCH_CASES, type NativeCaseId, type NativeCaseAvailability } from "../run/nativeResearchDestination";
+import { beginAutomaticResearchPlan, cancelAutomaticResearchSequence } from "../run/automaticResearchExport";
+import { connectNativeResearchDestination, parseNativeResearchLaunch, connectNativeCasePicker, parseNativeCasePicker, startPairedResearchCase, readBackgroundResearchStatus, NATIVE_RESEARCH_CASES, type NativeCaseId, type NativeCaseAvailability } from "../run/nativeResearchDestination";
 import { ResearchRunSetupForm } from "../components/ResearchRunSetupForm";
 import { getResearchPlayerDestination } from "../navigation/researchRoutes";
 import {
@@ -33,6 +33,26 @@ export default function ResearchRunSetup() {
   const [availability,setAvailability]=useState<NativeCaseAvailability[]>([]);
   const [picker,setPicker]=useState<ReturnType<typeof connectNativeCasePicker> | null>(null);
   const [startingCase,setStartingCase]=useState(false);
+  const [background,setBackground]=useState(false);
+  const [backgroundRunId,setBackgroundRunId]=useState<string|null>(null);
+  const [backgroundMessage,setBackgroundMessage]=useState("");
+  useEffect(()=>{
+    if(!backgroundRunId)return;
+    let stopped=false,timer:ReturnType<typeof setTimeout>;
+    const poll=async()=>{
+      try {
+        const status=await readBackgroundResearchStatus(backgroundRunId);
+        if(stopped)return;
+        if(status.state==="running")setBackgroundMessage("Experiment running in the background. You can switch tabs or apps.");
+        else {
+          setBackgroundMessage(status.state==="saved"?`Experiment saved successfully${status.folder?` (${status.folder})`:""}.`:"Experiment did not validate. Check the saved diagnostic.");
+          setStartingCase(false);setBackgroundRunId(null);return;
+        }
+      }catch {if(!stopped)setBackgroundMessage("Status temporarily unavailable. The desktop may still be recording.");}
+      if(!stopped)timer=setTimeout(()=>void poll(),2500);
+    };
+    void poll();return()=>{stopped=true;clearTimeout(timer);};
+  },[backgroundRunId]);
   const pickerStarted=useRef(false);
   const selected=NATIVE_RESEARCH_CASES.find(item=>item.id===selectedCase)!;
   const selectedAvailability=availability.find(item=>item.condition===selectedCase);
@@ -51,8 +71,15 @@ export default function ResearchRunSetup() {
   },[location.hash,location.search,location.pathname,id]);
   const launchSelectedCase=async()=>{
     if((picker&&!selectedAvailability?.available)||startingCase)return;
-    setStartingCase(true);setErrors([]);
-    try{window.location.replace(await (picker?picker.select(selectedCase):startPairedResearchCase(id,selectedCase)));}
+    if(!picker&&selectedCase==="normal_playback"&&(!Number.isInteger(repeatCount)||repeatCount<1||repeatCount>8)){setErrors(["Choose 1–8 runs."]);return;}
+    setStartingCase(true);setErrors([]);setBackgroundMessage("");
+    try{
+      if(picker){window.location.replace(await picker.select(selectedCase));return;}
+      const result=await startPairedResearchCase(id,selectedCase,background?"background":"visible",selectedCase==="normal_playback"?repeatCount:1);
+      if("backgroundRunId" in result&&result.backgroundRunId){setBackgroundRunId(result.backgroundRunId);setBackgroundMessage("Experiment running in the background.");}
+      else if("launchUrl" in result&&result.launchUrl)window.location.replace(result.launchUrl);
+      else throw Error("Unknown response");
+    }
     catch{setErrors(["The selected actuator is not ready. No capture started."]);setStartingCase(false);}
   };
 
@@ -77,7 +104,6 @@ export default function ResearchRunSetup() {
     });
     return true;
   };
-  const startRun = () => { if(!picker && selectedCase==="normal_playback") launchRun({...config,phase:"healthy"}); };
   const nativeStarted = useRef(false);
   useEffect(() => {
     const request = parseNativeResearchLaunch(location.hash, location.search);
@@ -96,30 +122,6 @@ export default function ResearchRunSetup() {
     // Each launch is a one-shot browser capability, not a reactive form effect.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.hash, location.search]);
-  const startAutomaticRun = async () => {
-    const pick = (window as Window & { showDirectoryPicker?: (options: { mode: "readwrite" }) => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker;
-    if (!pick) {
-      setErrors(["Automatic export requires a browser supporting local directory selection, such as Chrome."]);
-      return;
-    }
-    if (!Number.isInteger(repeatCount) || repeatCount < 1 || repeatCount > 8) {
-      setErrors(["Choose 1–8 normal-playback runs."]);
-      return;
-    }
-    let runId: string | undefined;
-    setChoosingDirectory(true);
-    try {
-      const directory = await pick.call(window, { mode: "readwrite" });
-      const runConfig = beginAutomaticResearchSequence({...config,phase:"healthy"}, repeatCount, directory);
-      runId = runConfig.runId;
-      if (!launchRun(runConfig)) cancelAutomaticResearchSequence(runId);
-    } catch (error) {
-      if (runId) cancelAutomaticResearchSequence(runId);
-      if (!(error instanceof DOMException && error.name === "AbortError")) {
-        setErrors(["Could not prepare the automatic sequence. No capture started."]);
-      }
-    } finally { setChoosingDirectory(false); }
-  };
 
   return (
     <div className="mx-auto min-h-[calc(100vh-4rem)] w-full max-w-5xl px-4 py-12 sm:px-6 lg:px-8">
@@ -168,13 +170,12 @@ export default function ResearchRunSetup() {
             <div className="flex-1 text-sm leading-6 text-gray-300 sm:pt-6">
               {selected.description}
               <p className={selectedAvailability?.available?"mt-1 text-emerald-300":"mt-1 text-amber-300"} aria-live="polite">
-                {picker?selectedAvailability?.reason||"Actuator unavailable.":"Start activates the selected fault through the paired desktop. Keep the game tab visible during recording."}
+                {picker?selectedAvailability?.reason||"Actuator unavailable.":background?"Runs in a dedicated hidden Chrome session. You can use other apps.":"Keep the game tab visible during recording."}
               </p>
             </div>
           </div>
-          <div className="mt-4 flex flex-wrap gap-3"><button type="button" onClick={()=>void launchSelectedCase()} disabled={(Boolean(picker)&&!selectedAvailability?.available)||startingCase||choosingDirectory} className="rounded-lg bg-synth-action px-5 py-2.5 font-bold text-white disabled:opacity-50">
-            {startingCase?"Preparing selected actuator…":"Start experiment"}
-          </button>{picker&&<button type="button" disabled={startingCase} onClick={()=>void picker.list().then(setAvailability).catch(()=>setErrors(["Local case runner is no longer connected."]))} className="rounded-lg border border-synth-border px-4 py-2.5 text-sm font-semibold text-gray-200">Refresh readiness</button>}</div>
+          {!picker&&<label className="mt-4 flex items-center gap-2 text-sm text-gray-200"><input type="checkbox" checked={background} disabled={startingCase||choosingDirectory} onChange={event=>setBackground(event.target.checked)} />Run in background</label>}
+          {picker&&<button type="button" disabled={startingCase} onClick={()=>void picker.list().then(setAvailability).catch(()=>setErrors(["Local case runner is no longer connected."]))} className="mt-4 rounded-lg border border-synth-border px-4 py-2.5 text-sm font-semibold text-gray-200">Refresh readiness</button>}
         </fieldset>
         {picker && <p className="mt-4 text-sm text-gray-400">Qualification uses the fixed research protocol below. Configuration remains visible for review.</p>}
           </>}
@@ -186,41 +187,20 @@ export default function ResearchRunSetup() {
             setConfig(nextConfig);
             setErrors([]);
           }}
-          onSubmit={startRun}
+          onSubmit={()=>void launchSelectedCase()}
         />
 
-        {!picker && selectedCase==="normal_playback" && <><div className="mt-6 flex flex-wrap items-end justify-between gap-3">
-          <label className="text-sm font-semibold text-gray-200">
-            Manual diagnostic runs
-            <input aria-label="Automatic normal runs" className="ml-3 w-20 rounded-md border border-synth-border bg-synth-bg p-2 text-white" type="number" min="1" max="8" step="1" value={repeatCount} disabled={choosingDirectory} onChange={(event) => setRepeatCount(Number(event.target.value))} />
-          </label>
+        {backgroundMessage&&<p role="status" className="mt-4 text-sm text-gray-300">{backgroundMessage}</p>}
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+          {!picker && selectedCase==="normal_playback" ? <label className="text-sm font-semibold text-gray-200">
+            Runs
+            <input aria-label="Number of runs" className="ml-3 w-20 rounded-md border border-synth-border bg-synth-bg p-2 text-center text-white" type="number" min="1" max="8" step="1" value={repeatCount} disabled={choosingDirectory||startingCase} onChange={(event) => setRepeatCount(Number(event.target.value))} />
+          </label> : <span/>}
+          <div className="ml-auto flex flex-wrap gap-3">
+            <button className="rounded-lg border border-synth-border bg-synth-bg px-5 py-2.5 font-semibold text-white transition-colors hover:bg-synth-elevated" disabled={startingCase||choosingDirectory} onClick={()=>navigate("/home")} type="button">Cancel</button>
+            <button type="button" onClick={()=>void launchSelectedCase()} disabled={(Boolean(picker)&&!selectedAvailability?.available)||startingCase||choosingDirectory} className="rounded-lg bg-synth-action px-5 py-2.5 font-bold text-white disabled:opacity-50">{startingCase?(backgroundRunId?"Experiment running…":"Preparing selected actuator…"):"Start experiment"}</button>
+          </div>
         </div>
-        <div className="mt-3 flex flex-wrap justify-end gap-3">
-          <button
-            className="rounded-lg border border-synth-border bg-synth-bg px-5 py-2.5 font-semibold text-white transition-colors hover:bg-synth-elevated"
-            onClick={() => navigate("/home")}
-            type="button"
-          >
-            Cancel
-          </button>
-          <button
-            className="rounded-lg border border-synth-border bg-synth-bg px-5 py-2.5 font-semibold text-white disabled:opacity-50"
-            disabled={choosingDirectory}
-            onClick={() => void startAutomaticRun()}
-            type="button"
-          >
-            {choosingDirectory ? "Selecting folder…" : "Save manual diagnostic run"}
-          </button>
-          <button
-            disabled={choosingDirectory}
-            className="inline-flex items-center gap-2 rounded-lg border border-synth-action-hover bg-synth-action px-5 py-2.5 font-bold text-white transition-colors hover:brightness-110"
-            onClick={startRun}
-            type="button"
-          >
-            <Play aria-hidden="true" className="h-5 w-5 fill-current" />
-            Open manual player
-          </button>
-        </div></>}
       </section>
     </div>
   );

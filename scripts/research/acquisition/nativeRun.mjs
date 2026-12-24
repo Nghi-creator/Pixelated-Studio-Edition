@@ -15,6 +15,7 @@ import { docker, hostEngineStatus } from "../../../research/shared/runtime/engin
 import { hostCondition, hostImage, verifyHostRuntime } from "../../../research/cases/host-frame-production/runtime.mjs";
 import { captureCondition, captureImage, verifyCaptureRuntime } from "../../../research/cases/capture-pre-encode/runtime.mjs";
 import { qualificationCases, caseAdapters } from "../../../research/cases/registry.mjs";
+import { launchResearchChrome, defaultResearchChromeProfile } from "../../../research/shared/browser/researchChrome.mjs";
 import { inspectTar } from "./passiveRun.mjs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -155,6 +156,9 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
   const completed = new Promise((resolve, reject) => { finish = { resolve, reject }; });
   const names = new Set();
   const sessions = new Set();
+  const browserStages=new Set(["play_clicked","backend_session_requested","backend_session_created","start_game_emitted","python_ready","offer_sent","answer_received","remote_track_received","stream_playing","first_non_black_frame","research_warmup_started","research_recording_started","research_recording_completed","research_run_invalidated","engine_error","connection_failed","connection_disconnected"]);
+  const reportedStages=new Set();
+  const ownedSessions=new Set();
   const relayStages = new Set(["socket_connected","python_ready","offer_sent","offer_failed",
     "answer_received","answer_failed","candidate_received","relay_failed","relay_armed","socket_disconnected"]);
   const server = http.createServer(async (req, res) => {
@@ -168,6 +172,22 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
     if (req.method === "OPTIONS") { res.writeHead(204); res.end(); return; }
     if (req.headers.authorization !== `Bearer ${token}`) { reply(401, { error: "Unauthorized" }); return; }
     if (req.method === "GET" && req.url === "/ready") { reply(200, { ok: true, repeat: plan.repeat, game: plan.game, runs: plan.runs, relayPort: relay?.port }); return; }
+    if(req.method==="POST"&&req.url==="/stage") {
+      try {
+        let body="";for await(const chunk of req){body+=chunk.toString("utf8");if(body.length>400)throw Error("Bad stage request");}
+        const value=JSON.parse(body);
+        assert(browserStages.has(value.stage)&&typeof value.runId==="string"&&/^[A-Za-z0-9_-]{1,100}$/.test(value.runId));
+        assert(typeof value.sessionId==="string"&&/^[A-Za-z0-9_-]{0,100}$/.test(value.sessionId));
+        const key=value.runId+":"+value.stage;
+        if(!reportedStages.has(key)) {
+          assert(reportedStages.size<plan.runs.length*browserStages.size);
+          reportedStages.add(key);
+          if(value.sessionId&&value.stage==="backend_session_created")ownedSessions.add(value.sessionId);
+          await fs.appendFile(path.join(outputRoot,"browser-stages.jsonl"),JSON.stringify({receivedAt:Date.now(),runId:value.runId,sessionId:value.sessionId,stage:value.stage})+"\n",{mode:0o600});
+        }
+        reply(200,{ok:true});
+      }catch{reply(422,{error:"Stage rejected"});}return;
+    }
     if (req.method === "POST" && relay && ["/relay-candidate","/relay-arm","/relay-stage"].includes(req.url)) {
       try {
         let body="";for await(const chunk of req){body+=chunk.toString("utf8");if(body.length>2000)throw Error("Bad relay request");}
@@ -311,7 +331,7 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
   completed.finally(()=>{clearTimeout(timeout);server.close();}).catch(()=>{});
   const target = new URL(plan.url);
   target.hash = "native=" + server.address().port + "." + token;
-  return { launchUrl: target.href, completed, close: () => { finish.reject(new Error("Acquisition cancelled")); } };
+  return { launchUrl: target.href, completed, ownedSessions, close: () => { finish.reject(new Error("Acquisition cancelled")); } };
 }
 
 // One-use localhost picker: this endpoint accepts only an authenticated,
@@ -410,16 +430,25 @@ async function awaitNativeRun(session) {
 
 // Desktop owns this single lease. The browser supplies only a known case and game.
 let desktopResearchActive = false;
-export async function startDesktopResearch({ game, condition, outputRoot }) {
+export function desktopResearchRuntime(condition) {
+  assert(qualificationCases.includes(condition), "Unknown case");
+  assert(!desktopResearchActive, "A research acquisition is already active");
+  const state=hostEngineStatus();
+  assert(!state.activeSessionId&&!state.retroarchRunning&&!state.cameraRunning,"Engine is busy");
+  const available=selectorOptions().find(option=>option.condition===condition);
+  assert(available?.available,available?.reason||"Selected actuator unavailable");
+  execFileSync(docker,["exec","pixelated-node","grep","-Fq","RESEARCH_TELEMETRY_SAMPLE_INTERVAL_MS = 950","/app/dist/src/telemetry/researchTelemetrySnapshot.js"],{timeout:5000});
+}
+
+export async function startDesktopResearch({ game, condition, outputRoot, repeat=1 }) {
   assert(!desktopResearchActive, "A research acquisition is already active");
   assert(qualificationCases.includes(condition), "Unknown case");
   desktopResearchActive = true;
   try {
     const available = selectorOptions().find(option => option.condition === condition);
     assert(available?.available, available?.reason || "Selected actuator unavailable");
-    execFileSync(docker,["exec","pixelated-node","grep","-Fq","RESEARCH_TELEMETRY_SAMPLE_INTERVAL_MS = 950","/app/dist/src/telemetry/researchTelemetrySnapshot.js"],{timeout:5000});
     const catalog = { schema_version:"condition-catalog-v1", conditions:qualificationCases.map(id=>({id})) };
-    const plan=nativePlan(["--game",game,"--case",condition,"--qualify","--execute","--url","http://127.0.0.1:5173"],catalog);
+    const plan=nativePlan(["--game",game,"--case",condition,"--repeat",String(repeat),"--qualify","--execute","--url","http://127.0.0.1:5173"],catalog);
     const session=await prepareNativeRun(plan,outputRoot);
     void awaitNativeRun(session).catch(error=>console.error("Research acquisition stopped:",error.message)).finally(()=>{desktopResearchActive=false;});
     return {launchUrl:session.launchUrl};
@@ -427,6 +456,53 @@ export async function startDesktopResearch({ game, condition, outputRoot }) {
     desktopResearchActive=false;
     throw error;
   }
+}
+
+// Engineering-only background browser. Each attempt still uses the native
+// receiver, same measurements and physical witness; a separate login profile
+// must previously be prepared through the legitimate sign-in and pairing UI.
+export async function prepareBackgroundResearch({game,condition,outputRoot,repeat=1,profile=defaultResearchChromeProfile(),createPairingTicket}) {
+  assert(!desktopResearchActive,"A research acquisition is already active");
+  desktopResearchActive=true;
+  let session, browser;
+  try {
+    const available=selectorOptions().find(option=>option.condition===condition);
+    assert(available?.available,available?.reason||"Actuator unavailable");
+    execFileSync(docker,["exec","pixelated-node","grep","-Fq","RESEARCH_TELEMETRY_SAMPLE_INTERVAL_MS = 950","/app/dist/src/telemetry/researchTelemetrySnapshot.js"],{timeout:5000});
+    const catalog={schema_version:"condition-catalog-v1",conditions:qualificationCases.map(id=>({id}))};
+    const plan=nativePlan(["--game",game,"--case",condition,"--repeat",String(repeat),"--qualify","--execute","--url","http://127.0.0.1:5173"],catalog);
+    assert((await fs.stat(profile)).isDirectory(),"Complete the one-time research Chrome setup first");
+    session=await prepareNativeRun(plan,outputRoot);
+    const target=new URL(session.launchUrl);
+    if(createPairingTicket){
+      target.searchParams.set("companionUrl","http://127.0.0.1:8091");
+      target.searchParams.set("launchTicket",createPairingTicket());
+    }
+    browser=await launchResearchChrome({profile,url:target.href,headless:true});
+    const completed=(async()=>{
+      try {
+        await Promise.race([awaitNativeRun(session),browser.exited.then(()=>{throw Error("Research browser closed before acquisition finished");})]);
+        return {output:session.output};
+      } catch(error) {
+        // Close the browser first. Only release an engine session whose ID was
+        // reported by this run and still matches the active engine. Never stop
+        // an unrelated manually launched game. Keep the credential in Docker.
+        session.close();await browser.close();
+        try {
+          const active=hostEngineStatus().activeSessionId;
+          if(active&&session.ownedSessions.has(active)) {
+            const script=`const expected=process.argv[1];const headers={"x-engine-token":process.env.PIXELATED_ENGINE_TOKEN};const health=await fetch("http://127.0.0.1:8080/health",{headers}).then(r=>r.json());if(health.checks?.runtime?.activeSessionId===expected){const r=await fetch("http://127.0.0.1:8080/session/stop-active",{headers,method:"POST"});if(!r.ok)throw Error("Release rejected")}`;
+            execFileSync(docker,["exec","pixelated-node","node","--input-type=module","-e",script,active],{timeout:10000});
+          }
+        }catch{console.error("Failed research session release could not be verified.");}
+        throw error;
+      } finally {session.close();await browser.close();desktopResearchActive=false;}
+    })();
+    return {completed,output:session.output,cancel:()=>session.close()};
+  } catch (error) {session?.close();if(browser)await browser.close();desktopResearchActive=false;throw error;}
+}
+export async function startBackgroundResearch(options) {
+  return (await prepareBackgroundResearch(options)).completed;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

@@ -387,3 +387,12 @@ test("desktop launch pairing sends bare launch tickets to home after redemption"
     "https://localhost:8090",
   );
 });
+
+
+test("native research reuses a verified pairing and only redeems a ticket when necessary", async()=>{
+  for(const valid of [true,false]){
+    const requests:string[]=[];let replaced:URL|undefined;const url=new URL("http://127.0.0.1:5173/research/games/game/setup?repeat=1&companionUrl=http%3A%2F%2F127.0.0.1%3A8091&launchTicket=fixture#native=12345."+"a".repeat(64));
+    const paired=await pairFromDesktopLaunchUrl(url,{createCompanionEngineToken:t=>`companion:${t}`,engineAuthHeaders:()=>({"X-Engine-Token":"saved"}),getEngineUrl:()=>"http://127.0.0.1:8091",fetch:(async input=>{requests.push(String(input));if(String(input).endsWith("/launch/redeem"))return new Response(JSON.stringify({companionToken:"new"}),{status:200});return new Response("{}",{status:valid?200:401});}) as typeof fetch,pairLocalEngine:async()=>{},replaceState:u=>{replaced=u;},setEngineControlToken:()=>{},setEngineControlUrl:()=>{},setEngineToken:()=>{},setEngineUrl:()=>{}});
+    assert.equal(paired,true);assert.equal(requests.some(r=>r.endsWith("/launch/redeem")),!valid);assert.equal(replaced?.hash,url.hash);assert.equal(replaced?.search,"?repeat=1");
+  }
+});

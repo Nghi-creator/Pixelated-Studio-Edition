@@ -220,7 +220,6 @@ type PixelatedWindow = Window &
     PixelatedStatus: {
       createStatusPresenter: (elements: {
         statusBadge: HTMLElement;
-        statusDot: HTMLElement;
         statusText: HTMLElement;
       }) => (text: string, tone: StatusTone) => void;
       getCompactLifecycleStatus: (state: EngineStatePayload) => string;

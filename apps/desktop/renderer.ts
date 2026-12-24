@@ -39,7 +39,6 @@ const revokeInviteBtn = requiredElement("revoke-invite", HTMLButtonElement);
 const setStatusPresentation =
   pixelatedWindow.PixelatedStatus.createStatusPresenter({
     statusBadge: requiredQuery<HTMLElement>(".status-badge"),
-    statusDot: requiredElement("status-dot"),
     statusText: requiredElement("status-text"),
   });
 const logs = pixelatedWindow.PixelatedLogs.createLogController({

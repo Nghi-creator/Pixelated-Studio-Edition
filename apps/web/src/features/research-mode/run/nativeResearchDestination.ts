@@ -35,6 +35,9 @@ export async function connectNativeResearchDestination(launch: { port: number; t
       return response.json();
     }) : undefined,
     name: "local/acquisitions",
+    reportStage(stage,runId,sessionId) {
+      void fetch(base+"/stage",{method:"POST",headers:{...headers,"Content-Type":"application/json"},credentials:"omit",redirect:"error",body:JSON.stringify({stage,runId,sessionId}),signal:AbortSignal.timeout(3000)}).catch(()=>{});
+    },
     async saveArtifact(artifact, runId, invalidReason, witness) {
       const response = await fetch(base + (invalidReason ? "/diagnostic" : "/tar"), { method: "POST", credentials: "omit", cache: "no-store", headers: {
         ...headers, "Content-Type": "application/x-tar", "X-Research-Run-Id": runId,
@@ -108,26 +111,40 @@ export function connectNativeCasePicker(launch:{port:number;token:string},expect
 }
 
 let preparingResearchPath: string | null = null;
-export async function startPairedResearchCase(game:string,condition:NativeCaseId) {
+export async function startPairedResearchCase(game:string,condition:NativeCaseId,mode:"visible"|"background"="visible",repeat=1) {
   if(preparingResearchPath) throw Error("Another research preparation is active.");
   preparingResearchPath=`/research/games/${game}/setup`;
   try {
-    return await requestPairedResearchCase(game,condition);
+    return await requestPairedResearchCase(game,condition,mode,repeat);
   } finally {
     preparingResearchPath=null;
   }
 }
 
-async function requestPairedResearchCase(game:string,condition:NativeCaseId) {
+async function requestPairedResearchCase(game:string,condition:NativeCaseId,mode:"visible"|"background",repeat:number) {
   if(location.origin!=="http://127.0.0.1:5173" || !NATIVE_RESEARCH_CASES.some(item=>item.id===condition))throw Error("Local research preview required.");
-  const response=await engineFetch("http://127.0.0.1:8091/research/run/start",{
+  const request=()=>engineFetch("http://127.0.0.1:8091/research/run/start",{
     method:"POST",credentials:"omit",redirect:"error",cache:"no-store",
-    headers:{...engineControlAuthHeaders(),"Content-Type":"application/json"},body:JSON.stringify({game,condition})
+    headers:{...engineControlAuthHeaders(),"Content-Type":"application/json"},body:JSON.stringify({game,condition,mode,repeat})
   },30000);
+  const response=await request();
   if(!response.ok)throw Error("Desktop research runner unavailable or actuator not ready.");
-  const data=await response.json() as {launchUrl?:string};
+  const data=await response.json() as {launchUrl?:string;backgroundRunId?:string};
+  if(mode==="background") {
+    if(typeof data.backgroundRunId!=="string"||!/^[a-f0-9]{32}$/.test(data.backgroundRunId))throw Error("Invalid background run response.");
+    return {backgroundRunId:data.backgroundRunId} as const;
+  }
   if(typeof data.launchUrl!=="string")throw Error("Invalid selected run.");
   const target=new URL(data.launchUrl);
   if(target.origin!==location.origin||target.pathname!==`/research/games/${game}/setup`||!parseNativeResearchLaunch(target.hash,target.search))throw Error("Invalid run destination.");
-  return target.href;
+  return {launchUrl:target.href} as const;
+}
+
+export async function readBackgroundResearchStatus(id:string) {
+  if(!/^[a-f0-9]{32}$/.test(id))throw Error("Invalid run identifier");
+  const response=await engineFetch(`http://127.0.0.1:8091/research/run/start?id=${id}`,{method:"GET",credentials:"omit",cache:"no-store",redirect:"error",headers:engineControlAuthHeaders()},5000);
+  if(!response.ok)throw Error("Background run status unavailable");
+  const data=await response.json() as {state?:string;folder?:string};
+  if(data.state!=="running"&&data.state!=="saved"&&data.state!=="failed")throw Error("Invalid status");
+  return data;
 }

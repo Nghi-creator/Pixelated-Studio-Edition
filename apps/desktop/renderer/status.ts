@@ -45,17 +45,15 @@
 
   function createStatusPresenter({
     statusBadge,
-    statusDot,
     statusText,
   }: {
     statusBadge: HTMLElement;
-    statusDot: HTMLElement;
     statusText: HTMLElement;
   }) {
     const toneClasses = {
       offline: {
         badge: ["border-red-500/70", "bg-red-500/20", "text-red-200"],
-        dot: "bg-red-500",
+
       },
       ready: {
         badge: [
@@ -63,7 +61,7 @@
           "bg-emerald-500/10",
           "text-emerald-300",
         ],
-        dot: "bg-emerald-400",
+
       },
       running: {
         badge: [
@@ -71,7 +69,7 @@
           "bg-synth-action/15",
           "text-synth-secondary",
         ],
-        dot: "bg-synth-secondary",
+
       },
     } as const;
 
@@ -79,13 +77,7 @@
       statusBadge.classList.remove(
         ...Object.values(toneClasses).flatMap(({ badge }) => badge),
       );
-      statusDot.classList.remove(
-        ...Object.values(toneClasses).map(({ dot }) => dot),
-        "animate-pulse",
-      );
       statusBadge.classList.add(...toneClasses[tone].badge);
-      statusDot.classList.add(toneClasses[tone].dot);
-      if (tone === "running") statusDot.classList.add("animate-pulse");
       statusText.innerText = text;
       statusBadge.title = text;
     };

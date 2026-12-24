@@ -1,18 +1,55 @@
 import fs from "fs";
 import path from "path";
 import { pathToFileURL } from "url";
-import type { ResearchStartHandler } from "../companion/types";
+import { randomBytes } from "crypto";
+import { fork } from "child_process";
+import { getSafeEnv } from "../docker/client";
+import { createCompanionLaunchTicket } from "../companion/invite/inviteState";
+import type { ResearchStartHandler, ResearchStatus } from "../companion/types";
 
 export function createDesktopResearchStart(userDataPath: () => string): ResearchStartHandler {
-  return async ({game,condition}) => {
+  const statuses=new Map<string,ResearchStatus>();
+  let backgroundActive=false;
+  const start:ResearchStartHandler=async ({game,condition,mode,repeat}) => {
+    if(backgroundActive)throw Error("Background research is already running");
     const packaged=process.resourcesPath ? path.join(process.resourcesPath,"research-runner") : "";
     const checkout=path.resolve(__dirname,"../../../../../");
     const candidates=[packaged,checkout].filter(Boolean);
     const root=candidates.find(candidate=>fs.existsSync(path.join(candidate,"scripts/research/acquisition/nativeRun.mjs")));
     if (!root) throw Error("Research runner not packaged");
     const executable=path.join(root,"scripts/research/acquisition/nativeRun.mjs");
-    const module=await import(pathToFileURL(executable).href) as {startDesktopResearch(request:{game:string;condition:string;outputRoot:string}):Promise<{launchUrl:string}>};
+    const module=await import(pathToFileURL(executable).href) as {desktopResearchRuntime(condition:string):void;startDesktopResearch(request:{game:string;condition:string;outputRoot:string;repeat:number}):Promise<{launchUrl:string}>};
+    module.desktopResearchRuntime(condition);
     const outputRoot=root===packaged ? path.join(userDataPath(),"research","acquisitions") : path.join(root,"local","acquisitions");
-    return module.startDesktopResearch({game,condition,outputRoot});
+    if(mode==="background") {
+      const node=["/opt/homebrew/bin/node","/usr/local/bin/node"].find(executable=>fs.existsSync(executable));
+      if(!node)throw Error("Local research requires Node.js");
+      const worker=path.join(root,"scripts/research/acquisition/backgroundWorker.mjs");
+      if(!fs.existsSync(worker))throw Error("Background worker not packaged");
+      const id=randomBytes(16).toString("hex");
+      if(statuses.size>=16)statuses.delete(statuses.keys().next().value!);
+      const env={...getSafeEnv()};delete env.ELECTRON_RUN_AS_NODE;delete env.NODE_OPTIONS;
+      const child=fork(worker,[],{execPath:node,execArgv:[],env,detached:true,stdio:["ignore","ignore","ignore","ipc"]});
+      backgroundActive=true;
+      try {
+        await new Promise<void>((resolve,reject)=>{
+          let admitted=false;
+          const timer=setTimeout(()=>{if(!admitted){if(child.connected)child.disconnect();reject(Error("Background runner startup timed out"));}},20000);
+          child.on("message",(message:unknown)=>{
+            if(!message||typeof message!=="object"||!("state" in message))return;
+            if(message.state==="running"&&!admitted){admitted=true;clearTimeout(timer);statuses.set(id,{state:"running"});resolve();}
+            else if(message.state==="saved"&&"folder" in message&&typeof message.folder==="string"&&/^native-[A-Za-z0-9-]+$/.test(message.folder)){statuses.set(id,{state:"saved",folder:message.folder});}
+            else if(message.state==="failed"){statuses.set(id,{state:"failed"});if(!admitted){clearTimeout(timer);reject(Error("Background runner failed"));}}
+          });
+          child.once("error",error=>{clearTimeout(timer);backgroundActive=false;statuses.set(id,{state:"failed"});reject(error);});
+          child.once("exit",()=>{clearTimeout(timer);backgroundActive=false;if(statuses.get(id)?.state!=="saved")statuses.set(id,{state:"failed"});if(!admitted)reject(Error("Background runner exited"));});
+          child.send({game,condition,repeat,outputRoot,ticket:createCompanionLaunchTicket()});
+        });
+      }catch(error){if(child.connected)child.disconnect();throw error;}
+      return {backgroundRunId:id};
+    }
+    return module.startDesktopResearch({game,condition,outputRoot,repeat});
   };
+  start.status=id=>statuses.get(id);
+  return start;
 }

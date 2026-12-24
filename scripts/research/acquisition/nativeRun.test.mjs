@@ -191,3 +191,14 @@ test("authenticated local case selector chooses only a ready known actuator", as
    assert.deepEqual(selections,["client_delay_before_draw"]);
  }finally{picker.close();}
 });
+
+
+test("browser progress records allowlisted milestones and the owned session, not arbitrary payload",async t=>{
+  const temp=await fs.mkdtemp(path.join(os.tmpdir(),"pixelated-browser-progress-"));const output=path.join(temp,"capture");
+  const plan=nativePlan(["--url","http://127.0.0.1:5173","--game","game","--case","normal_playback","--qualify"],catalog);
+  const session=await serveNativeAcquisition(plan,output);t.after(async()=>{session.close();await session.completed.catch(()=>{});await fs.rm(temp,{recursive:true,force:true});});
+  const [port,token]=new URLSearchParams(new URL(session.launchUrl).hash.slice(1)).get("native").split(".");
+  const post=(stage,authorization=token)=>fetch("http://127.0.0.1:"+port+"/stage",{method:"POST",headers:{Origin:plan.origin,Authorization:"Bearer "+authorization},body:JSON.stringify({stage,runId:"run-1",sessionId:"session-1",ignored:"secret"})});
+  assert.equal((await post("backend_session_created","wrong")).status,401);assert.equal((await post("arbitrary")).status,422);assert.equal((await post("backend_session_created")).status,200);assert.equal((await post("backend_session_created")).status,200);assert.deepEqual([...session.ownedSessions],["session-1"]);
+  const trace=JSON.parse(await fs.readFile(path.join(output,"browser-stages.jsonl"),"utf8"));assert.deepEqual(Object.keys(trace).sort(),["receivedAt","runId","sessionId","stage"]);
+});
