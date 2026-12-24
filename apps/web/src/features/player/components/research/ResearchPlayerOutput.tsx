@@ -104,7 +104,7 @@ export function ResearchPlayerOutput({
 
   return (
     <>
-      {sequenceProgress && <p className="mt-3 text-sm font-semibold text-synth-secondary" role="status">Automatic normal run {sequenceProgress.current} / {sequenceProgress.total}</p>}
+      {sequenceProgress && <p className="mt-3 text-sm font-semibold text-synth-secondary" role="status">Automatic run {sequenceProgress.current} / {sequenceProgress.total}</p>}
       {saveMessage && <p role="status" className={`mt-3 w-full min-w-0 whitespace-pre-line [overflow-wrap:anywhere] rounded-lg border border-synth-border p-3 text-sm text-white ${layoutClassName}`}>{saveMessage}</p>}
       <div className={`w-full ${layoutClassName}`}>
         <ResearchRunHud

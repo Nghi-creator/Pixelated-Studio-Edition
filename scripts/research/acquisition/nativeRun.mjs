@@ -17,12 +17,12 @@ const origins = new Set(["https://pixelated-studio-edition.vercel.app", "http://
 export function nativePlan(args, catalog) {
   const { values } = parseArgs({ args, options: {
     url: { type: "string", default: "https://pixelated-studio-edition.vercel.app" },
-    game: { type: "string" }, case: { type: "string" }, sweep: { type: "boolean" },
+    game: { type: "string" }, case: { type: "string" }, cases: { type: "string" }, sweep: { type: "boolean" },
     repeat: { type: "string", default: "1" }, qualify: { type: "boolean" }, execute: { type: "boolean" }, help: { type: "boolean" },
   } });
   if (values.help) return { help: true };
   assert(/^[A-Za-z0-9_-]{1,100}$/.test(values.game ?? ""), "Supply a valid --game ID");
-  assert(Boolean(values.case) !== Boolean(values.sweep), "Specify exactly one --case or --sweep");
+  assert([values.case,values.cases,values.sweep].filter(Boolean).length === 1, "Specify exactly one --case, --cases or --sweep");
   assert(origins.has(values.url), "Use an approved Pixelated app origin");
   const repeat = Number(values.repeat);
   assert(Number.isInteger(repeat) && repeat >= 1 && repeat <= 8, "Repeat must be 1–8");
@@ -30,31 +30,40 @@ export function nativePlan(args, catalog) {
   const ids = catalog.conditions.map(c => c.id);
   assert.equal(new Set(ids).size, ids.length, "Duplicate condition");
   assert(ids.includes("normal_playback"), "Control condition missing");
-  const cases = values.sweep ? ids : [values.case];
+  const cases = values.sweep ? ids : values.cases ? values.cases.split(",").map(id => id.trim()) : [values.case];
   assert(cases.every(id => ids.includes(id)), "Unknown condition");
-  // The normal native acquisition path is implemented. A label is not a fault
-  // controller. Do not launch any sweep until all physical adapters qualify.
-  const presentationHoldMs = values.qualify && !values.sweep && cases[0] === "client_delay_before_draw" ? 80 : values.qualify && !values.sweep && cases[0] === "normal_playback" ? 0 : undefined;
-  const unsupported = cases.filter(id => id !== "normal_playback" && !(id === "client_delay_before_draw" && presentationHoldMs === 80));
+  assert.equal(new Set(cases).size,cases.length,"Duplicate case; use --repeat instead");
+  // Only qualified local actuators may enter the execution list. Future
+  // cases extend this mapping; the ordered run/receiver protocol is unchanged.
+  const adapters = new Map([
+    ["normal_playback", {phase:"healthy", ...(values.qualify ? {presentationHoldMs:0} : {})}],
+    ...(values.qualify ? [["client_delay_before_draw", {phase:"degraded",presentationHoldMs:80}]] : []),
+  ]);
+  const unsupported = cases.filter(id => !adapters.has(id));
   if (values.execute) assert.equal(unsupported.length, 0, `Cannot execute: real fault controls are not yet qualified for ${unsupported.join(", ")}`);
+  const runs = cases.flatMap(condition => Array.from({length:repeat},(_,index)=>({
+    condition, repetition:index+1, ...adapters.get(condition)
+  })));
   const target = new URL(`/research/games/${values.game}/setup`, values.url);
   target.searchParams.set("repeat", String(repeat));
-  return { cases, repeat, unsupported, execute: Boolean(values.execute), url: target.href, game: values.game, origin: values.url, ...(presentationHoldMs !== undefined ? { presentationHoldMs, qualificationOnly: true } : {}) };
+  return { cases, repeat, runs, unsupported, execute: Boolean(values.execute), url: target.href, game: values.game, origin: values.url, ...(values.qualify ? { qualificationOnly: true } : {}) };
 }
 
 // The command opens a one-use loopback capability. The browser's real native
 // TAR bytes are received into a newly allocated directory; no file picker,
  // browser data access, credentials, or arbitrary destination paths.
-export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 * plan.repeat } = {}) {
+export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 * plan.runs.length } = {}) {
   await fs.mkdir(output, { mode: 0o700 });
   const token = randomBytes(32).toString("hex");
   let accepted = 0;
   let releasedCount = 0;
   let awaitingRelease = null;
+  let pendingRecord = null;
   let busy = false;
   let finish;
   const completed = new Promise((resolve, reject) => { finish = { resolve, reject }; });
   const names = new Set();
+  const sessions = new Set();
   const server = http.createServer(async (req, res) => {
     const reply = (status, payload) => { res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(payload)); };
     if (req.headers.origin !== plan.origin) { reply(403, { error: "Origin not authorized" }); return; }
@@ -65,7 +74,7 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
     res.setHeader("Access-Control-Allow-Private-Network", "true");
     if (req.method === "OPTIONS") { res.writeHead(204); res.end(); return; }
     if (req.headers.authorization !== `Bearer ${token}`) { reply(401, { error: "Unauthorized" }); return; }
-    if (req.method === "GET" && req.url === "/ready") { reply(200, { ok: true, repeat: plan.repeat, game: plan.game, presentationHoldMs: plan.presentationHoldMs }); return; }
+    if (req.method === "GET" && req.url === "/ready") { reply(200, { ok: true, repeat: plan.repeat, game: plan.game, runs: plan.runs }); return; }
     if (req.method === "POST" && req.url === "/released") {
       if (!awaitingRelease || req.headers["x-research-run-id"] !== awaitingRelease || busy) { reply(409, { error: "No matching completed run" }); return; }
       busy = true;
@@ -79,17 +88,19 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
           finish.reject(new Error("TAR saved, but previous engine session release could not be verified."));
           return;
         }
+        await fs.writeFile(path.join(output,awaitingRelease+"-receipt.json"), JSON.stringify({...pendingRecord,released:true},null,2), {flag:"wx",mode:0o600});
         releasedCount++;
+        pendingRecord = null;
         awaitingRelease = null;
         reply(200, { released: true });
-        if (releasedCount === plan.repeat) finish.resolve({ accepted, released: releasedCount, output });
+        if (releasedCount === plan.runs.length) finish.resolve({ accepted, released: releasedCount, output });
       } catch {
         reply(400, { error: "Invalid release proof" });
         finish.reject(new Error("Could not verify engine session release."));
       } finally { busy = false; }
       return;
     }
-    if (req.method !== "POST" || !["/tar","/diagnostic"].includes(req.url) || busy || awaitingRelease || accepted >= plan.repeat) { reply(409, { error: "No active export slot" }); return; }
+    if (req.method !== "POST" || !["/tar","/diagnostic"].includes(req.url) || busy || awaitingRelease || accepted >= plan.runs.length) { reply(409, { error: "No active export slot" }); return; }
     const diagnostic = req.url === "/diagnostic";
     const runId = req.headers["x-research-run-id"];
     const filename = req.headers["x-research-filename"];
@@ -119,24 +130,27 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
         finish.reject(new Error(`Capture rejected: ${reason}. Diagnostic retained.`));
         return;
       }
-      if (plan.presentationHoldMs !== undefined) {
+      const expectedRun = plan.runs[accepted];
+      if (expectedRun.presentationHoldMs !== undefined) {
         const witness = JSON.parse(String(req.headers["x-research-presentation-witness"] || "null"));
-        assert(witness && witness.holdMs === plan.presentationHoldMs && witness.failed === false &&
+        assert(witness && witness.holdMs === expectedRun.presentationHoldMs && witness.failed === false &&
           Array.isArray(witness.windowFrames) && witness.windowFrames.length === 6 &&
           witness.windowFrames.every(n => Number.isSafeInteger(n) && n >= 100 && n <= 1000) &&
-          Number.isFinite(witness.shortestWaitMs) && witness.shortestWaitMs >= plan.presentationHoldMs &&
+          Number.isFinite(witness.shortestWaitMs) && witness.shortestWaitMs >= expectedRun.presentationHoldMs &&
           Number.isFinite(witness.longestWaitMs) && witness.longestWaitMs <= 250, "Presentation witness failed");
         await fs.writeFile(path.join(output, runId + "-physical-witness.json"), JSON.stringify({
-          condition: plan.cases[0], qualificationOnly: true, runId, ...witness
+          condition: expectedRun.condition, qualificationOnly: true, runId, ...witness
         }, null, 2), { flag:"wx", mode:0o600 });
       }
       const result = await inspectTar(file, { attemptId: runId, runId, game: plan.game, profile: "balanced",
-        phase: plan.cases[0] === "normal_playback" ? "healthy" : "degraded" });
+        phase: expectedRun.phase, strictNative:true });
       const digest = createHash("sha256").update(data).digest("hex");
       assert.equal(result.sha256, digest);
-      names.add(runId); accepted++; awaitingRelease = runId;
+      assert(!sessions.has(result.sessionId), "Engine session identity reused across cases");
+      sessions.add(result.sessionId); names.add(runId); accepted++; awaitingRelease = runId;
+      pendingRecord = {runId, sessionId:result.sessionId, condition:expectedRun.condition, repetition:expectedRun.repetition, qualificationOnly: !!plan.qualificationOnly, filename, sha256:digest};
       const summary = { filename, size: bytes, folder: path.basename(output), sha256: digest };
-      console.log(`Verified native TAR ${accepted}/${plan.repeat}: ${path.relative(repo, file)}`);
+      console.log(`Verified native TAR ${accepted}/${plan.runs.length}: ${path.relative(repo, file)}`);
       reply(200, summary);
       // The terminal remains active until the app proves the old engine session ended.
     } catch {
@@ -154,7 +168,7 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   try {
-    if (process.argv.includes("--help")) console.log("Usage: npm run research:native -- --game <id> (--case <id> | --sweep) [--repeat 1–8] [--url <origin>] [--qualify] [--execute]. Default: plan only. Choose an output directory once in the native setup.");
+    if (process.argv.includes("--help")) console.log("Usage: npm run research:native -- --game <id> (--case <id> | --cases <id,id,...> | --sweep) [--repeat 1–8] [--url <origin>] [--qualify] [--execute]. Default: plan only. Choose an output directory once in the native setup.");
     else {
       const plan = nativePlan(process.argv.slice(2), JSON.parse(await fs.readFile(defaultCatalog, "utf8")));
       console.log(JSON.stringify(plan, null, 2));

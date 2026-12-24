@@ -153,6 +153,8 @@ export function createResearchRunSummary({
   samples: StreamTelemetryCsvSample[];
   sessionId: string;
 }): ResearchRunSummary {
+  // Retain all events in the CSV, but summarize only the final engine session.
+  const finalEvents = events.filter(event => event.sessionId === sessionId);
   const samplesWithDeltas = addPacketLossDeltas(samples);
   const firstSample = samplesWithDeltas.at(0);
   const latestSample = samplesWithDeltas.at(-1);
@@ -225,7 +227,7 @@ export function createResearchRunSummary({
         availableEngineSamples.map((sample) => sample.nodeCpuPercent),
       ),
     },
-    eventCount: events.length,
+    eventCount: finalEvents.length,
     generatedAt: generatedAt.toISOString(),
     metrics: {
       bitrateKbps: metricSummary(samples.map((sample) => sample.bitrateKbps)),
@@ -258,24 +260,24 @@ export function createResearchRunSummary({
     sessionId,
     stability: {
       disconnectCount: countEvents(
-        events,
+        finalEvents,
         (event) => event.name === "connection_disconnected",
       ),
       recoveredCount: countEvents(
-        events,
+        finalEvents,
         (event) => event.name === "connection_recovered",
       ),
       stallCount: countEvents(
-        events,
+        finalEvents,
         (event) =>
           event.name === "engine_error" &&
           event.details?.source === "black_frame_stall",
       ),
     },
     timings: {
-      firstFrameMs: findFirstEventElapsedMs(events, "first_non_black_frame"),
-      pythonReadyMs: findFirstEventElapsedMs(events, "python_ready"),
-      startGameMs: findFirstEventElapsedMs(events, "start_game_emitted"),
+      firstFrameMs: findFirstEventElapsedMs(finalEvents, "first_non_black_frame"),
+      pythonReadyMs: findFirstEventElapsedMs(finalEvents, "python_ready"),
+      startGameMs: findFirstEventElapsedMs(finalEvents, "start_game_emitted"),
     },
     validity: {
       isValid: validityReasons.length === 0,

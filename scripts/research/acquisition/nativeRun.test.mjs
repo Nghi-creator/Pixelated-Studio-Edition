@@ -57,7 +57,7 @@ test("accepted native TAR does not finish command until matching engine release 
   const metadata={runId,sessionId,game:{id:"game"},streamProfile:{id:"balanced"},playerMode:"host",scenario:"localhost",runConfiguration:{warmupDurationMs:15000,recordingDurationMs:60000,phase:"healthy",streamProfileId:"balanced"}};
   const now=new Date(0).toISOString();
   const events=["captured_at,elapsed_ms,run_id,session_id,event,details_json",`${now},1000,${runId},${sessionId},first_non_black_frame,`,`${now},1001,${runId},${sessionId},research_warmup_started,`,`${now},16001,${runId},${sessionId},research_recording_started,`,`${now},76001,${runId},${sessionId},research_recording_completed,`].join("\n");
-  const tar=createResearchRunBundleTar([["bundle-manifest.json",JSON.stringify(manifest)],["run-metadata.json",JSON.stringify(metadata)],["summary.json",JSON.stringify({runId,sessionId,recording:{durationMs:60000,sampleCount:60}})],["stream-events.csv",events],["stream-telemetry.csv","header\nfixture\n"],["engine-telemetry.csv","header\nfixture\n"]].map(([name,data])=>({name,data})));
+  const tar=createResearchRunBundleTar([["bundle-manifest.json",JSON.stringify(manifest)],["run-metadata.json",JSON.stringify(metadata)],["summary.json",JSON.stringify({runId,sessionId,eventCount:4,validity:{isValid:true},recording:{durationMs:60000,sampleCount:60}})],["stream-events.csv",events],["stream-telemetry.csv","header\nfixture\n"],["engine-telemetry.csv","header\nfixture\n"]].map(([name,data])=>({name,data})));
   const session=await serveNativeAcquisition(plan,output,{timeoutMs:5000});
   const [port,token]=new URLSearchParams(new URL(session.launchUrl).hash.slice(1)).get("native").split(".");
   const url="http://127.0.0.1:"+port;
@@ -71,4 +71,13 @@ test("accepted native TAR does not finish command until matching engine release 
   assert.equal(result.accepted,1);
   assert.equal(result.released,1);
  } finally { await fs.rm(temp,{recursive:true,force:true}); }
+});
+
+test("mixed qualification list expands ordered cases and blocks unsupported ones", () => {
+ const plan=nativePlan(["--game","game","--cases","normal_playback,client_delay_before_draw","--repeat","2","--qualify","--execute"],catalog);
+ assert.deepEqual(plan.runs.map(r=>[r.condition,r.repetition,r.phase,r.presentationHoldMs]),[
+ ["normal_playback",1,"healthy",0],["normal_playback",2,"healthy",0],
+ ["client_delay_before_draw",1,"degraded",80],["client_delay_before_draw",2,"degraded",80]]);
+ assert.throws(()=>nativePlan(["--game","game","--cases","normal_playback,fixed_relay_delay","--qualify","--execute"],catalog),/not yet qualified/);
+ assert.throws(()=>nativePlan(["--game","game","--cases","normal_playback,normal_playback"],catalog),/Duplicate case/);
 });

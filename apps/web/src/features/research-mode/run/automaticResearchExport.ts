@@ -26,13 +26,32 @@ export function clearAutomaticResearchExport(runId: string) {
 // changing a UI label; fault controls must be independently qualified first.
 let sequence: { configs: ResearchRunConfig[]; index: number; directory: ResearchDestination } | null = null;
 
+export type NativeCaseRun = {condition: string; repetition: number; phase: "healthy" | "degraded"; presentationHoldMs?: 0 | 80};
+
 export function beginAutomaticResearchSequence(base: ResearchRunConfig, count: number, directory: ResearchDestination, presentationHoldMs?: 0 | 80) {
   if (!Number.isInteger(count) || count < 1 || count > 8) throw new Error("Choose 1–8 normal runs.");
+  return beginAutomaticResearchPlan(base, Array.from({length:count},(_,i)=>({
+    condition:presentationHoldMs === 80 ? "client_delay_before_draw" : "normal_playback",
+    repetition:i+1, phase:presentationHoldMs === 80 ? "degraded" : "healthy", presentationHoldMs
+  })),directory);
+}
+
+export function isNativeCaseRun(run: unknown): run is NativeCaseRun {
+  if (!run || typeof run !== "object") return false;
+  const value = run as Partial<NativeCaseRun>;
+  if (!Number.isInteger(value.repetition) || value.repetition! < 1 || value.repetition! > 8) return false;
+  if (value.condition === "normal_playback") return value.phase === "healthy" && (value.presentationHoldMs === undefined || value.presentationHoldMs === 0);
+  if (value.condition === "client_delay_before_draw") return value.phase === "degraded" && value.presentationHoldMs === 80;
+  return false;
+}
+
+export function beginAutomaticResearchPlan(base: ResearchRunConfig, runs: NativeCaseRun[], directory: ResearchDestination) {
+  if (!Array.isArray(runs) || runs.length < 1 || runs.length > 56 || !runs.every(isNativeCaseRun)) throw new Error("Invalid or unsupported native case plan.");
   if (sequence || destination) throw new Error("Another automatic capture is active.");
-  const configs = Array.from({ length: count }, () => ({...freshIndependentResearchRun({
-    ...base, phase: presentationHoldMs === 80 ? "degraded" : "healthy", scenario: "localhost", networkType: "Localhost",
+  const configs = runs.map(run => ({...freshIndependentResearchRun({
+    ...base, phase: run.phase, scenario: "localhost", networkType: "Localhost",
     audioMuted: true, audioVolume: 0, streamProfileId: "balanced", warmupDurationMs: 15_000, recordingDurationMs: 60_000,
-  }), ...(presentationHoldMs !== undefined ? { nativePresentationHoldMs: presentationHoldMs } : {}) }));
+  }), ...(run.presentationHoldMs !== undefined ? { nativePresentationHoldMs: run.presentationHoldMs } : {}) }));
   sequence = { configs, index: 0, directory };
   armAutomaticResearchExport(configs[0]!.runId, directory);
   return configs[0]!;

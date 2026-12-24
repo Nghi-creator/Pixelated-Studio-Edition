@@ -59,6 +59,8 @@ export function useResearchRunController({
   const [nowMs, setNowMs] = useState(() => performance.now());
   const sessionAtReadyRef = useRef<string | null>(null);
   const recordingObservedRef = useRef(false);
+  const warmupWallStartRef = useRef(0);
+  const recordingWallStartRef = useRef(0);
   const finishingRef = useRef(false);
   const cancelledRef = useRef(false);
   const finishRecording = useCallback(
@@ -153,9 +155,11 @@ export function useResearchRunController({
     if (!enabled || state.stage !== "ready") return;
     const timeoutId = window.setTimeout(() => {
       const transitionAt = performance.now();
+      const startMs = Date.now();
+      warmupWallStartRef.current = startMs;
       recordEvent("research_warmup_started", {
         durationMs: config.warmupDurationMs,
-      });
+      }, startMs);
       dispatch({ nowMs: transitionAt, type: "start_warmup" });
     }, 0);
     return () => window.clearTimeout(timeoutId);
@@ -163,16 +167,19 @@ export function useResearchRunController({
 
   useEffect(() => {
     if (!enabled || state.stage !== "warming_up") return;
-    const elapsedMs = performance.now() - state.stageStartedAtMs;
-    const timeoutId = window.setTimeout(() => {
+    let timeoutId: number;
+    const checkDeadline = () => {
+      const remaining = Math.max(config.warmupDurationMs - (performance.now() - state.stageStartedAtMs),
+        warmupWallStartRef.current + config.warmupDurationMs - Date.now());
+      if (remaining > 0) { timeoutId = window.setTimeout(checkDeadline, Math.ceil(remaining)); return; }
       const transitionAt = performance.now();
       const startMs = Date.now();
+      recordingWallStartRef.current = startMs;
       onStartRecording(startMs, config.recordingDurationMs);
-      recordEvent("research_recording_started", {
-        durationMs: config.recordingDurationMs,
-      }, startMs);
+      recordEvent("research_recording_started", { durationMs: config.recordingDurationMs }, startMs);
       dispatch({ nowMs: transitionAt, type: "start_recording" });
-    }, Math.max(0, config.warmupDurationMs - elapsedMs));
+    };
+    timeoutId = window.setTimeout(checkDeadline, Math.ceil(Math.max(0,config.warmupDurationMs - (performance.now() - state.stageStartedAtMs))));
     return () => window.clearTimeout(timeoutId);
   }, [
     config.recordingDurationMs,
@@ -186,10 +193,14 @@ export function useResearchRunController({
 
   useEffect(() => {
     if (!enabled || state.stage !== "recording") return;
-    const elapsedMs = performance.now() - state.stageStartedAtMs;
-    const timeoutId = window.setTimeout(() => {
+    let timeoutId: number;
+    const checkDeadline = () => {
+      const remaining = Math.max(config.recordingDurationMs - (performance.now() - state.stageStartedAtMs),
+        recordingWallStartRef.current + config.recordingDurationMs - Date.now());
+      if (remaining > 0) { timeoutId = window.setTimeout(checkDeadline, Math.ceil(remaining)); return; }
       void finishRecording("automatic");
-    }, Math.max(0, config.recordingDurationMs - elapsedMs));
+    };
+    timeoutId = window.setTimeout(checkDeadline, Math.ceil(Math.max(0,config.recordingDurationMs - (performance.now() - state.stageStartedAtMs))));
     return () => window.clearTimeout(timeoutId);
   }, [
     config.recordingDurationMs,

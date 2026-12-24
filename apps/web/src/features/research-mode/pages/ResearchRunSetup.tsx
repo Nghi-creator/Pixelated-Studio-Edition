@@ -2,7 +2,7 @@ import { ArrowLeft, FlaskConical, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useGameMetadata } from "../../player/hooks/data/useGameMetadata";
-import { beginAutomaticResearchSequence, cancelAutomaticResearchSequence } from "../run/automaticResearchExport";
+import { beginAutomaticResearchPlan, beginAutomaticResearchSequence, cancelAutomaticResearchSequence } from "../run/automaticResearchExport";
 import { connectNativeResearchDestination, parseNativeResearchLaunch } from "../run/nativeResearchDestination";
 import { ResearchRunSetupForm } from "../components/ResearchRunSetupForm";
 import { getResearchPlayerDestination } from "../navigation/researchRoutes";
@@ -61,9 +61,9 @@ export default function ResearchRunSetup() {
     // server requests and browser history, and never log it.
     window.history.replaceState(window.history.state, "", location.pathname + location.search);
     setChoosingDirectory(true);
-    void connectNativeResearchDestination(request).then(({ destination, repeat, game, presentationHoldMs }) => {
+    void connectNativeResearchDestination(request).then(({ destination, repeat, game, runs }) => {
       if (game !== id || repeat !== repeatCount) throw new Error("Local command plan does not match this setup.");
-      const runConfig = beginAutomaticResearchSequence(config, repeat, destination, presentationHoldMs);
+      const runConfig = beginAutomaticResearchPlan(config, runs, destination);
       if (!launchRun(runConfig)) cancelAutomaticResearchSequence(runConfig.runId);
     }).catch(() => setErrors(["Command automation could not connect to the local receiver. No capture started."]))
       .finally(() => setChoosingDirectory(false));

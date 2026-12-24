@@ -104,11 +104,15 @@ export function validateExport({ manifest, metadata, summary, events, expected }
   const start = one("research_recording_started");
   const end = one("research_recording_completed");
   assert(first <= warmup && warmup <= start && start <= end, "Event order invalid");
-  assert(start - warmup >= 14_900 && start - warmup <= 17_000, "Warm-up timing invalid");
-  assert(end - start >= 59_900 && end - start <= 67_000, "Recording timing invalid");
+  assert(start - warmup >= (expected.strictNative ? 15_000 : 14_900) && start - warmup <= (expected.strictNative ? 16_500 : 17_000), "Warm-up timing invalid");
+  assert(end - start >= (expected.strictNative ? 60_000 : 59_900) && end - start <= 67_000, "Recording timing invalid");
+  if (expected.strictNative) {
+    assert.equal(summary.eventCount, rows.filter(row=>row.sessionId===metadata.sessionId).length, "Summary event count mismatch");
+    assert.equal(summary.validity?.isValid,true,"Producer capture invalid");
+  }
   assert(!rows.some(row => ["research_run_cancelled", "research_run_invalidated", "connection_failed",
     "connection_disconnected"].includes(row.name)), "Run has invalidation or disconnect evidence");
-  return { runId: expected.runId, sampleCount: summary.recording.sampleCount,
+  return { runId: expected.runId, sessionId: metadata.sessionId, sampleCount: summary.recording.sampleCount,
     durationMs: end - start, sourceSupport: manifest.telemetrySources };
 }
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { advanceAutomaticResearchSequence, automaticResearchProgress, beginAutomaticResearchSequence, cancelAutomaticResearchSequence, armAutomaticResearchExport, clearAutomaticResearchExport, getAutomaticResearchExport, saveAutomaticResearchExport, shouldExportCompletedResearchRun, type ResearchOutputDirectory } from "../../../src/features/research-mode/run/automaticResearchExport.ts";
+import { advanceAutomaticResearchSequence, automaticResearchProgress, beginAutomaticResearchPlan, beginAutomaticResearchSequence, cancelAutomaticResearchSequence, armAutomaticResearchExport, clearAutomaticResearchExport, getAutomaticResearchExport, saveAutomaticResearchExport, shouldExportCompletedResearchRun, type ResearchOutputDirectory } from "../../../src/features/research-mode/run/automaticResearchExport.ts";
 
 import { createDefaultResearchRunConfig } from "../../../src/features/research-mode/run/researchRunConfig.ts";
 
@@ -91,4 +91,19 @@ test("failed release or cancelled capture stops sequence without another run", (
   assert.equal(advanceAutomaticResearchSequence(next.runId, true), null);
   assert.throws(() => beginAutomaticResearchSequence(base, 0, directory), /1–8/);
   assert.throws(() => beginAutomaticResearchSequence(base, 9, directory), /1–8/);
+});
+
+test("mixed plan selects the correct independent actuator in order", () => {
+  const {directory}=directoryFixture();
+  const first=beginAutomaticResearchPlan(createDefaultResearchRunConfig("game"),[
+    {condition:"normal_playback",repetition:1,phase:"healthy",presentationHoldMs:0},
+    {condition:"client_delay_before_draw",repetition:1,phase:"degraded",presentationHoldMs:80},
+  ],directory);
+  assert.equal(first.phase,"healthy");assert.equal(first.nativePresentationHoldMs,0);
+  const second=advanceAutomaticResearchSequence(first.runId,true);
+  assert.ok(second);assert.equal(second.phase,"degraded");assert.equal(second.nativePresentationHoldMs,80);
+  assert.notEqual(first.runId,second.runId);assert.equal(advanceAutomaticResearchSequence(second.runId,true),null);
+  assert.throws(()=>beginAutomaticResearchPlan(createDefaultResearchRunConfig("game"),[
+    {condition:"fixed_relay_delay",repetition:1,phase:"degraded",presentationHoldMs:80},
+  ],directory),/unsupported/);
 });

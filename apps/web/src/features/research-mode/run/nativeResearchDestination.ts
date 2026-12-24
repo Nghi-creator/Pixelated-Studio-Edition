@@ -1,4 +1,4 @@
-import type { NativeResearchDestination } from "./automaticResearchExport";
+import { isNativeCaseRun, type NativeCaseRun, type NativeResearchDestination } from "./automaticResearchExport";
 
 export function parseNativeResearchLaunch(hash: string) {
   const token = new URLSearchParams(hash.replace(/^#/, "")).get("native");
@@ -13,8 +13,8 @@ export async function connectNativeResearchDestination(launch: { port: number; t
   const headers = { Authorization: `Bearer ${launch.token}` };
   const ready = await fetch(base + "/ready", { headers, credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(5000) });
   if (!ready.ok) throw new Error("Local acquisition receiver not available.");
-  const proof = await ready.json() as { ok?: boolean; repeat?: number; game?: string; presentationHoldMs?: 0 | 80 };
-  if (proof.ok !== true || !Number.isInteger(proof.repeat) || !proof.game || (proof.presentationHoldMs !== undefined && proof.presentationHoldMs !== 0 && proof.presentationHoldMs !== 80)) throw new Error("Invalid local acquisition plan.");
+  const proof = await ready.json() as { ok?: boolean; repeat?: number; game?: string; runs?: NativeCaseRun[] };
+  if (proof.ok !== true || !Number.isInteger(proof.repeat) || !proof.game || (!Array.isArray(proof.runs) || !proof.runs.length || proof.runs.length > 56 || !proof.runs.every(isNativeCaseRun))) throw new Error("Invalid local acquisition plan.");
   const destination: NativeResearchDestination = {
     name: "local/acquisitions",
     async saveArtifact(artifact, runId, invalidReason, witness) {
@@ -36,5 +36,5 @@ export async function connectNativeResearchDestination(launch: { port: number; t
       if (!response.ok) throw new Error("Local receiver did not acknowledge session release.");
     },
   };
-  return { destination, repeat: proof.repeat!, game: proof.game, presentationHoldMs: proof.presentationHoldMs };
+  return { destination, repeat: proof.repeat!, game: proof.game, runs: proof.runs! };
 }
