@@ -16,3 +16,9 @@ COPY --from=paced_core /out/mgba_libretro.so /cores/mgba_libretro.so
 # The installed desktop validates the base runtime fingerprint. Preserve that
 # base and overlay only the independently corrected telemetry cadence module.
 COPY --from=corrected_sampler /app/dist/src/telemetry/researchTelemetrySnapshot.js /app/dist/src/telemetry/researchTelemetrySnapshot.js
+FROM ${RUNTIME} AS capture_pre_encode_delay
+USER root
+COPY captureDelay.py stageCamera.py /app/
+RUN python3 /app/stageCamera.py
+COPY --from=corrected_sampler /app/dist/src/telemetry/researchTelemetrySnapshot.js /app/dist/src/telemetry/researchTelemetrySnapshot.js
+USER 10001:10001

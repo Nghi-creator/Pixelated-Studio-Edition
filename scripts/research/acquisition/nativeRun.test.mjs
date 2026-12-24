@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createResearchRunBundleTar } from "../../../apps/web/src/features/player/research/researchRunBundle.ts";
-import { nativePlan, serveNativeAcquisition, verifyHostPublicationWindows } from "./nativeRun.mjs";
+import { nativePlan, serveNativeAcquisition, verifyHostPublicationWindows, verifyCaptureDelayWindows } from "./nativeRun.mjs";
 const catalog = { schema_version: "condition-catalog-v1", conditions: [{id:"normal_playback"},{id:"fixed_relay_delay"},{id:"client_delay_before_draw"}] };
 test("one supported case opens native research setup only on explicit execute", () => {
  const plan = nativePlan(["--game","game","--case","normal_playback","--repeat","2"],catalog);
@@ -151,4 +151,18 @@ test("host qualification is local, single-case, explicit and physically witnesse
  assert.equal(verifyHostPublicationWindows(witness(33333334n,1801),start).length,6);
  assert.throws(()=>verifyHostPublicationWindows(witness(16666667n,3601),start),/cadence/);
  assert.throws(()=>verifyHostPublicationWindows(witness(33333334n,1200),start));
+});
+
+test("capture hold requires a local qualified runtime and measured pre-encode delay", () => {
+ const captureCatalog={...catalog,conditions:[...catalog.conditions,{id:"capture_pre_encode_delay"}]};
+ const args=["--game","game","--case","capture_pre_encode_delay","--qualify","--execute"];
+ assert.throws(()=>nativePlan(args,captureCatalog),/not yet qualified/);
+ assert.equal(nativePlan([...args,"--url","http://127.0.0.1:5173"],captureCatalog).runs[0].phase,"degraded");
+ assert.throws(()=>nativePlan([...args,"--url","http://127.0.0.1:5173","--repeat","2"],captureCatalog),/not yet qualified/);
+ const start=1798110000000;
+ const witness=(hold,flag)=>Array.from({length:3601},(_,i)=>
+   [BigInt(start)*1000000n+BigInt(i)*16666667n,hold,BigInt(i)*16666667n,flag].join(",")).join("\n");
+ assert.equal(verifyCaptureDelayWindows(witness(81.5,0),start).length,6);
+ assert.throws(()=>verifyCaptureDelayWindows(witness(79,0),start),/hold/);
+ assert.throws(()=>verifyCaptureDelayWindows(witness(81,1),start),/failure/);
 });
