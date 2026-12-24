@@ -60,12 +60,12 @@ export default function ResearchRunSetup() {
     sweepAbort.current?.abort();
     sweep.current = null;
   }, [id]);
-  const [paused, setPaused] = useState(false);
+  const [resumeLabel, setResumeLabel] = useState("");
   const launchSweep = async () => {
     if (startingCase || sweepBusy.current || picker) return;
     sweepBusy.current = true;
     setStartingCase(true);
-    setPaused(false);
+    setResumeLabel("");
     setErrors([]);
     const progress = sweep.current ?? { folders: [], active: "", identities: new Set<string>() };
     sweep.current = progress;
@@ -75,7 +75,7 @@ export default function ResearchRunSetup() {
       sweep.current = null;
     } catch {
       if (!sweep.current) return;
-      setPaused(true);
+      setResumeLabel(progress.active ? "Resume status check" : "Retry current case");
       setBackgroundMessage(`Stopped after ${progress.folders.length}/7 saved. ${progress.active
         ? "Check the desktop and diagnostics. Resume checks the same worker without relaunching."
         : "Capture failed or launch uncertain. Check desktop and retained evidence before retrying this case."}`);
@@ -226,7 +226,7 @@ export default function ResearchRunSetup() {
             <button type="button" disabled={startingCase || choosingDirectory}
               className="mr-3 rounded-lg border px-4 py-2 disabled:opacity-50"
               onClick={() => void launchSweep()}>
-              {paused ? (sweep.current?.active ? "Resume status check" : "Retry current case") : "Qualify all seven in background"}
+              {resumeLabel || "Qualify all seven in background"}
             </button>
             Keep setup open. One muted run per case, 15 s warmup and 60 s recording. Stops on failure.
           </div>
