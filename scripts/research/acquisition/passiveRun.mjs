@@ -113,6 +113,7 @@ export function validateExport({ manifest, metadata, summary, events, expected }
   assert(!rows.some(row => ["research_run_cancelled", "research_run_invalidated", "connection_failed",
     "connection_disconnected"].includes(row.name)), "Run has invalidation or disconnect evidence");
   return { runId: expected.runId, sessionId: metadata.sessionId, sampleCount: summary.recording.sampleCount,
+    ...(expected.strictNative ? {recordingStart:Date.parse(rows.find(row=>row.name==="research_recording_started").capturedAt)} : {}),
     durationMs: end - start, sourceSupport: manifest.telemetrySources };
 }
 

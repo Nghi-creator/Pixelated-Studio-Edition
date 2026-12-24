@@ -11,6 +11,8 @@ export type ParsedWebRTCStats = {
   jitterMs: number | null;
   keyFramesDecoded: number | null;
   packetsLost: number;
+  packetsReceived: number | null;
+  packetLossEpoch: number | null;
   roundTripTimeMs: number | null;
 };
 
@@ -23,6 +25,8 @@ export type WebRTCStatsRecord = {
 
 type InboundCounterSnapshot = {
   bytesReceived: number | null;
+  packetsReceived: number | null;
+  ssrc: number | null;
   framesDecoded: number | null;
   jitterBufferDelay: number | null;
   jitterBufferEmittedCount: number | null;
@@ -32,10 +36,11 @@ type InboundCounterSnapshot = {
 
 export type WebRTCStatsParserState = {
   inboundById: Record<string, InboundCounterSnapshot>;
+  lossEpoch: number;
 };
 
 export function createWebRTCStatsParserState(): WebRTCStatsParserState {
-  return { inboundById: {} };
+  return { inboundById: {}, lossEpoch: 0 };
 }
 
 function finiteNumber(value: unknown): number | null {
@@ -90,6 +95,8 @@ export function parseWebRTCStats(
   inbound.forEach((record) => {
     const current: InboundCounterSnapshot = {
       bytesReceived: nonNegativeNumber(record.bytesReceived),
+      packetsReceived: nonNegativeNumber(record.packetsReceived),
+      ssrc: nonNegativeNumber(record.ssrc),
       framesDecoded: nonNegativeNumber(record.framesDecoded),
       jitterBufferDelay: nonNegativeNumber(record.jitterBufferDelay),
       jitterBufferEmittedCount: nonNegativeNumber(
@@ -116,6 +123,22 @@ export function parseWebRTCStats(
     }
     bitrateRates.push((bytesDelta * 8) / (timestampDelta / 1000) / 1000);
   });
+
+  // A changed RTP report set or decreasing receive counter breaks continuity.
+  // Export only a local generation identifier, not raw RTP identifiers.
+  const priorIds = Object.keys(previousState.inboundById);
+  const continuous = priorIds.length === inbound.length && inbound.every(record => {
+    const before = previousState.inboundById[record.id];
+    const after = nextInboundById[record.id];
+    return before && after && before.ssrc === after.ssrc && before.packetsReceived !== null &&
+      after.packetsReceived !== null && after.packetsReceived >= before.packetsReceived;
+  });
+  const lossEpoch = previousState.lossEpoch + (continuous ? 0 : 1);
+  const receivedComplete = inbound.length > 0 && inbound.every(record =>
+    Number.isSafeInteger(record.packetsReceived) && Number(record.packetsReceived) >= 0 &&
+    Number.isSafeInteger(record.packetsLost) && Number.isSafeInteger(record.ssrc));
+  const packetsReceived = receivedComplete
+    ? inbound.reduce((total, record) => total + Number(record.packetsReceived), 0) : null;
 
   let decodeTimeDeltaSeconds = 0;
   let decodedFrameDelta = 0;
@@ -215,6 +238,8 @@ export function parseWebRTCStats(
           nonNegativeNumber(record.keyFramesDecoded),
         ),
       ),
+      packetsReceived: packetsReceived !== null && Number.isSafeInteger(packetsReceived) ? packetsReceived : null,
+      packetLossEpoch: receivedComplete ? lossEpoch : null,
       packetsLost: Math.max(
         0,
         Math.round(
@@ -228,6 +253,6 @@ export function parseWebRTCStats(
       roundTripTimeMs:
         roundTripTimeSeconds === null ? null : roundTripTimeSeconds * 1000,
     },
-    state: { inboundById: nextInboundById },
+    state: { inboundById: nextInboundById, lossEpoch },
   };
 }

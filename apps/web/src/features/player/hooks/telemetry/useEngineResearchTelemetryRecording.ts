@@ -110,7 +110,12 @@ export function useEngineResearchTelemetryRecording({
             previousSequence: lastSampleSequence, capturedAt: parsed.capturedAt, sequence: parsed.sampleSequence });
           if (retried) recordEvent?.("research_telemetry_read_retried", { disposition: classification });
           if (classification === "duplicate") return;
-          if (classification === "invalid") throw new Error("Native engine snapshot sequence is missing or discontinuous");
+          if (classification === "invalid") {
+            recordEvent?.("research_telemetry_read_failed", {code:"native_sequence_discontinuous",
+              previousSequence:lastSampleSequence, receivedSequence:parsed.sampleSequence,
+              previousCapturedAt:lastCapturedAt, receivedCapturedAt:parsed.capturedAt});
+            throw new Error("Native engine snapshot sequence is missing or discontinuous");
+          }
         }
         if ((!formalPassive || healthyRecorder) && retried && (Date.parse(parsed.capturedAt) < recordingStartedAt ||
           parsed.capturedAt === lastCapturedAt ||

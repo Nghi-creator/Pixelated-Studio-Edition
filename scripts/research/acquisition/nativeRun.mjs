@@ -6,6 +6,16 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import http from "node:http";
 import { randomBytes, createHash } from "node:crypto";
+import { launchNativeRelay } from "../../../research/shared/relay/nativeRelaySidecar.mjs";
+import { verifyRelayWindows } from "../../../research/shared/relay/nativeRelay.mjs";
+import { verifyHostPublicationWindows } from "../../../research/cases/host-frame-production/verifyPublication.mjs";
+import { verifyCaptureDelayWindows } from "../../../research/cases/capture-pre-encode/verifyDelay.mjs";
+export { verifyHostPublicationWindows, verifyCaptureDelayWindows };
+import { docker, hostEngineStatus } from "../../../research/shared/runtime/engineStatus.mjs";
+import { hostCondition, hostImage, verifyHostRuntime } from "../../../research/cases/host-frame-production/runtime.mjs";
+import { captureCondition, captureImage, verifyCaptureRuntime } from "../../../research/cases/capture-pre-encode/runtime.mjs";
+import { qualificationCases, caseAdapters } from "../../../research/cases/registry.mjs";
+import { launchResearchChrome, defaultResearchChromeProfile } from "../../../research/shared/browser/researchChrome.mjs";
 import { inspectTar } from "./passiveRun.mjs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -59,32 +69,60 @@ function validateNativeArchive(data) {
   throw new Error("Missing native archive terminator");
 }
 
+function selectorOptions() {
+  const options={encoding:"utf8",timeout:5000};
+  const unavailable = reason => qualificationCases.map(condition=>({condition,available:false,reason}));
+  try {
+    const state=hostEngineStatus();
+    if (state.activeSessionId||state.retroarchRunning||state.cameraRunning) return unavailable("The engine must be idle.");
+    const actual=execFileSync(docker,["inspect","--format","{{.Image}}","pixelated-node"],options).trim();
+    const matches = tag => {
+      try {return execFileSync(docker,["image","inspect","--format","{{.Id}}",tag],{...options,stdio:["ignore","pipe","ignore"]}).trim()===actual;}
+      catch {return false;}
+    };
+    if (matches(hostImage)) {
+      try {verifyHostRuntime();return qualificationCases.map(condition=>({condition,available:condition===hostCondition,reason:condition===hostCondition?"Isolated host actuator ready.":"Switch to the corresponding research engine first."}));}
+      catch {return qualificationCases.map(condition=>({condition,available:false,reason:condition===hostCondition?"Restart the host research engine for a fresh trial.":"Switch to the corresponding engine first."}));}
+    }
+    if (matches(captureImage)) {
+      try {verifyCaptureRuntime();return qualificationCases.map(condition=>({condition,available:condition===captureCondition,reason:condition===captureCondition?"Isolated capture actuator ready.":"Switch to the corresponding research engine first."}));}
+      catch {return qualificationCases.map(condition=>({condition,available:false,reason:condition===captureCondition?"Restart the pre-encode research engine for a fresh trial.":"Switch to the corresponding engine first."}));}
+    }
+    // Do not accept an arbitrary engine or an unverified actuator image.
+    if (!matches("pixelated-engine:latest")&&!matches("pixelated-engine:research-cadence-20261224")) return unavailable("An approved baseline engine is required.");
+    return qualificationCases.map(condition=>({condition,available:condition!==hostCondition&&condition!==captureCondition,reason:condition===hostCondition?"Start the isolated host-production research image.":condition===captureCondition?"Start the isolated pre-encode research image.":"Baseline engine ready."}));
+  } catch {return unavailable("Start and pair the local Pixelated engine.");}
+}
+
 const origins = new Set(["https://pixelated-studio-edition.vercel.app", "http://127.0.0.1:5173", "http://localhost:5173"]);
 export function nativePlan(args, catalog) {
   const { values } = parseArgs({ args, options: {
     url: { type: "string", default: "https://pixelated-studio-edition.vercel.app" },
-    game: { type: "string" }, case: { type: "string" }, cases: { type: "string" }, sweep: { type: "boolean" },
-    repeat: { type: "string", default: "1" }, qualify: { type: "boolean" }, execute: { type: "boolean" }, help: { type: "boolean" },
+    game: { type: "string" }, case: { type: "string" }, cases: { type: "string" }, sweep: { type: "boolean" }, choose: { type: "boolean" },
+    repeat: { type: "string", default: "1" }, "reuse-tab": { type: "string" }, qualify: { type: "boolean" }, execute: { type: "boolean" }, help: { type: "boolean" },
   } });
   if (values.help) return { help: true };
   assert(/^[A-Za-z0-9_-]{1,100}$/.test(values.game ?? ""), "Supply a valid --game ID");
-  assert([values.case,values.cases,values.sweep].filter(Boolean).length === 1, "Specify exactly one --case, --cases or --sweep");
+  assert([values.case,values.cases,values.sweep,values.choose].filter(Boolean).length === 1, "Specify exactly one --case, --cases, --sweep or --choose");
   assert(origins.has(values.url), "Use an approved Pixelated app origin");
+  if (values["reuse-tab"] !== undefined) assert(/^[1-9]\d{0,11}$/.test(values["reuse-tab"]), "Invalid Chrome research tab ID");
   const repeat = Number(values.repeat);
   assert(Number.isInteger(repeat) && repeat >= 1 && repeat <= 8, "Repeat must be 1–8");
   assert.equal(catalog.schema_version, "condition-catalog-v1", "Expected canonical condition catalog");
   const ids = catalog.conditions.map(c => c.id);
   assert.equal(new Set(ids).size, ids.length, "Duplicate condition");
   assert(ids.includes("normal_playback"), "Control condition missing");
+  if (values.choose) {
+    assert(values.url==="http://127.0.0.1:5173" && repeat===1,"Case selector requires the local research preview and one run");
+    assert(qualificationCases.every(id=>ids.includes(id)),"Canonical qualification case missing");
+    return {selectorOnly:true,execute:Boolean(values.execute),game:values.game,origin:values.url,
+      url:new URL(`/research/games/${values.game}/setup`,values.url).href,
+      ...(values["reuse-tab"]?{reuseTab:values["reuse-tab"]}:{})};
+  }
   const cases = values.sweep ? ids : values.cases ? values.cases.split(",").map(id => id.trim()) : [values.case];
   assert(cases.every(id => ids.includes(id)), "Unknown condition");
   assert.equal(new Set(cases).size,cases.length,"Duplicate case; use --repeat instead");
-  // Only qualified local actuators may enter the execution list. Future
-  // cases extend this mapping; the ordered run/receiver protocol is unchanged.
-  const adapters = new Map([
-    ["normal_playback", {phase:"healthy", ...(values.qualify ? {presentationHoldMs:0} : {})}],
-    ...(values.qualify ? [["client_delay_before_draw", {phase:"degraded",presentationHoldMs:80}]] : []),
-  ]);
+  const adapters = caseAdapters(values, repeat);
   const unsupported = cases.filter(id => !adapters.has(id));
   if (values.execute) assert.equal(unsupported.length, 0, `Cannot execute: real fault controls are not yet qualified for ${unsupported.join(", ")}`);
   const runs = cases.flatMap(condition => Array.from({length:repeat},(_,index)=>({
@@ -92,13 +130,16 @@ export function nativePlan(args, catalog) {
   })));
   const target = new URL(`/research/games/${values.game}/setup`, values.url);
   target.searchParams.set("repeat", String(repeat));
-  return { cases, repeat, runs, unsupported, execute: Boolean(values.execute), url: target.href, game: values.game, origin: values.url, ...(values.qualify ? { qualificationOnly: true } : {}) };
+  return { cases, repeat, runs, unsupported, execute: Boolean(values.execute), url: target.href, game: values.game, origin: values.url, ...(values.qualify ? { qualificationOnly: true } : {}), ...(values["reuse-tab"] ? {reuseTab:values["reuse-tab"]} : {}) };
 }
 
 // The command opens a one-use loopback capability. The browser's real native
 // TAR bytes are received into a newly allocated directory; no file picker,
  // browser data access, credentials, or arbitrary destination paths.
-export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 * plan.runs.length } = {}) {
+export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 * plan.runs.length, relay, host, capture } = {}) {
+  assert.equal(plan.runs[0]?.relayMode, relay?.mode);
+  assert.equal(plan.runs[0]?.condition === hostCondition, Boolean(host), "Missing isolated host actuator");
+  assert.equal(plan.runs[0]?.condition === captureCondition, Boolean(capture), "Missing isolated capture actuator");
   output = path.resolve(output);
   await fs.mkdir(output, { mode: 0o700 });
   const outputRoot = await fs.realpath(output);
@@ -115,6 +156,11 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
   const completed = new Promise((resolve, reject) => { finish = { resolve, reject }; });
   const names = new Set();
   const sessions = new Set();
+  const browserStages=new Set(["play_clicked","backend_session_requested","backend_session_created","start_game_emitted","python_ready","offer_sent","answer_received","remote_track_received","stream_playing","first_non_black_frame","research_warmup_started","research_recording_started","research_recording_completed","research_run_invalidated","engine_error","connection_failed","connection_disconnected"]);
+  const reportedStages=new Set();
+  const ownedSessions=new Set();
+  const relayStages = new Set(["socket_connected","python_ready","offer_sent","offer_failed",
+    "answer_received","answer_failed","candidate_received","relay_failed","relay_armed","socket_disconnected"]);
   const server = http.createServer(async (req, res) => {
     const reply = (status, payload) => { res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(payload)); };
     if (req.headers.origin !== plan.origin) { reply(403, { error: "Origin not authorized" }); return; }
@@ -125,7 +171,39 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
     res.setHeader("Access-Control-Allow-Private-Network", "true");
     if (req.method === "OPTIONS") { res.writeHead(204); res.end(); return; }
     if (req.headers.authorization !== `Bearer ${token}`) { reply(401, { error: "Unauthorized" }); return; }
-    if (req.method === "GET" && req.url === "/ready") { reply(200, { ok: true, repeat: plan.repeat, game: plan.game, runs: plan.runs }); return; }
+    if (req.method === "GET" && req.url === "/ready") { reply(200, { ok: true, repeat: plan.repeat, game: plan.game, runs: plan.runs, relayPort: relay?.port }); return; }
+    if(req.method==="POST"&&req.url==="/stage") {
+      try {
+        let body="";for await(const chunk of req){body+=chunk.toString("utf8");if(body.length>400)throw Error("Bad stage request");}
+        const value=JSON.parse(body);
+        assert(browserStages.has(value.stage)&&typeof value.runId==="string"&&/^[A-Za-z0-9_-]{1,100}$/.test(value.runId));
+        assert(typeof value.sessionId==="string"&&/^[A-Za-z0-9_-]{0,100}$/.test(value.sessionId));
+        const key=value.runId+":"+value.stage;
+        if(!reportedStages.has(key)) {
+          assert(reportedStages.size<plan.runs.length*browserStages.size);
+          reportedStages.add(key);
+          if(value.sessionId&&value.stage==="backend_session_created")ownedSessions.add(value.sessionId);
+          await fs.appendFile(path.join(outputRoot,"browser-stages.jsonl"),JSON.stringify({receivedAt:Date.now(),runId:value.runId,sessionId:value.sessionId,stage:value.stage})+"\n",{mode:0o600});
+        }
+        reply(200,{ok:true});
+      }catch{reply(422,{error:"Stage rejected"});}return;
+    }
+    if (req.method === "POST" && relay && ["/relay-candidate","/relay-arm","/relay-stage"].includes(req.url)) {
+      try {
+        let body="";for await(const chunk of req){body+=chunk.toString("utf8");if(body.length>2000)throw Error("Bad relay request");}
+        const value=JSON.parse(body);
+        if (req.url === "/relay-stage") {
+          // Keep at most one timestamp per known milestone, even on malformed retries.
+          const stage = [...relayStages].find(known => known === value.stage);
+          assert(stage && relayStages.delete(stage));
+          const trace = JSON.stringify({receivedAt:Date.now(),stage});
+          await fs.appendFile(path.join(outputRoot,"relay-stages.jsonl"),trace+"\n",{mode:0o600});
+          reply(200,{ok:true});
+        } else if(req.url==="/relay-candidate") reply(200,await relay.rewrite(value.candidate,value.sdpMLineIndex) ?? {});
+        else {await relay.arm(value);reply(200,{armed:true});}
+      } catch {reply(422,{error:"Relay setup rejected"});}
+      return;
+    }
     if (req.method === "POST" && req.url === "/released") {
       if (!awaitingRelease || req.headers["x-research-run-id"] !== awaitingRelease || busy) { reply(409, { error: "No matching completed run" }); return; }
       busy = true;
@@ -177,6 +255,9 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
       assert(manifest.bundleType === "pixelated_research_run" && manifest.schemaVersion === 2 &&
         manifest.runId === runId && archiveSummary.runId === manifest.runId, "Archive identity mismatch");
       await fs.writeFile(file, data, { flag:"wx", mode:0o600 });
+      const proof = relay && await relay.witness().catch(()=>null);
+      if (proof) await fs.writeFile(path.join(outputRoot,"relay-witness.json"),
+        JSON.stringify({runId:manifest.runId,proof},null,2), {flag:"wx",mode:0o600});
       if (diagnostic) {
         const reason = String(req.headers["x-research-invalid-reason"] || "Capture rejected").slice(0,300).replace(/[\u0000-\u001f\u007f]/g," ");
         const digest = createHash("sha256").update(data).digest("hex");
@@ -209,6 +290,29 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
       const result = await inspectTar(file, { attemptId: runId, runId, game: plan.game, profile: "balanced",
         phase: expectedRun.phase, strictNative:true });
       const digest = createHash("sha256").update(data).digest("hex");
+      if (relay) {
+        assert(proof?.selected, "Missing relay selection");
+        assert(proof.clockBoundsMs.every(offset => Math.abs(offset) <= 100), "Relay clock skew");
+        assert.equal(proof.mode,expectedRun.relayMode);
+        assert.equal(proof.videoSsrc, proof.selected.ssrc);
+        assert.equal(proof.selected.remotePort,relay.port);
+        const windows = verifyRelayWindows(proof, result.recordingStart);
+        await fs.writeFile(path.join(outputRoot,"relay-windows.json"),
+          JSON.stringify({runId:manifest.runId,sessionId:result.sessionId,windows},null,2), {flag:"wx",mode:0o600});
+      }
+      if (host) {
+        const evidence = await host.witness(result.sessionId,result.recordingStart);
+        await fs.writeFile(path.join(outputRoot,"host-publication.csv"),evidence.csv,{flag:"wx",mode:0o600});
+        await fs.writeFile(path.join(outputRoot,"host-publication-windows.json"),
+          JSON.stringify({runId:manifest.runId,sessionId:result.sessionId,imageId:evidence.imageId,windows:evidence.windows},null,2),{flag:"wx",mode:0o600});
+      }
+      if (capture) {
+        const evidence=await capture.witness(result.sessionId,result.recordingStart);
+        await fs.writeFile(path.join(outputRoot,"capture-delay.csv"),evidence.csv,{flag:"wx",mode:0o600});
+        await fs.writeFile(path.join(outputRoot,"capture-delay-windows.json"),JSON.stringify({
+          runId:manifest.runId,sessionId:result.sessionId,imageId:evidence.imageId,windows:evidence.windows
+        },null,2),{flag:"wx",mode:0o600});
+      }
       assert.equal(result.sha256, digest);
       assert(!sessions.has(result.sessionId), "Engine session identity reused across cases");
       sessions.add(result.sessionId); names.add(runId); accepted++; awaitingRelease = runId;
@@ -227,24 +331,207 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
   completed.finally(()=>{clearTimeout(timeout);server.close();}).catch(()=>{});
   const target = new URL(plan.url);
   target.hash = "native=" + server.address().port + "." + token;
-  return { launchUrl: target.href, completed, close: () => { finish.reject(new Error("Acquisition cancelled")); } };
+  return { launchUrl: target.href, completed, ownedSessions, close: () => { finish.reject(new Error("Acquisition cancelled")); } };
+}
+
+// One-use localhost picker: this endpoint accepts only an authenticated,
+ // explicitly selected catalogue ID; it never accepts a shell command or URL.
+export async function serveNativeCasePicker(plan,{available=selectorOptions,prepare,timeoutMs=600000}={}) {
+  assert(plan.selectorOnly && plan.origin==="http://127.0.0.1:5173","Local selector only");
+  assert(typeof prepare==="function","Selector requires an actuator preparer");
+  const token=randomBytes(32).toString("hex");
+  let busy=false,chosen=false,finish;
+  const completed=new Promise((resolve,reject)=>{finish={resolve,reject};});
+  const server=http.createServer(async(req,res)=>{
+    const reply=(code,payload)=>{res.writeHead(code,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify(payload));};
+    if(req.headers.origin!==plan.origin){reply(403,{error:"Origin not authorized"});return;}
+    res.setHeader("Access-Control-Allow-Origin",plan.origin);
+    res.setHeader("Vary","Origin");
+    res.setHeader("Access-Control-Allow-Methods","GET,POST,OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers","Authorization, Content-Type");
+    res.setHeader("Access-Control-Allow-Private-Network","true");
+    if(req.method==="OPTIONS"){reply(204,{});return;}
+    if(req.headers.authorization!==`Bearer ${token}`){reply(401,{error:"Unauthorized"});return;}
+    if(req.method==="GET"&&req.url==="/cases"&&!chosen){reply(200,{game:plan.game,cases:available()});return;}
+    if(req.method!=="POST"||req.url!=="/select"||chosen||busy){reply(409,{error:"No available selection"});return;}
+    busy=true;
+    try {
+      let raw="";for await(const chunk of req){raw+=chunk.toString("utf8");assert(raw.length<=256,"Selection too large");}
+      const body=JSON.parse(raw);
+      assert(body&&Object.keys(body).length===1&&qualificationCases.includes(body.condition),"Unknown case");
+      assert(available().some(x=>x.condition===body.condition&&x.available),"Selected actuator is unavailable");
+      const next=await prepare(body.condition);
+      chosen=true;reply(200,{launchUrl:next.launchUrl});
+      finish.resolve(next);
+    } catch{reply(422,{error:"Cannot prepare selected case. Check actuator and engine readiness."});}
+    finally{busy=false;}
+  });
+  await new Promise((resolve,reject)=>{server.once("error",reject);server.listen(0,"127.0.0.1",resolve);});
+  const timer=setTimeout(()=>finish.reject(Error("No case selected before the deadline.")),timeoutMs);
+  completed.finally(()=>{clearTimeout(timer);server.close();}).catch(()=>{});
+  const target=new URL(plan.url);target.hash="picker="+server.address().port+"."+token;
+  return {launchUrl:target.href,completed,close:()=>finish.reject(Error("Selection cancelled"))};
+}
+
+// Use an explicitly selected research tab only. Apple Events supplies the URL
+// as an argument rather than interpolating browser-controlled data into code.
+function openNativeResearch(plan, launchUrl) {
+  if (!plan.reuseTab) {
+    execFileSync("open", ["-a", "Google Chrome", launchUrl]);
+    return;
+  }
+  const script = `on run argv
+    set wantedId to item 1 of argv
+    set wantedPrefix to item 2 of argv
+    set destinationUrl to item 3 of argv
+    tell application "Google Chrome"
+      repeat with w in windows
+        repeat with t in tabs of w
+          if (id of t as text) is wantedId then
+            if URL of t starts with wantedPrefix then
+              set index of w to 1
+              activate
+              set URL of t to destinationUrl
+              return "reused"
+            else
+              error "Selected tab is not a Pixelated research tab"
+            end if
+          end if
+        end repeat
+      end repeat
+    end tell
+    error "Selected research tab no longer exists"
+  end run`;
+  const result = execFileSync("osascript", ["-e", script, plan.reuseTab, plan.origin + "/research/", launchUrl],
+    {encoding:"utf8",timeout:20000}).trim();
+  assert.equal(result,"reused","Unable to reuse selected research tab");
+}
+
+async function prepareNativeRun(plan, outputRoot=path.join(repo,"local","acquisitions")) {
+  await fs.mkdir(outputRoot,{recursive:true,mode:0o700});
+  const output=path.join(outputRoot,"native-"+new Date().toISOString().replace(/[:.]/g,"-")+"-"+randomBytes(4).toString("hex"));
+  const host=plan.runs[0].condition===hostCondition?verifyHostRuntime():undefined;
+  const capture=plan.runs[0].condition===captureCondition?verifyCaptureRuntime():undefined;
+  const mode=plan.runs[0].relayMode;
+  const relay=mode?await launchNativeRelay(mode):undefined;
+  let session;
+  try {
+    session=await serveNativeAcquisition(plan,output,{relay,host,capture,...(relay||host||capture?{timeoutMs:240000}:{})});
+    return {...session,output,relay,close:()=>{session.close();relay?.close();}};
+  } catch(error){relay?.close();throw error;}
+}
+async function awaitNativeRun(session) {
+  try {console.log("Waiting for the native browser to capture and save. Output: "+path.relative(repo,session.output));console.log(JSON.stringify(await session.completed));}
+  catch(error){
+    if(session.relay){const proof=await session.relay.witness().catch(()=>null);await fs.writeFile(path.join(session.output,"relay-failure.json"),JSON.stringify({message:error.message,proof},null,2),{flag:"wx",mode:0o600});}
+    throw error;
+  }finally{session.relay?.close();}
+}
+
+// Desktop owns this single lease. The browser supplies only a known case and game.
+let desktopResearchActive = false;
+export function desktopResearchRuntime(condition) {
+  assert(qualificationCases.includes(condition), "Unknown case");
+  assert(!desktopResearchActive, "A research acquisition is already active");
+  const state=hostEngineStatus();
+  assert(!state.activeSessionId&&!state.retroarchRunning&&!state.cameraRunning,"Engine is busy");
+  const available=selectorOptions().find(option=>option.condition===condition);
+  if (available?.available) {
+    try {
+      execFileSync(docker,["exec","pixelated-node","grep","-Fq","RESEARCH_TELEMETRY_SAMPLE_INTERVAL_MS = 950","/app/dist/src/telemetry/researchTelemetrySnapshot.js"],{timeout:5000});
+      return {ready:true};
+    } catch { /* switch to the corrected sampler before qualification */ }
+  }
+  const image=condition===hostCondition?hostImage:condition===captureCondition?captureImage:"pixelated-engine:research-cadence-20261224";
+  // Never start a pull or substitute an arbitrary image from browser input.
+  const id=execFileSync(docker,["image","inspect","--format","{{.Id}}",image],{encoding:"utf8",timeout:5000}).trim();
+  assert(/^sha256:[a-f0-9]{64}$/.test(id),"Verified research image missing");
+  return {ready:false,image};
+}
+
+export async function startDesktopResearch({ game, condition, outputRoot, repeat=1 }) {
+  assert(!desktopResearchActive, "A research acquisition is already active");
+  assert(qualificationCases.includes(condition), "Unknown case");
+  desktopResearchActive = true;
+  try {
+    const available = selectorOptions().find(option => option.condition === condition);
+    assert(available?.available, available?.reason || "Selected actuator unavailable");
+    const catalog = { schema_version:"condition-catalog-v1", conditions:qualificationCases.map(id=>({id})) };
+    const plan=nativePlan(["--game",game,"--case",condition,"--repeat",String(repeat),"--qualify","--execute","--url","http://127.0.0.1:5173"],catalog);
+    const session=await prepareNativeRun(plan,outputRoot);
+    void awaitNativeRun(session).catch(error=>console.error("Research acquisition stopped:",error.message)).finally(()=>{desktopResearchActive=false;});
+    return {launchUrl:session.launchUrl};
+  } catch(error) {
+    desktopResearchActive=false;
+    throw error;
+  }
+}
+
+// Engineering-only background browser. Each attempt still uses the native
+// receiver, same measurements and physical witness; a separate login profile
+// must previously be prepared through the legitimate sign-in and pairing UI.
+export async function prepareBackgroundResearch({game,condition,outputRoot,repeat=1,profile=defaultResearchChromeProfile(),createPairingTicket}) {
+  assert(!desktopResearchActive,"A research acquisition is already active");
+  desktopResearchActive=true;
+  let session, browser;
+  try {
+    const available=selectorOptions().find(option=>option.condition===condition);
+    assert(available?.available,available?.reason||"Actuator unavailable");
+    execFileSync(docker,["exec","pixelated-node","grep","-Fq","RESEARCH_TELEMETRY_SAMPLE_INTERVAL_MS = 950","/app/dist/src/telemetry/researchTelemetrySnapshot.js"],{timeout:5000});
+    const catalog={schema_version:"condition-catalog-v1",conditions:qualificationCases.map(id=>({id}))};
+    const plan=nativePlan(["--game",game,"--case",condition,"--repeat",String(repeat),"--qualify","--execute","--url","http://127.0.0.1:5173"],catalog);
+    assert((await fs.stat(profile)).isDirectory(),"Complete the one-time research Chrome setup first");
+    session=await prepareNativeRun(plan,outputRoot);
+    const target=new URL(session.launchUrl);
+    if(createPairingTicket){
+      target.searchParams.set("companionUrl","http://127.0.0.1:8091");
+      target.searchParams.set("launchTicket",createPairingTicket());
+    }
+    browser=await launchResearchChrome({profile,url:target.href,headless:true});
+    const completed=(async()=>{
+      try {
+        await Promise.race([awaitNativeRun(session),browser.exited.then(()=>{throw Error("Research browser closed before acquisition finished");})]);
+        return {output:session.output};
+      } catch(error) {
+        // Close the browser first. Only release an engine session whose ID was
+        // reported by this run and still matches the active engine. Never stop
+        // an unrelated manually launched game. Keep the credential in Docker.
+        session.close();await browser.close();
+        try {
+          const active=hostEngineStatus().activeSessionId;
+          if(active&&session.ownedSessions.has(active)) {
+            const script=`const expected=process.argv[1];const headers={"x-engine-token":process.env.PIXELATED_ENGINE_TOKEN};const health=await fetch("http://127.0.0.1:8080/health",{headers}).then(r=>r.json());if(health.checks?.runtime?.activeSessionId===expected){const r=await fetch("http://127.0.0.1:8080/session/stop-active",{headers,method:"POST"});if(!r.ok)throw Error("Release rejected")}`;
+            execFileSync(docker,["exec","pixelated-node","node","--input-type=module","-e",script,active],{timeout:10000});
+          }
+        }catch{console.error("Failed research session release could not be verified.");}
+        throw error;
+      } finally {session.close();await browser.close();desktopResearchActive=false;}
+    })();
+    return {completed,output:session.output,cancel:()=>session.close()};
+  } catch (error) {session?.close();if(browser)await browser.close();desktopResearchActive=false;throw error;}
+}
+export async function startBackgroundResearch(options) {
+  return (await prepareBackgroundResearch(options)).completed;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   try {
-    if (process.argv.includes("--help")) console.log("Usage: npm run research:native -- --game <id> (--case <id> | --cases <id,id,...> | --sweep) [--repeat 1–8] [--url <origin>] [--qualify] [--execute]. Default: plan only. Choose an output directory once in the native setup.");
+    if (process.argv.includes("--help")) console.log("Usage: npm run research:native -- --game <id> (--case <id> | --cases <id,id,...> | --sweep | --choose) [--repeat 1–8] [--url <origin>] [--reuse-tab <Chrome tab ID>] [--qualify] [--execute]. Default: plan only. Choose an output directory once in the native setup.");
     else {
-      const plan = nativePlan(process.argv.slice(2), JSON.parse(await fs.readFile(defaultCatalog, "utf8")));
-      console.log(JSON.stringify(plan, null, 2));
+      const catalog=JSON.parse(await fs.readFile(defaultCatalog,"utf8"));
+      const plan=nativePlan(process.argv.slice(2),catalog);
+      console.log(JSON.stringify(plan,null,2));
       if (plan.execute) {
-        assert(process.platform === "darwin", "Native launcher currently supports macOS");
-        const output = path.join(repo, "local", "acquisitions", "native-" + new Date().toISOString().replace(/[:.]/g,"-") + "-" + randomBytes(4).toString("hex"));
-        const session = await serveNativeAcquisition(plan, output);
-        try {
-          execFileSync("open", ["-a", "Google Chrome", session.launchUrl]);
-          console.log("Waiting for the native browser to capture and save. Output: " + path.relative(repo, output));
-          console.log(JSON.stringify(await session.completed));
-        } catch (error) { session.close(); throw error; }
+        assert(process.platform==="darwin","Native launcher currently supports macOS");
+        if(plan.selectorOnly){
+          const picker=await serveNativeCasePicker(plan,{prepare:condition=>prepareNativeRun(nativePlan(["--game",plan.game,"--case",condition,"--qualify","--execute","--url",plan.origin],catalog))});
+          try{openNativeResearch(plan,picker.launchUrl);console.log("Waiting for one case selection in the research setup.");const session=await picker.completed;await awaitNativeRun(session);}
+          catch(error){picker.close();throw error;}
+        }else{
+          const session=await prepareNativeRun(plan);
+          try{openNativeResearch(plan,session.launchUrl);await awaitNativeRun(session);}
+          catch(error){session.close();throw error;}
+        }
       }
     }
   } catch (error) { console.error(error.message); process.exitCode = 1; }

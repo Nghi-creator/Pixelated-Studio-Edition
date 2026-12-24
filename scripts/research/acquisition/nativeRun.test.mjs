@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createResearchRunBundleTar } from "../../../apps/web/src/features/player/research/researchRunBundle.ts";
-import { nativePlan, serveNativeAcquisition } from "./nativeRun.mjs";
+import { nativePlan, serveNativeAcquisition, verifyHostPublicationWindows, verifyCaptureDelayWindows, serveNativeCasePicker } from "./nativeRun.mjs";
 const catalog = { schema_version: "condition-catalog-v1", conditions: [{id:"normal_playback"},{id:"fixed_relay_delay"},{id:"client_delay_before_draw"}] };
 test("one supported case opens native research setup only on explicit execute", () => {
  const plan = nativePlan(["--game","game","--case","normal_playback","--repeat","2"],catalog);
@@ -105,4 +105,100 @@ test("receiver rejects arbitrary payloads and unsafe filenames before writing", 
   await failed;
   assert.deepEqual(await fs.readdir(output),[]);
  } finally { await fs.rm(temp,{recursive:true,force:true}); }
+});
+
+test("fixed relay can only enter a single explicitly requested engineering trial", () => {
+  const args = ["--url","http://127.0.0.1:5173","--game","game","--case","fixed_relay_delay","--qualify","--execute"];
+  assert.throws(()=>nativePlan([...args,"--repeat","2"],catalog));
+  assert.throws(()=>nativePlan(args.filter(arg=>arg!=="--qualify"),catalog));
+  assert.equal(nativePlan(args,catalog).runs[0].relayMode,"fixed_relay_delay");
+});
+
+test("relay setup diagnostics retain only known stages without signaling payloads", async t => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(),"pixelated-signaling-test-"));
+  const output = path.join(temp,"capture");
+  const plan = nativePlan(["--url","http://127.0.0.1:5173","--game","game","--case","fixed_relay_delay","--qualify"],catalog);
+  const session = await serveNativeAcquisition(plan,output,{relay:{mode:"fixed_relay_delay"}});
+  t.after(async()=>{session.close();await session.completed.catch(()=>{});await fs.rm(temp,{recursive:true,force:true});});
+  const [port,token] = new URLSearchParams(new URL(session.launchUrl).hash.slice(1)).get("native").split(".");
+  const post = stage => fetch("http://127.0.0.1:"+port+"/relay-stage",{
+    method:"POST", headers:{Origin:plan.origin, Authorization:"Bearer "+token},
+    body:JSON.stringify({stage,sdp:"unexpected"}),
+  });
+  assert.equal((await post("offer_sent")).status,200);
+  assert.equal((await post("arbitrary")).status,422);
+  const trace = JSON.parse(await fs.readFile(path.join(output,"relay-stages.jsonl"),"utf8"));
+  assert.deepEqual(Object.keys(trace).sort(),["receivedAt","stage"]);
+  assert.equal(trace.stage,"offer_sent");
+});
+
+
+test("explicit Chrome tab reuse is local and rejects invalid identifiers", () => {
+  const args=["--game","game","--case","normal_playback","--reuse-tab","156909327"];
+  assert.equal(nativePlan(args,catalog).reuseTab,"156909327");
+  assert.throws(()=>nativePlan([...args.slice(0,-1),"1; quit"],catalog),/Invalid Chrome research tab ID/);
+});
+
+test("host qualification is local, single-case, explicit and physically witnessed", () => {
+ const hostCatalog={...catalog,conditions:[...catalog.conditions,{id:"host_frame_production_slowdown"}]};
+ const args=["--game","game","--case","host_frame_production_slowdown","--qualify","--execute"];
+ assert.throws(()=>nativePlan(args,hostCatalog),/not yet qualified/);
+ assert.equal(nativePlan([...args,"--url","http://127.0.0.1:5173"],hostCatalog).runs[0].phase,"degraded");
+ assert.throws(()=>nativePlan([...args,"--url","http://127.0.0.1:5173","--repeat","2"],hostCatalog),/not yet qualified/);
+ const start=1798110000000;
+ const witness=(gap,count)=>Array.from({length:count},(_,i)=>
+   [BigInt(start)*1000000n+BigInt(i)*gap,100000000000n+BigInt(i)*gap,i+1].join(",")).join("\n");
+ assert.equal(verifyHostPublicationWindows(witness(33333334n,1801),start).length,6);
+ assert.throws(()=>verifyHostPublicationWindows(witness(16666667n,3601),start),/cadence/);
+ assert.throws(()=>verifyHostPublicationWindows(witness(33333334n,1200),start));
+});
+
+test("capture hold requires a local qualified runtime and measured pre-encode delay", () => {
+ const captureCatalog={...catalog,conditions:[...catalog.conditions,{id:"capture_pre_encode_delay"}]};
+ const args=["--game","game","--case","capture_pre_encode_delay","--qualify","--execute"];
+ assert.throws(()=>nativePlan(args,captureCatalog),/not yet qualified/);
+ assert.equal(nativePlan([...args,"--url","http://127.0.0.1:5173"],captureCatalog).runs[0].phase,"degraded");
+ assert.throws(()=>nativePlan([...args,"--url","http://127.0.0.1:5173","--repeat","2"],captureCatalog),/not yet qualified/);
+ const start=1798110000000;
+ const witness=(hold,flag)=>Array.from({length:3601},(_,i)=>
+   [BigInt(start)*1000000n+BigInt(i)*16666667n,hold,BigInt(i)*16666667n,flag].join(",")).join("\n");
+ assert.equal(verifyCaptureDelayWindows(witness(81.5,0),start).length,6);
+ assert.throws(()=>verifyCaptureDelayWindows(witness(79,0),start),/hold/);
+ assert.throws(()=>verifyCaptureDelayWindows(witness(81,1),start),/failure/);
+});
+
+test("authenticated local case selector chooses only a ready known actuator", async () => {
+ const ids=["normal_playback","client_delay_before_draw","fixed_relay_delay","variable_path_delay","sender_queue_buildup","host_frame_production_slowdown","capture_pre_encode_delay"];
+ const all={schema_version:"condition-catalog-v1",conditions:ids.map(id=>({id}))};
+ const plan=nativePlan(["--game","game","--url","http://127.0.0.1:5173","--choose","--execute"],all);
+ assert.equal(plan.selectorOnly,true);
+ assert.throws(()=>nativePlan(["--game","game","--choose","--execute"],all),/local/);
+ const selections=[];
+ const picker=await serveNativeCasePicker(plan,{timeoutMs:5000,available:()=>ids.map(condition=>({condition,available:condition==="client_delay_before_draw",reason:"test"})),
+   prepare:async condition=>{selections.push(condition);return {launchUrl:plan.url+"#native=12345."+"a".repeat(64)};}});
+ const [port,token]=new URLSearchParams(new URL(picker.launchUrl).hash.slice(1)).get("picker").split(".");
+ const url="http://127.0.0.1:"+port,headers={Origin:plan.origin,Authorization:"Bearer "+token,"Content-Type":"application/json"};
+ try{
+   assert.equal((await fetch(url+"/cases",{headers:{...headers,Origin:"https://outside.invalid"}})).status,403);
+   assert.equal((await fetch(url+"/cases",{headers:{...headers,Authorization:"Bearer bad"}})).status,401);
+   const list=await (await fetch(url+"/cases",{headers})).json();assert.equal(list.cases.length,7);
+   for(const body of [{condition:"capture_pre_encode_delay"},{condition:"arbitrary"},{condition:"client_delay_before_draw",command:"bad"}]){
+     assert.equal((await fetch(url+"/select",{method:"POST",headers,body:JSON.stringify(body)})).status,422);
+   }
+   assert.deepEqual(selections,[]);
+   const response=await fetch(url+"/select",{method:"POST",headers,body:JSON.stringify({condition:"client_delay_before_draw"})});
+   assert.equal(response.status,200); assert.equal((await response.json()).launchUrl,(await picker.completed).launchUrl);
+   assert.deepEqual(selections,["client_delay_before_draw"]);
+ }finally{picker.close();}
+});
+
+
+test("browser progress records allowlisted milestones and the owned session, not arbitrary payload",async t=>{
+  const temp=await fs.mkdtemp(path.join(os.tmpdir(),"pixelated-browser-progress-"));const output=path.join(temp,"capture");
+  const plan=nativePlan(["--url","http://127.0.0.1:5173","--game","game","--case","normal_playback","--qualify"],catalog);
+  const session=await serveNativeAcquisition(plan,output);t.after(async()=>{session.close();await session.completed.catch(()=>{});await fs.rm(temp,{recursive:true,force:true});});
+  const [port,token]=new URLSearchParams(new URL(session.launchUrl).hash.slice(1)).get("native").split(".");
+  const post=(stage,authorization=token)=>fetch("http://127.0.0.1:"+port+"/stage",{method:"POST",headers:{Origin:plan.origin,Authorization:"Bearer "+authorization},body:JSON.stringify({stage,runId:"run-1",sessionId:"session-1",ignored:"secret"})});
+  assert.equal((await post("backend_session_created","wrong")).status,401);assert.equal((await post("arbitrary")).status,422);assert.equal((await post("backend_session_created")).status,200);assert.equal((await post("backend_session_created")).status,200);assert.deepEqual([...session.ownedSessions],["session-1"]);
+  const trace=JSON.parse(await fs.readFile(path.join(output,"browser-stages.jsonl"),"utf8"));assert.deepEqual(Object.keys(trace).sort(),["receivedAt","runId","sessionId","stage"]);
 });

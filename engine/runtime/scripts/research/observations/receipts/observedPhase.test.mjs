@@ -21,8 +21,13 @@ test('default baseline export remains byte-identical to the source-local handoff
     sampleSequence:i+1,sampleIntervalMs:2000,capturedAt:new Date(start+seconds*1000).toISOString(),
     encoder:{...input.raw_observation.engine_snapshots[0].encoder,framesInTotal:(100+seconds)*30,framesOutTotal:(100+seconds)*30,updatedAt:new Date(start+seconds*1000).toISOString()}}));
   const result=await exportRawObservation(runtime,input,pairedPlan);
+  // The legacy observation has no packet continuity evidence; the new CSV
+  // columns must still be present and empty, never fabricated.
+  const [header,...samples]=members(result.archive)['stream-telemetry.csv'].trimEnd().split('\n');
+  assert(header.endsWith(',packets_received_total,packet_loss_stream_id'));
+  assert(samples.length>0&&samples.every(row=>row.endsWith(',,')));
   assert.equal(createHash('sha256').update(result.archive).digest('hex'),
-    '1a64ae7df3c18deb2be676d821001960e450b73b3982bf4d77830cd193110f33');
+    'c86f47b1f1935535a15d0f03e84fe2c7ba586a065e079159d7f90b70c7280ed3');
 });
 test('three declared phases preserve observed settings, context and exact phase evidence',async()=>{
   const contexts=[];

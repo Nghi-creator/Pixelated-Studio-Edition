@@ -49,6 +49,7 @@ export function useWebRTCSessionLifecycle(params: UseWebRTCSessionLifecycleParam
     if (!gameId) return;
 
     const optionsSnapshot = {
+      researchRelay: options.researchRelay,
       displayName: options.displayName,
       mode: options.mode,
       onResearchEvent,
@@ -86,7 +87,7 @@ export function useWebRTCSessionLifecycle(params: UseWebRTCSessionLifecycleParam
       return;
     }
 
-    const socket = createEngineSocket(engineToken);
+    const socket = createEngineSocket(engineToken, Boolean(options.researchRelay));
     socketRef.current = socket;
     const lifecycleParams: UseWebRTCSessionLifecycleParams = {
       cleanupRef,
@@ -175,6 +176,7 @@ export function useWebRTCSessionLifecycle(params: UseWebRTCSessionLifecycleParam
     localParticipantRef,
     metricsDisabledRef,
     onResearchEvent,
+    options.researchRelay,
     options.privateHealthyHandler,
     options.displayName,
     options.videoElementRef,

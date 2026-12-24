@@ -3,6 +3,7 @@ import { Loader2 } from "lucide-react";
 import { Navigate, Outlet, useLocation } from "react-router";
 import { useEngineConnectionStatus } from "../../hooks/engine/useEngineConnectionStatus";
 
+import { isPreparingResearchCase } from "../research-mode/run/nativeResearchDestination";
 import { shouldRetainResearchPlayer } from "../../lib/engine/engineConnectionMonitorPolicy";
 
 export function RequireEngineConnection() {
@@ -24,6 +25,10 @@ export function RequireEngineConnection() {
   if (shouldRetainResearchPlayer(connectionStatus, nextAdmission, location.key, location.pathname)) {
     return <Outlet />;
   }
+
+  // A bounded, explicit Start request may need to restart the idle engine.
+  // Keep this already-admitted setup mounted, but never on rejected/unpaired credentials.
+  if ((connectionStatus === "checking" || connectionStatus === "offline") && isPreparingResearchCase(location.pathname)) return <Outlet />;
 
   if (connectionStatus === "checking") {
     return (

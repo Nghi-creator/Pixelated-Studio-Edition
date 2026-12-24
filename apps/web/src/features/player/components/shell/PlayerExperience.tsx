@@ -1,4 +1,4 @@
-import { startPresentationHold } from "../../research/researchPresentationHold";
+import { startPresentationHold } from "../../../../../../../research/cases/client-delay/presentationHold";
 import type {PrivateHealthyHandler} from "../../../../lib/webrtc/transport/privateHealthySocket";
 import type { HealthyRecorderCallbacks } from "../../research/healthyRecorderCallbacks";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
@@ -29,7 +29,7 @@ import { usePlayerResearchSession } from "../../hooks/research/usePlayerResearch
 import { useResearchRunState } from "../../hooks/research/useResearchRunState";
 import { useWebRTC } from "../../hooks/webrtc/useWebRTC";
 import { createResearchRunId } from "../../research/researchRunMetadata";
-import { cancelAutomaticResearchSequence } from "../../../research-mode/run/automaticResearchExport";
+import { cancelAutomaticResearchSequence, getAutomaticResearchExport } from "../../../research-mode/run/automaticResearchExport";
 import { getResearchPlayerDestination } from "../../../research-mode/navigation/researchRoutes";
 import { getPlayerExperiencePolicy } from "../../../research-mode/navigation/playerExperience";
 import { PlayerControls } from "./PlayerControls";
@@ -126,6 +126,8 @@ export function PlayerExperience({
   });
   const { recordEvent: recordResearchEvent, setSessionId: setResearchSessionId } =
     researchState;
+  const destination = experience === "research" && researchConfig ? getAutomaticResearchExport(researchConfig.runId) : null;
+  const researchRelay = destination && "relay" in destination ? destination.relay : undefined;
   const {
     inputCapabilities,
     lobbyState,
@@ -143,6 +145,7 @@ export function PlayerExperience({
     stop,
     telemetry,
   } = useWebRTC(id || "", streamProfile, {
+    researchRelay,
     privateHealthyHandler,
     formalResearchCadence: experience === "research" && !waitForHealthyRecorder && !healthyRecorder && researchConfig?.recordingDurationMs === 60_000 && researchConfig.warmupDurationMs === 15_000,
     displayName,
@@ -206,7 +209,7 @@ export function PlayerExperience({
     waitForHealthyRecorder,
     healthyRecorder,
     experience,
-    firstFrameObserved: visibleFrameGameId === id && (presentationHoldMs === undefined || presentationReady),
+    firstFrameObserved: (!researchRelay || researchRelay.ready()) && visibleFrameGameId === id && (presentationHoldMs === undefined || presentationReady),
     getPresentationWitness: presentationHoldMs === undefined ? undefined : getPresentationWitness,
     gameId: id,
     gameTitle,

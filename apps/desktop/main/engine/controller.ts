@@ -168,9 +168,32 @@ async function requestEngineRuntimeSwitch(
   });
 }
 
+const researchImageAllowlist = new Set(["pixelated-engine:research-cadence-20261224","pixelated-research:host-frame-production","pixelated-research:capture-pre-encode"]);
+let researchSwitchPending = false;
+async function requestResearchImageSwitch(event:IpcMainEvent,image:string) {
+  if (!researchImageAllowlist.has(image) || state.activeCompanion?.exposureMode!=="local") throw Error("Invalid research runtime");
+  if (researchSwitchPending || state.startupInProgress || state.recoveryInProgress) throw Error("Engine preparation is already in progress");
+  researchSwitchPending=true;
+  try {
+    const health=await getEngineHealth();
+    if (health.checks?.runtime?.activeSessionId!==null) throw Error("Engine is not confirmed idle");
+    const {clients}=await listEngineClients();
+    if(clients.some(client=>client.sessionId&&client.socketCount>0))throw Error("An active session prevents research runtime switch");
+    const result=await state.dependencies.execFileCommand("docker",["image","inspect","--format","{{.Id}}",image],{env:state.dependencies.getSafeEnv(),timeout:5000});
+    if(!/^sha256:[a-f0-9]{64}$/.test(result.stdout.trim()))throw Error("Research image missing");
+    // Finish the 202 response before restarting the companion. Pairing token and
+    // security state survive. No running game is intentionally stopped.
+    setTimeout(()=>{
+      try {startEngine(event,{exposureMode:"local",preserveEngineToken:true,preserveCompanionSecurity:true,runtimeKind:"libretro",skipImagePreparation:true},image);}
+      finally {researchSwitchPending=false;}
+    },100);
+  }catch(error){researchSwitchPending=false;throw error;}
+}
+
 export function startEngine(
   event: IpcMainEvent,
   options: StartEngineOptions = {},
+  researchImage?: string,
 ) {
   if (state.startupInProgress || state.recoveryInProgress) {
     event.reply("server-log", "Engine initialization is already in progress.");
@@ -178,6 +201,10 @@ export function startEngine(
   }
 
   const launchContext = createEngineLaunchContext(options);
+  if(researchImage){
+    if(!researchImageAllowlist.has(researchImage))throw Error("Invalid research image");
+    launchContext.runtimeConfig={...launchContext.runtimeConfig,engineImage:researchImage};
+  }
   if (!isSafeDockerImageRef(launchContext.runtimeConfig.engineImage)) {
     rejectInvalidImage(event);
     return;
@@ -209,6 +236,7 @@ export function startEngine(
       event,
       launchContext,
       onRuntimeSwitch: requestEngineRuntimeSwitch,
+      onResearchImageSwitch: requestResearchImageSwitch,
       safeEnv,
       skipImagePreparation: options.skipImagePreparation === true,
       state,

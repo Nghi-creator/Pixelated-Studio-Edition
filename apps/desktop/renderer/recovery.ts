@@ -37,7 +37,7 @@
     getExposureMode: () => ExposureMode;
     guideButton: HTMLButtonElement;
     guidance: HTMLElement;
-    initializeEngine: () => void;
+    initializeEngine: (retry?: boolean) => void;
     logs: RecoveryLogController;
     openDockerResource: (
       resource: "guide" | "install",
@@ -91,6 +91,26 @@
     let imageRecovery: EngineImageRecoveryPayload | null = null;
     let dockerRecoveryPending = false;
     let imageBuildPending = false;
+    let retryStartedAt: number | null = null;
+    const RETRY_MIN_VISIBLE_MS = 600;
+    function setRetryPending(pending: boolean) {
+      retryStartedAt = pending ? Date.now() : null;
+      retryButton.setAttribute("aria-busy", String(pending));
+      retryButton.querySelector("svg")?.classList.toggle("invisible", !pending);
+      retryButton.disabled = pending || dockerRecoveryPending || imageBuildPending;
+      startButton.disabled = pending;
+      buildImageButton.disabled = pending;
+      downloadButton.disabled = pending;
+      guideButton.disabled = pending;
+      copyDiagnosticsButton.disabled = pending;
+    }
+    // Keep the existing panel mounted until the first check result has had
+    // a chance to present a stable spinner, even if the subprocess exits at once.
+    function afterRetryMinimum(action: () => void) {
+      const delay = retryStartedAt === null ? 0 : Math.max(0, RETRY_MIN_VISIBLE_MS - (Date.now() - retryStartedAt));
+      if (delay > 0) window.setTimeout(action, delay);
+      else action();
+    }
 
     function setDockerRecoveryPending(pending: boolean) {
       dockerRecoveryPending = pending;
@@ -116,6 +136,7 @@
       visible: boolean,
       diagnostic: DockerDiagnosticPayload | null = null,
     ) {
+      setRetryPending(false);
       dockerDiagnostic = visible ? diagnostic : null;
       imageRecovery = null;
       panel.classList.toggle("hidden", !visible);
@@ -143,6 +164,7 @@
       visible: boolean,
       payload: EngineImageRecoveryPayload | null = null,
     ) {
+      setRetryPending(false);
       imageRecovery = visible ? payload : null;
       dockerDiagnostic = null;
       panel.classList.toggle("hidden", !visible);
@@ -189,7 +211,11 @@
       }
     }
 
-    retryButton.addEventListener("click", initializeEngine);
+    retryButton.addEventListener("click", () => {
+      if (retryStartedAt !== null || dockerRecoveryPending || imageBuildPending) return;
+      setRetryPending(true);
+      initializeEngine(true);
+    });
 
     startButton.addEventListener("click", () => {
       if (dockerRecoveryPending) {
@@ -238,6 +264,8 @@
     });
 
     return {
+      afterRetryMinimum,
+      isRetryPending: () => retryStartedAt !== null,
       setDockerRecoveryPending,
       setDockerRecoveryVisible,
       setImageBuildPending,

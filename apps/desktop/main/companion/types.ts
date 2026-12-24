@@ -23,10 +23,15 @@ export type RuntimeSwitchHandler = (
   runtimeKind: RuntimeKind,
 ) => Promise<RuntimeSwitchResult> | RuntimeSwitchResult;
 
+export type ResearchMode = "visible"|"background";
+export type ResearchStatus = {state:"running"|"saved"|"failed";folder?:string};
+export type ResearchStartHandler = ((request: {game:string;condition:string;mode:ResearchMode;repeat:number}) => Promise<{launchUrl:string}|{preparing:true}|{backgroundRunId:string}>) & {status?:(id:string)=>ResearchStatus|undefined};
+
 export type CompanionRequestOptions = {
   engineToken: string;
   launchAllowedOrigins: string[];
   onRuntimeSwitch?: RuntimeSwitchHandler;
+  onResearchStart?: ResearchStartHandler;
 };
 
 export type CompanionServerOptions = CompanionRequestOptions & {

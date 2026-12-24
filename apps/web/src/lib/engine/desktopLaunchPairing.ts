@@ -102,6 +102,7 @@ export async function pairFromDesktopLaunchUrl(
   }
 
   setConnectionStatus("checking");
+  // Every desktop launch must redeem its one-use ticket before pairing.
   try {
     let response: Response | null = null;
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -168,7 +169,6 @@ export async function pairFromDesktopLaunchUrl(
         setConnectionStatus("offline");
         console.warn("Desktop launch client presence ping failed.", error);
       });
-    replaceState(scrubDesktopLaunchParams(url));
 
     try {
       await pairLocalEngine(companionUrl);
@@ -178,6 +178,7 @@ export async function pairFromDesktopLaunchUrl(
         error,
       );
     }
+    replaceState(scrubDesktopLaunchParams(url));
     return true;
   } catch (error) {
     console.error(

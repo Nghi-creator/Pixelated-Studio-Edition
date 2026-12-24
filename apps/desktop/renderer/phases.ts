@@ -106,7 +106,7 @@
   function getPhaseClasses(status: PhaseVisualStatus) {
     if (status === "done") {
       return {
-        dot: "bg-green-400",
+
         item: "border-green-500/30 bg-green-500/5",
         label: "text-green-200",
         meta: "text-green-300/70",
@@ -115,7 +115,7 @@
 
     if (status === "active") {
       return {
-        dot: "bg-synth-primary animate-pulse",
+
         item: "border-synth-primary/50 bg-synth-primary/10",
         label: "text-white",
         meta: "text-synth-secondary",
@@ -124,7 +124,7 @@
 
     if (status === "failed") {
       return {
-        dot: "bg-red-500",
+
         item: "border-red-500/70 bg-red-500/20",
         label: "text-red-100",
         meta: "text-red-200",
@@ -132,7 +132,7 @@
     }
 
     return {
-      dot: "bg-gray-600",
+
       item: "border-synth-border bg-synth-bg/40",
       label: "text-gray-400",
       meta: "text-gray-500",
@@ -196,12 +196,9 @@
         const phaseStatus = getPhaseStatus(phase.id, activePhase, state.status);
         const classes = getPhaseClasses(phaseStatus);
         const item = document.createElement("div");
-        item.className = `flex min-h-0 items-center gap-4 rounded-lg border px-4 py-3 ${classes.item}`;
+        item.className = `flex min-h-0 items-center rounded-lg border px-4 py-3 ${classes.item}`;
         item.style.minWidth = "0";
         item.style.overflow = "hidden";
-
-        const dot = document.createElement("span");
-        dot.className = `h-3 w-3 shrink-0 rounded-full ${classes.dot}`;
 
         const content = document.createElement("div");
         content.className = "min-w-0 flex-1";
@@ -231,7 +228,6 @@
 
         content.appendChild(label);
         content.appendChild(detail);
-        item.appendChild(dot);
         item.appendChild(content);
         phaseList.appendChild(item);
       });

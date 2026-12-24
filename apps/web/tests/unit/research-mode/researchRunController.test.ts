@@ -6,6 +6,7 @@ import {
   getResearchCompletionInvalidReason,
   getResearchRecordingDurationMs,
   getResearchRunRemainingMs,
+  researchVisibilityInvalidReason,
   researchRunControllerReducer,
 } from "../../../src/features/research-mode/run/researchRunController.ts";
 
@@ -154,4 +155,12 @@ test("research run controller countdown and terminal state", () => {
     }),
     state,
   );
+});
+
+ test("formal recordings reject a hidden player without changing visible or manual capture rules", () => {
+  assert.match(researchVisibilityInvalidReason("recording","hidden",true) || "", /hidden during the controlled run/);
+  assert.match(researchVisibilityInvalidReason("warming_up","hidden",true) || "", /hidden during the controlled run/);
+  assert.equal(researchVisibilityInvalidReason("recording","visible",true),null);
+  assert.equal(researchVisibilityInvalidReason("recording","hidden",false),null);
+  assert.equal(researchVisibilityInvalidReason("completed","hidden",true),null);
 });

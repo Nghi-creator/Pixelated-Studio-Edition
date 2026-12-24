@@ -28,7 +28,9 @@ export function getSafeEnv() {
 
   return {
     ...process.env,
-    PATH: `${process.env.PATH}:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin`,
+    PATH: [process.env.PATH, "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin",
+      ...(process.platform === "darwin" ? ["/Applications/Docker.app/Contents/Resources/bin"] : [])
+    ].filter(Boolean).join(":"),
   };
 }
 

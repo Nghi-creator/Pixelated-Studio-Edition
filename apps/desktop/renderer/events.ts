@@ -139,7 +139,7 @@
       handleEngineCompanion(payload);
     });
     electronApi.onDockerDiagnostic((_event, payload) => {
-      recovery.setDockerRecoveryVisible(true, payload);
+      recovery.afterRetryMinimum(() => recovery.setDockerRecoveryVisible(true, payload));
       logs.append(
         `<span class="text-red-400">${logs.sanitize(payload.title)}</span>`,
       );
@@ -148,7 +148,7 @@
       );
     });
     electronApi.onEngineImageRecovery((_event, payload) => {
-      recovery.setImageRecoveryVisible(true, payload);
+      recovery.afterRetryMinimum(() => recovery.setImageRecoveryVisible(true, payload));
       logs.append(
         `<span class="text-red-400">${logs.sanitize(payload.title)}</span>`,
       );
@@ -179,7 +179,8 @@
       ) {
         clients.resetActionPending();
       }
-      setLifecycleState(state);
+      if (state.status === "starting" && state.phase === "docker") setLifecycleState(state);
+      else recovery.afterRetryMinimum(() => setLifecycleState(state));
     });
     electronApi.onServerLog((_event, message) => {
       logs.append(
@@ -187,7 +188,7 @@
       );
     });
     electronApi.onEngineStopped(() => {
-      powerButton.disabled = false;
+      recovery.afterRetryMinimum(() => { powerButton.disabled = false; });
     });
   }
 

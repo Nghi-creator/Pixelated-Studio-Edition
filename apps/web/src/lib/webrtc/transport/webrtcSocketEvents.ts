@@ -30,6 +30,7 @@ export function bindWebRTCSocketEvents({
   params: UseWebRTCSessionLifecycleParams;
   runtime: WebRTCSessionRuntime;
 }) {
+  const relay = params.options.researchRelay;
   const stopReceiver = () => {
     runtime.receiverObservationGeneration = (runtime.receiverObservationGeneration || 0) + 1;
     runtime.stopReceiverObservation?.();
@@ -59,7 +60,15 @@ export function bindWebRTCSocketEvents({
   runtime.socket.on("webrtc-receiver-unbind", (raw: { peerId?: unknown; bindingId?: unknown } | null) => {
     if (raw?.peerId === config.peerId && raw.bindingId === runtime.receiverBindingId) stopReceiver();
   });
-  runtime.socket.on("disconnect", stopReceiver);
+  runtime.socket.on("disconnect", (reason) => {
+    relay?.stage("socket_disconnected");
+    stopReceiver();
+    if (relay && !runtime.disposed) {
+      const detail = ["ping timeout","transport close","transport error","io server disconnect","io client disconnect"].find(known=>known===reason) ?? "other";
+      params.onResearchEvent?.("engine_error", {source:"relay_signaling",reason:detail});
+      failStream("Research signaling disconnected; capture cannot continue.");
+    }
+  });
 
   runtime.socket.on(
     "webrtc-answer",
@@ -76,12 +85,15 @@ export function bindWebRTCSocketEvents({
         return;
       }
 
+      relay?.stage("answer_received");
       params.onResearchEvent?.("answer_received", {
         peerId: config.peerId,
       });
       runtime.pc
-        .setRemoteDescription(new RTCSessionDescription(answer))
+        .setRemoteDescription(new RTCSessionDescription(params.options.researchRelay
+          ? {...answer, sdp:answer.sdp?.replace(/^a=candidate:.*\r?\n/gm,"")} : answer))
         .catch((err) => {
+          relay?.stage("answer_failed");
           console.error("[WebRTC] Failed to apply answer:", err);
           failStream(
             getErrorMessage(err, STREAM_REMOTE_DESCRIPTION_ERROR_MESSAGE),
@@ -94,6 +106,22 @@ export function bindWebRTCSocketEvents({
     "webrtc-ice-candidate-backend",
     (candidate: RTCIceCandidateInit & { peerId?: string }) => {
       if (candidate.peerId !== config.peerId) return;
+      if (params.options.researchRelay && runtime.pc) {
+        const pc = runtime.pc;
+        relay?.stage("candidate_received");
+        void params.options.researchRelay.route(pc,candidate,ice=>{
+          if (!runtime.disposed && runtime.pc === pc) runtime.socket.emit("webrtc-ice-candidate", {
+            sessionId:params.sessionId, peerId:config.peerId, candidate:ice,
+          });
+        }).catch(() => {
+          if (!runtime.disposed && runtime.pc === pc) {
+            relay?.stage("relay_failed");
+            if (params.options.mode === "host") runtime.socket.emit("stop-session", {sessionId:params.sessionId});
+            failStream("Research relay setup failed.");
+          }
+        });
+        return;
+      }
       runtime.pc?.addIceCandidate(new RTCIceCandidate(candidate)).catch((err) => {
         console.warn("[WebRTC] Failed to add ICE candidate:", err);
       });
@@ -127,6 +155,7 @@ export function bindWebRTCSocketEvents({
   });
 
   runtime.socket.on("connect", () => {
+    relay?.stage("socket_connected");
     void handleWebRTCSocketConnect({ config, failStream, params, runtime });
   });
 
@@ -164,6 +193,7 @@ export function bindWebRTCSocketEvents({
   });
 
   runtime.socket.on("python-ready", async () => {
+    relay?.stage("python_ready");
     params.onResearchEvent?.("python_ready");
     if (runtime.bootReadyTimeoutId !== null) {
       window.clearTimeout(runtime.bootReadyTimeoutId);
@@ -198,10 +228,12 @@ export function bindWebRTCSocketEvents({
           config.peerId,
           (sdp) => { runtime.offeredSdp = sdp; },
         );
+        relay?.stage("offer_sent");
         params.onResearchEvent?.("offer_sent", {
           peerId: config.peerId,
         });
       } catch (err) {
+        relay?.stage("offer_failed");
         runtime.offerSent = false;
         console.error("[WebRTC] Failed to create stream offer:", err);
         failStream(getErrorMessage(err, STREAM_OFFER_ERROR_MESSAGE));

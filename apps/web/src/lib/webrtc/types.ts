@@ -48,6 +48,7 @@ export type WebRTCResearchEventName =
 
 export type UseWebRTCOptions = {
   privateHealthyHandler?: PrivateHealthyHandler;
+  researchRelay?: import("./transport/researchRelay").ResearchRelay;
   videoElementRef?: { current: HTMLVideoElement | null };
   displayName?: string;
   formalResearchCadence?: boolean;

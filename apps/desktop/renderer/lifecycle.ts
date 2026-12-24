@@ -116,10 +116,12 @@
       phases.render({ status: "stopped", phase: "idle" });
     }
 
-    function initializeEngine() {
-      recovery.setDockerRecoveryVisible(false);
-      recovery.setImageRecoveryVisible(false);
-      logs.clear();
+    function initializeEngine(retry = false) {
+      if (!retry) {
+        recovery.setDockerRecoveryVisible(false);
+        recovery.setImageRecoveryVisible(false);
+        logs.clear();
+      }
       tokenPanel.classList.add("hidden");
       tokenValue.innerText = "";
       exposure.renderUrls([]);
@@ -137,6 +139,9 @@
     }
 
     function setLifecycleState(state: EngineStatePayload) {
+      if (recovery.isRetryPending() && (state.status === "ready" || state.status === "stopped" || (state.status === "starting" && state.phase !== "docker"))) {
+        recovery.setDockerRecoveryVisible(false);
+      }
       const statusLabel = getCompactLifecycleStatus(state);
       phases.render(state);
 
