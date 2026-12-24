@@ -5,24 +5,19 @@ import { createInterface } from "node:readline";
 import net from "node:net";
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
+import { scheduleHealthy } from "../../cases/healthy/schedule.mjs";
+import { scheduleFixed } from "../../cases/fixed-network-delay/schedule.mjs";
+import { scheduleVariable } from "../../cases/variable-network-delay/schedule.mjs";
+import { scheduleSenderQueue } from "../../cases/sender-queue-buildup/schedule.mjs";
 
 const MODES = new Set(["fixed_relay_delay","sender_queue_buildup","variable_path_delay","normal_playback"]);
 export const RELAY_PORT = 49876;
 const MAX_PENDING = 8192;
 export function relaySchedule(mode, arrival, epoch, previousServiceEnd, bytes) {
-  if (mode === "fixed_relay_delay") return { due: arrival + 80, serviceEnd: previousServiceEnd };
-  if (mode === "variable_path_delay") return { due: arrival + 80 + 40 * Math.sin(2 * Math.PI * (arrival - epoch) / 175), serviceEnd: previousServiceEnd };
-  if (mode === "sender_queue_buildup") {
-    // Serialized sender with a periodic service interruption. Unlike the
-    // variable-path case, packets share one queue and wait behind predecessors.
-    const service = bytes * 8 / 40_000;
-    let start = Math.max(arrival, previousServiceEnd);
-    const phase = (start - epoch) % 400;
-    if (phase < 160) start += 160 - phase;
-    else if (phase + service >= 400) start += 560 - phase;
-    return { due: start + service, serviceEnd: start + service };
-  }
-  return { due: arrival, serviceEnd: previousServiceEnd };
+  if (mode === "fixed_relay_delay") return scheduleFixed(arrival, previousServiceEnd);
+  if (mode === "variable_path_delay") return scheduleVariable(arrival, epoch, previousServiceEnd);
+  if (mode === "sender_queue_buildup") return scheduleSenderQueue(arrival, epoch, previousServiceEnd, bytes);
+  return scheduleHealthy(arrival, previousServiceEnd);
 }
 
 export async function startOwnedRelay({ backendAddress, mode, port = RELAY_PORT, bindAddress = "127.0.0.1", now = () => performance.now() }) {

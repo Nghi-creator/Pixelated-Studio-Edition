@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { presentationWitness } from "../../../src/features/player/research/researchPresentationHold.ts";
+import { presentationWitness } from "./presentationHold.ts";
 const start = 100_000;
 const rows = Array.from({length: 600}, (_, i) => ({capturedAtMs:start+100*i,waitedMs:84}));
 test("presentation proof requires real draw submissions across every window", () => {

@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createResearchRunBundleTar } from "../../../apps/web/src/features/player/research/researchRunBundle.ts";
-import { nativePlan, serveNativeAcquisition, verifyHostPublicationWindows, verifyCaptureDelayWindows } from "./nativeRun.mjs";
+import { nativePlan, serveNativeAcquisition, verifyHostPublicationWindows, verifyCaptureDelayWindows, serveNativeCasePicker } from "./nativeRun.mjs";
 const catalog = { schema_version: "condition-catalog-v1", conditions: [{id:"normal_playback"},{id:"fixed_relay_delay"},{id:"client_delay_before_draw"}] };
 test("one supported case opens native research setup only on explicit execute", () => {
  const plan = nativePlan(["--game","game","--case","normal_playback","--repeat","2"],catalog);
@@ -165,4 +165,29 @@ test("capture hold requires a local qualified runtime and measured pre-encode de
  assert.equal(verifyCaptureDelayWindows(witness(81.5,0),start).length,6);
  assert.throws(()=>verifyCaptureDelayWindows(witness(79,0),start),/hold/);
  assert.throws(()=>verifyCaptureDelayWindows(witness(81,1),start),/failure/);
+});
+
+test("authenticated local case selector chooses only a ready known actuator", async () => {
+ const ids=["normal_playback","client_delay_before_draw","fixed_relay_delay","variable_path_delay","sender_queue_buildup","host_frame_production_slowdown","capture_pre_encode_delay"];
+ const all={schema_version:"condition-catalog-v1",conditions:ids.map(id=>({id}))};
+ const plan=nativePlan(["--game","game","--url","http://127.0.0.1:5173","--choose","--execute"],all);
+ assert.equal(plan.selectorOnly,true);
+ assert.throws(()=>nativePlan(["--game","game","--choose","--execute"],all),/local/);
+ const selections=[];
+ const picker=await serveNativeCasePicker(plan,{timeoutMs:5000,available:()=>ids.map(condition=>({condition,available:condition==="client_delay_before_draw",reason:"test"})),
+   prepare:async condition=>{selections.push(condition);return {launchUrl:plan.url+"#native=12345."+"a".repeat(64)};}});
+ const [port,token]=new URLSearchParams(new URL(picker.launchUrl).hash.slice(1)).get("picker").split(".");
+ const url="http://127.0.0.1:"+port,headers={Origin:plan.origin,Authorization:"Bearer "+token,"Content-Type":"application/json"};
+ try{
+   assert.equal((await fetch(url+"/cases",{headers:{...headers,Origin:"https://outside.invalid"}})).status,403);
+   assert.equal((await fetch(url+"/cases",{headers:{...headers,Authorization:"Bearer bad"}})).status,401);
+   const list=await (await fetch(url+"/cases",{headers})).json();assert.equal(list.cases.length,7);
+   for(const body of [{condition:"capture_pre_encode_delay"},{condition:"arbitrary"},{condition:"client_delay_before_draw",command:"bad"}]){
+     assert.equal((await fetch(url+"/select",{method:"POST",headers,body:JSON.stringify(body)})).status,422);
+   }
+   assert.deepEqual(selections,[]);
+   const response=await fetch(url+"/select",{method:"POST",headers,body:JSON.stringify({condition:"client_delay_before_draw"})});
+   assert.equal(response.status,200); assert.equal((await response.json()).launchUrl,(await picker.completed).launchUrl);
+   assert.deepEqual(selections,["client_delay_before_draw"]);
+ }finally{picker.close();}
 });

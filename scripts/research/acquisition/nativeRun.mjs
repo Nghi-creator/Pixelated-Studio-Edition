@@ -6,8 +6,15 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import http from "node:http";
 import { randomBytes, createHash } from "node:crypto";
-import { launchNativeRelay } from "./nativeRelaySidecar.mjs";
-import { verifyRelayWindows } from "./nativeRelay.mjs";
+import { launchNativeRelay } from "../../../research/shared/relay/nativeRelaySidecar.mjs";
+import { verifyRelayWindows } from "../../../research/shared/relay/nativeRelay.mjs";
+import { verifyHostPublicationWindows } from "../../../research/cases/host-frame-production/verifyPublication.mjs";
+import { verifyCaptureDelayWindows } from "../../../research/cases/capture-pre-encode/verifyDelay.mjs";
+export { verifyHostPublicationWindows, verifyCaptureDelayWindows };
+import { docker, hostEngineStatus } from "../../../research/shared/runtime/engineStatus.mjs";
+import { hostCondition, hostImage, verifyHostRuntime } from "../../../research/cases/host-frame-production/runtime.mjs";
+import { captureCondition, captureImage, verifyCaptureRuntime } from "../../../research/cases/capture-pre-encode/runtime.mjs";
+import { qualificationCases, caseAdapters } from "../../../research/cases/registry.mjs";
 import { inspectTar } from "./passiveRun.mjs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -61,122 +68,41 @@ function validateNativeArchive(data) {
   throw new Error("Missing native archive terminator");
 }
 
-const docker = "/Applications/Docker.app/Contents/Resources/bin/docker";
-const hostCondition = "host_frame_production_slowdown";
-const hostImage = "pixelated-research:host-frame-production";
-const hostWitnessPath = "/tmp/research-publication.csv";
-const captureCondition = "capture_pre_encode_delay";
-const captureImage = "pixelated-research:capture-pre-encode";
-const captureWitnessPath = "/tmp/research-capture.csv";
-
-// This is evidence from the actual synchronous emulator publication callback,
-// not the browser's measured FPS. Preserve both source clocks and sequence.
-export function verifyHostPublicationWindows(csv, recordingStart) {
-  assert(Number.isFinite(recordingStart), "Missing recording start");
-  const lines = csv.trim().split("\n");
-  assert(lines.length >= 1200 && lines.length <= 6000, "Unexpected publication witness length");
-  const frames = lines.map((line, index) => {
-    const m = /^(\d{19}),(\d{10,20}),(\d{1,4})$/.exec(line);
-    assert(m && Number(m[3]) === index + 1, "Invalid publication witness sequence");
-    return {wall: Number(BigInt(m[1])/1000000n), mono: BigInt(m[2])};
-  });
-  for (let i=1;i<frames.length;i++) {
-    assert(frames[i].wall >= frames[i-1].wall && frames[i].mono > frames[i-1].mono, "Non-monotonic publication witness");
-  }
-  return Array.from({length:6},(_,index)=>{
-    const start = recordingStart + index * 10000;
-    const selected = frames.filter(frame=>frame.wall>=start && frame.wall<start+10000);
-    assert(selected.length>=200 && selected.length<=310, "Host publication cadence outside 20–31 fps envelope");
-    const gaps = selected.slice(1).map((frame,i)=>Number(frame.mono-selected[i].mono)/1e6).sort((a,b)=>a-b);
-    const median = gaps[Math.floor(gaps.length/2)];
-    assert(median>=32 && median<=49 && gaps.at(-1)<=250, "Host cadence witness failed");
-    assert(selected[0].wall-start<=250 && start+10000-selected.at(-1).wall<=250, "Host witness does not span window");
-    return {start,frames:selected.length,medianGapMs:median,minGapMs:gaps[0],maxGapMs:gaps.at(-1)};
-  });
-}
-// The camera records admission time and measured hold for each exact captured
-// frame (identified by PTS). Reject missing/duplicate frames and any fault flag.
-export function verifyCaptureDelayWindows(csv, recordingStart) {
-  assert(Number.isFinite(recordingStart),"Missing recording start");
-  const lines=csv.trim().split("\n");
-  assert(lines.length>=2400 && lines.length<=12000,"Unexpected capture witness length");
-  let lastPts=-1n, previousWall=-1;
-  const frames=lines.map(line=>{
-    const m=/^(\d{19}),(\d+(?:\.\d+)?),(\d{1,20}),([01])$/.exec(line);
-    assert(m && m[4]==="0","Capture actuator reported failure");
-    const wall=Number(BigInt(m[1])/1000000n), holdMs=Number(m[2]), pts=BigInt(m[3]);
-    assert(pts>lastPts && wall>=previousWall && Number.isFinite(holdMs),"Invalid capture timing or frame identity");
-    lastPts=pts;previousWall=wall;
-    return {wall,holdMs};
-  });
-  return Array.from({length:6},(_,index)=>{
-    const start=recordingStart+10000*index;
-    const selected=frames.filter(frame=>frame.wall>=start&&frame.wall<start+10000);
-    assert(selected.length>=400&&selected.length<=700,"Capture witness did not retain normal production cadence");
-    const waits=selected.map(frame=>frame.holdMs).sort((a,b)=>a-b);
-    assert(waits[0]>=80 && waits.at(-1)<=250,"Pre-encode hold not verified");
-    assert(selected[0].wall-start<=250&&start+10000-selected.at(-1).wall<=250,"Capture witness does not span window");
-    return {start,frames:selected.length,minHoldMs:waits[0],medianHoldMs:waits[Math.floor(waits.length/2)],maxHoldMs:waits.at(-1)};
-  });
-}
-
-function hostEngineStatus() {
-  // Authentication stays inside the running container; return only session state.
-  const script = 'fetch("http://127.0.0.1:8080/health",{headers:{"x-engine-token":process.env.PIXELATED_ENGINE_TOKEN}}).then(r=>r.json()).then(d=>{const s=d.checks?.runtime;if(!s)throw Error("Missing runtime");console.log(JSON.stringify({activeSessionId:s.activeSessionId,retroarchRunning:s.retroarchRunning,cameraRunning:s.cameraRunning}))})';
-  return JSON.parse(execFileSync(docker, ["exec","pixelated-node","node","-e",script],{encoding:"utf8",timeout:5000}));
-}
-function verifyHostRuntime() {
+function selectorOptions() {
   const options={encoding:"utf8",timeout:5000};
-  const expected=execFileSync(docker,["image","inspect","--format","{{.Id}}",hostImage],options).trim();
-  const actual=execFileSync(docker,["inspect","--format","{{.Image}}","pixelated-node"],options).trim();
-  assert(/^sha256:[a-f0-9]{64}$/.test(expected) && actual===expected,"Start the dedicated host-publication research image first");
-  execFileSync(docker,["exec","pixelated-node","grep","-aFq",hostWitnessPath,"/cores/mgba_libretro.so"],options);
-  execFileSync(docker,["exec","pixelated-node","grep","-Fq","RESEARCH_TELEMETRY_SAMPLE_INTERVAL_MS = 950","/app/dist/src/telemetry/researchTelemetrySnapshot.js"],options);
-  const state=hostEngineStatus();
-  assert(!state.activeSessionId && !state.retroarchRunning && !state.cameraRunning,"Engine must be idle before host qualification");
-  execFileSync(docker,["exec","pixelated-node","test","!","-e",hostWitnessPath],options);
-  return {
-    async witness(sessionId, start) {
-      const status=hostEngineStatus();
-      assert(status.activeSessionId===sessionId && status.retroarchRunning && status.cameraRunning,"Host witness session mismatch");
-      const csv=execFileSync(docker,["exec","pixelated-node","cat",hostWitnessPath],{...options,maxBuffer:1024*1024});
-      const windows=verifyHostPublicationWindows(csv,start);
-      assert.equal(hostEngineStatus().activeSessionId,sessionId,"Host witness session changed");
-      return {csv,windows,imageId:actual};
+  const unavailable = reason => qualificationCases.map(condition=>({condition,available:false,reason}));
+  try {
+    const state=hostEngineStatus();
+    if (state.activeSessionId||state.retroarchRunning||state.cameraRunning) return unavailable("The engine must be idle.");
+    const actual=execFileSync(docker,["inspect","--format","{{.Image}}","pixelated-node"],options).trim();
+    const matches = tag => {
+      try {return execFileSync(docker,["image","inspect","--format","{{.Id}}",tag],{...options,stdio:["ignore","pipe","ignore"]}).trim()===actual;}
+      catch {return false;}
+    };
+    if (matches(hostImage)) {
+      try {verifyHostRuntime();return qualificationCases.map(condition=>({condition,available:condition===hostCondition,reason:condition===hostCondition?"Isolated host actuator ready.":"Switch to the corresponding research engine first."}));}
+      catch {return qualificationCases.map(condition=>({condition,available:false,reason:condition===hostCondition?"Restart the host research engine for a fresh trial.":"Switch to the corresponding engine first."}));}
     }
-  };
-}
-
-function verifyCaptureRuntime() {
-  const options={encoding:"utf8",timeout:5000};
-  const expected=execFileSync(docker,["image","inspect","--format","{{.Id}}",captureImage],options).trim();
-  const actual=execFileSync(docker,["inspect","--format","{{.Image}}","pixelated-node"],options).trim();
-  assert(/^sha256:[a-f0-9]{64}$/.test(expected)&&actual===expected,"Start the dedicated pre-encode research image first");
-  execFileSync(docker,["exec","pixelated-node","sh","-c",'test -f /cores/mgba_libretro.so && ! grep -aFq "/tmp/research-publication.csv" /cores/mgba_libretro.so && grep -Fq "/tmp/research-capture.csv" /app/camera.py && grep -Fq "RESEARCH_TELEMETRY_SAMPLE_INTERVAL_MS = 950" /app/dist/src/telemetry/researchTelemetrySnapshot.js'],options);
-  const state=hostEngineStatus();
-  assert(!state.activeSessionId&&!state.retroarchRunning&&!state.cameraRunning,"Engine must be idle before capture qualification");
-  execFileSync(docker,["exec","pixelated-node","test","!","-e",captureWitnessPath],options);
-  return {
-    async witness(sessionId,start) {
-      const state=hostEngineStatus();
-      assert(state.activeSessionId===sessionId&&state.retroarchRunning&&state.cameraRunning,"Capture witness session mismatch");
-      const csv=execFileSync(docker,["exec","pixelated-node","cat",captureWitnessPath],{...options,maxBuffer:1024*1024});
-      assert.equal(hostEngineStatus().activeSessionId,sessionId,"Capture witness session changed");
-      return {csv,imageId:actual,windows:verifyCaptureDelayWindows(csv,start)};
+    if (matches(captureImage)) {
+      try {verifyCaptureRuntime();return qualificationCases.map(condition=>({condition,available:condition===captureCondition,reason:condition===captureCondition?"Isolated capture actuator ready.":"Switch to the corresponding research engine first."}));}
+      catch {return qualificationCases.map(condition=>({condition,available:false,reason:condition===captureCondition?"Restart the pre-encode research engine for a fresh trial.":"Switch to the corresponding engine first."}));}
     }
-  };
+    // Do not accept an arbitrary engine or an unverified actuator image.
+    if (!matches("pixelated-engine:latest")&&!matches("pixelated-engine:research-cadence-20261224")) return unavailable("An approved baseline engine is required.");
+    return qualificationCases.map(condition=>({condition,available:condition!==hostCondition&&condition!==captureCondition,reason:condition===hostCondition?"Start the isolated host-production research image.":condition===captureCondition?"Start the isolated pre-encode research image.":"Baseline engine ready."}));
+  } catch {return unavailable("Start and pair the local Pixelated engine.");}
 }
 
 const origins = new Set(["https://pixelated-studio-edition.vercel.app", "http://127.0.0.1:5173", "http://localhost:5173"]);
 export function nativePlan(args, catalog) {
   const { values } = parseArgs({ args, options: {
     url: { type: "string", default: "https://pixelated-studio-edition.vercel.app" },
-    game: { type: "string" }, case: { type: "string" }, cases: { type: "string" }, sweep: { type: "boolean" },
+    game: { type: "string" }, case: { type: "string" }, cases: { type: "string" }, sweep: { type: "boolean" }, choose: { type: "boolean" },
     repeat: { type: "string", default: "1" }, "reuse-tab": { type: "string" }, qualify: { type: "boolean" }, execute: { type: "boolean" }, help: { type: "boolean" },
   } });
   if (values.help) return { help: true };
   assert(/^[A-Za-z0-9_-]{1,100}$/.test(values.game ?? ""), "Supply a valid --game ID");
-  assert([values.case,values.cases,values.sweep].filter(Boolean).length === 1, "Specify exactly one --case, --cases or --sweep");
+  assert([values.case,values.cases,values.sweep,values.choose].filter(Boolean).length === 1, "Specify exactly one --case, --cases, --sweep or --choose");
   assert(origins.has(values.url), "Use an approved Pixelated app origin");
   if (values["reuse-tab"] !== undefined) assert(/^[1-9]\d{0,11}$/.test(values["reuse-tab"]), "Invalid Chrome research tab ID");
   const repeat = Number(values.repeat);
@@ -185,24 +111,17 @@ export function nativePlan(args, catalog) {
   const ids = catalog.conditions.map(c => c.id);
   assert.equal(new Set(ids).size, ids.length, "Duplicate condition");
   assert(ids.includes("normal_playback"), "Control condition missing");
+  if (values.choose) {
+    assert(values.url==="http://127.0.0.1:5173" && repeat===1,"Case selector requires the local research preview and one run");
+    assert(qualificationCases.every(id=>ids.includes(id)),"Canonical qualification case missing");
+    return {selectorOnly:true,execute:Boolean(values.execute),game:values.game,origin:values.url,
+      url:new URL(`/research/games/${values.game}/setup`,values.url).href,
+      ...(values["reuse-tab"]?{reuseTab:values["reuse-tab"]}:{})};
+  }
   const cases = values.sweep ? ids : values.cases ? values.cases.split(",").map(id => id.trim()) : [values.case];
   assert(cases.every(id => ids.includes(id)), "Unknown condition");
   assert.equal(new Set(cases).size,cases.length,"Duplicate case; use --repeat instead");
-  // Only qualified local actuators may enter the execution list. Future
-  // cases extend this mapping; the ordered run/receiver protocol is unchanged.
-  const adapters = new Map([
-    ["normal_playback", {phase:"healthy", ...(values.qualify ? {presentationHoldMs:0} : {})}],
-    ...(values.qualify ? [["client_delay_before_draw", {phase:"degraded",presentationHoldMs:80}]] : []),
-  ]);
-  if (values.qualify && ["fixed_relay_delay","variable_path_delay","sender_queue_buildup"].includes(values.case) && repeat === 1 && values.url === "http://127.0.0.1:5173") {
-    adapters.set(values.case, { phase:"degraded", presentationHoldMs:0, relayMode:values.case });
-  }
-  if (values.qualify && values.case === hostCondition && repeat === 1 && values.url === "http://127.0.0.1:5173") {
-    adapters.set(hostCondition, {phase:"degraded"});
-  }
-  if (values.qualify && values.case === captureCondition && repeat === 1 && values.url === "http://127.0.0.1:5173") {
-    adapters.set(captureCondition,{phase:"degraded"});
-  }
+  const adapters = caseAdapters(values, repeat);
   const unsupported = cases.filter(id => !adapters.has(id));
   if (values.execute) assert.equal(unsupported.length, 0, `Cannot execute: real fault controls are not yet qualified for ${unsupported.join(", ")}`);
   const runs = cases.flatMap(condition => Array.from({length:repeat},(_,index)=>({
@@ -395,6 +314,45 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
   return { launchUrl: target.href, completed, close: () => { finish.reject(new Error("Acquisition cancelled")); } };
 }
 
+// One-use localhost picker: this endpoint accepts only an authenticated,
+ // explicitly selected catalogue ID; it never accepts a shell command or URL.
+export async function serveNativeCasePicker(plan,{available=selectorOptions,prepare,timeoutMs=600000}={}) {
+  assert(plan.selectorOnly && plan.origin==="http://127.0.0.1:5173","Local selector only");
+  assert(typeof prepare==="function","Selector requires an actuator preparer");
+  const token=randomBytes(32).toString("hex");
+  let busy=false,chosen=false,finish;
+  const completed=new Promise((resolve,reject)=>{finish={resolve,reject};});
+  const server=http.createServer(async(req,res)=>{
+    const reply=(code,payload)=>{res.writeHead(code,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify(payload));};
+    if(req.headers.origin!==plan.origin){reply(403,{error:"Origin not authorized"});return;}
+    res.setHeader("Access-Control-Allow-Origin",plan.origin);
+    res.setHeader("Vary","Origin");
+    res.setHeader("Access-Control-Allow-Methods","GET,POST,OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers","Authorization, Content-Type");
+    res.setHeader("Access-Control-Allow-Private-Network","true");
+    if(req.method==="OPTIONS"){reply(204,{});return;}
+    if(req.headers.authorization!==`Bearer ${token}`){reply(401,{error:"Unauthorized"});return;}
+    if(req.method==="GET"&&req.url==="/cases"&&!chosen){reply(200,{game:plan.game,cases:available()});return;}
+    if(req.method!=="POST"||req.url!=="/select"||chosen||busy){reply(409,{error:"No available selection"});return;}
+    busy=true;
+    try {
+      let raw="";for await(const chunk of req){raw+=chunk.toString("utf8");assert(raw.length<=256,"Selection too large");}
+      const body=JSON.parse(raw);
+      assert(body&&Object.keys(body).length===1&&qualificationCases.includes(body.condition),"Unknown case");
+      assert(available().some(x=>x.condition===body.condition&&x.available),"Selected actuator is unavailable");
+      const next=await prepare(body.condition);
+      chosen=true;reply(200,{launchUrl:next.launchUrl});
+      finish.resolve(next);
+    } catch{reply(422,{error:"Cannot prepare selected case. Check actuator and engine readiness."});}
+    finally{busy=false;}
+  });
+  await new Promise((resolve,reject)=>{server.once("error",reject);server.listen(0,"127.0.0.1",resolve);});
+  const timer=setTimeout(()=>finish.reject(Error("No case selected before the deadline.")),timeoutMs);
+  completed.finally(()=>{clearTimeout(timer);server.close();}).catch(()=>{});
+  const target=new URL(plan.url);target.hash="picker="+server.address().port+"."+token;
+  return {launchUrl:target.href,completed,close:()=>finish.reject(Error("Selection cancelled"))};
+}
+
 // Use an explicitly selected research tab only. Apple Events supplies the URL
 // as an argument rather than interpolating browser-controlled data into code.
 function openNativeResearch(plan, launchUrl) {
@@ -429,34 +387,44 @@ function openNativeResearch(plan, launchUrl) {
   assert.equal(result,"reused","Unable to reuse selected research tab");
 }
 
+async function prepareNativeRun(plan) {
+  const output=path.join(repo,"local","acquisitions","native-"+new Date().toISOString().replace(/[:.]/g,"-")+"-"+randomBytes(4).toString("hex"));
+  const host=plan.runs[0].condition===hostCondition?verifyHostRuntime():undefined;
+  const capture=plan.runs[0].condition===captureCondition?verifyCaptureRuntime():undefined;
+  const mode=plan.runs[0].relayMode;
+  const relay=mode?await launchNativeRelay(mode):undefined;
+  let session;
+  try {
+    session=await serveNativeAcquisition(plan,output,{relay,host,capture,...(relay||host||capture?{timeoutMs:240000}:{})});
+    return {...session,output,relay,close:()=>{session.close();relay?.close();}};
+  } catch(error){relay?.close();throw error;}
+}
+async function awaitNativeRun(session) {
+  try {console.log("Waiting for the native browser to capture and save. Output: "+path.relative(repo,session.output));console.log(JSON.stringify(await session.completed));}
+  catch(error){
+    if(session.relay){const proof=await session.relay.witness().catch(()=>null);await fs.writeFile(path.join(session.output,"relay-failure.json"),JSON.stringify({message:error.message,proof},null,2),{flag:"wx",mode:0o600});}
+    throw error;
+  }finally{session.relay?.close();}
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   try {
-    if (process.argv.includes("--help")) console.log("Usage: npm run research:native -- --game <id> (--case <id> | --cases <id,id,...> | --sweep) [--repeat 1–8] [--url <origin>] [--reuse-tab <Chrome tab ID>] [--qualify] [--execute]. Default: plan only. Choose an output directory once in the native setup.");
+    if (process.argv.includes("--help")) console.log("Usage: npm run research:native -- --game <id> (--case <id> | --cases <id,id,...> | --sweep | --choose) [--repeat 1–8] [--url <origin>] [--reuse-tab <Chrome tab ID>] [--qualify] [--execute]. Default: plan only. Choose an output directory once in the native setup.");
     else {
-      const plan = nativePlan(process.argv.slice(2), JSON.parse(await fs.readFile(defaultCatalog, "utf8")));
-      console.log(JSON.stringify(plan, null, 2));
+      const catalog=JSON.parse(await fs.readFile(defaultCatalog,"utf8"));
+      const plan=nativePlan(process.argv.slice(2),catalog);
+      console.log(JSON.stringify(plan,null,2));
       if (plan.execute) {
-        assert(process.platform === "darwin", "Native launcher currently supports macOS");
-        const output = path.join(repo, "local", "acquisitions", "native-" + new Date().toISOString().replace(/[:.]/g,"-") + "-" + randomBytes(4).toString("hex"));
-        const host = plan.runs[0].condition === hostCondition ? verifyHostRuntime() : undefined;
-        const capture = plan.runs[0].condition === captureCondition ? verifyCaptureRuntime() : undefined;
-        const mode = plan.runs[0].relayMode;
-        const relay = mode ? await launchNativeRelay(mode) : undefined;
-        let session;
-        try {
-          session = await serveNativeAcquisition(plan, output, {relay, host, capture, ...(relay || host || capture ? {timeoutMs:240000} : {})});
-          openNativeResearch(plan, session.launchUrl);
-          console.log("Waiting for the native browser to capture and save. Output: " + path.relative(repo, output));
-          console.log(JSON.stringify(await session.completed));
-        } catch (error) {
-          session?.close();
-          if (relay && session) {
-            const proof = await relay.witness().catch(()=>null);
-            await fs.writeFile(path.join(output,"relay-failure.json"),
-              JSON.stringify({message:error.message,proof},null,2), {flag:"wx",mode:0o600});
-          }
-          throw error;
-        } finally { relay?.close(); }
+        assert(process.platform==="darwin","Native launcher currently supports macOS");
+        if(plan.selectorOnly){
+          const picker=await serveNativeCasePicker(plan,{prepare:condition=>prepareNativeRun(nativePlan(["--game",plan.game,"--case",condition,"--qualify","--execute","--url",plan.origin],catalog))});
+          try{openNativeResearch(plan,picker.launchUrl);console.log("Waiting for one case selection in the research setup.");const session=await picker.completed;await awaitNativeRun(session);}
+          catch(error){picker.close();throw error;}
+        }else{
+          const session=await prepareNativeRun(plan);
+          try{openNativeResearch(plan,session.launchUrl);await awaitNativeRun(session);}
+          catch(error){session.close();throw error;}
+        }
       }
     }
   } catch (error) { console.error(error.message); process.exitCode = 1; }

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Volume2, VolumeX } from "lucide-react";
 import { AdminSelect } from "../../../components/ui/AdminSelect";
 import { STREAM_PROFILES } from "../../../lib/engine/streamProfiles";
@@ -18,11 +19,17 @@ export function ResearchRunSetupForm({
   errors,
   onChange,
   onSubmit,
+  caseSelector,
+  showPhase = true,
+  locked = false,
 }: {
   config: ResearchRunConfig;
   errors: string[];
   onChange: (config: ResearchRunConfig) => void;
   onSubmit: () => void;
+  caseSelector?: ReactNode;
+  showPhase?: boolean;
+  locked?: boolean;
 }) {
   const setField = <Key extends keyof ResearchRunConfig>(
     key: Key,
@@ -58,15 +65,15 @@ export function ResearchRunSetupForm({
         </div>
       )}
 
-      <fieldset className="grid gap-4 rounded-lg border border-synth-border bg-synth-bg/40 p-4 sm:grid-cols-2">
+      <fieldset disabled={locked} className="grid gap-4 rounded-lg border border-synth-border bg-synth-bg/40 p-4 sm:grid-cols-2">
         <legend className="px-2 text-xs font-bold uppercase tracking-[0.16em] text-synth-secondary">
           Run identity
         </legend>
-        <label className="text-xs font-semibold uppercase text-white sm:col-span-2">
+        <label className={`min-w-0 text-xs font-semibold uppercase text-white ${showPhase ? "sm:col-span-2" : ""}`}>
           Run ID
           <input className={`${FIELD_CLASS} text-gray-400`} readOnly value={config.runId} />
         </label>
-        <label className="text-xs font-semibold uppercase text-white">
+        {showPhase && <label className="text-xs font-semibold uppercase text-white">
           Phase
           <AdminSelect
             ariaLabel="Research run phase"
@@ -79,7 +86,7 @@ export function ResearchRunSetupForm({
             options={PHASE_OPTIONS}
             value={config.phase}
           />
-        </label>
+        </label>}
         <label className="text-xs font-semibold uppercase text-white">
           Stream profile
           <AdminSelect
@@ -97,7 +104,9 @@ export function ResearchRunSetupForm({
         </label>
       </fieldset>
 
-      <fieldset className="grid gap-4 rounded-lg border border-synth-border bg-synth-bg/40 p-4 sm:grid-cols-2">
+      {caseSelector}
+
+      <fieldset disabled={locked} className="grid gap-4 rounded-lg border border-synth-border bg-synth-bg/40 p-4 sm:grid-cols-2">
         <legend className="px-2 text-xs font-bold uppercase tracking-[0.16em] text-synth-secondary">
           Timing and environment
         </legend>
@@ -145,7 +154,7 @@ export function ResearchRunSetupForm({
         </label>
       </fieldset>
 
-      <fieldset className="rounded-lg border border-synth-border bg-synth-bg/40 p-4">
+      <fieldset disabled={locked} className="rounded-lg border border-synth-border bg-synth-bg/40 p-4">
         <legend className="px-2 text-xs font-bold uppercase tracking-[0.16em] text-synth-secondary">
           Scenario metadata
         </legend>
@@ -162,7 +171,7 @@ export function ResearchRunSetupForm({
         />
       </fieldset>
 
-      <fieldset className="rounded-lg border border-synth-border bg-synth-bg/40 p-4">
+      <fieldset disabled={locked} className="rounded-lg border border-synth-border bg-synth-bg/40 p-4">
         <legend className="px-2 text-xs font-bold uppercase tracking-[0.16em] text-synth-secondary">
           Fixed audio state
         </legend>

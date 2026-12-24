@@ -69,7 +69,7 @@ export function ResearchMetadataFields({
       <label className="block text-xs font-semibold uppercase text-white sm:col-span-2">
         Notes
         <textarea
-          className="mt-1 min-h-24 w-full resize-y rounded-md border border-synth-border bg-synth-bg px-3 py-2 text-sm font-medium normal-case text-white outline-hidden transition placeholder:text-white focus:border-synth-primary"
+          className="mt-1 min-h-24 w-full resize-y rounded-md border border-synth-border bg-synth-bg px-3 py-2 text-sm font-medium normal-case text-white outline-hidden transition placeholder:text-gray-500 focus:border-synth-primary"
           onChange={(event) => setField("notes", event.target.value)}
           placeholder="Device, room, network, or test condition notes"
           value={form.notes}

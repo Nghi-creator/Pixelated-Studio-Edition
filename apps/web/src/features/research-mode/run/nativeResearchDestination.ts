@@ -54,3 +54,53 @@ export async function connectNativeResearchDestination(launch: { port: number; t
   };
   return { destination, repeat: proof.repeat!, game: proof.game, runs: proof.runs! };
 }
+
+
+// A separate, one-use local capability allows the setup page to choose a
+// real actuator. No arbitrary command, path, or third-party URL is accepted.
+export const NATIVE_RESEARCH_CASES = [
+  { id:"normal_playback", label:"Healthy playback", description:"No injected fault." },
+  { id:"client_delay_before_draw", label:"Client delay", description:"Hold decoded frames before drawing." },
+  { id:"fixed_relay_delay", label:"Fixed network delay", description:"Hold each video packet at the relay for a fixed time." },
+  { id:"variable_path_delay", label:"Variable network delay", description:"Vary the video packet hold at the relay." },
+  { id:"sender_queue_buildup", label:"Sender queue buildup", description:"Pause forwarding periodically so packets queue and drain." },
+  { id:"host_frame_production_slowdown", label:"Host frame-production slowdown", description:"Slow the emulator's frame publication before capture." },
+  { id:"capture_pre_encode_delay", label:"Capture-to-encoder delay", description:"Hold captured frames before encoder admission." },
+] as const;
+export type NativeCaseId = (typeof NATIVE_RESEARCH_CASES)[number]["id"];
+export type NativeCaseAvailability = {condition:NativeCaseId;available:boolean;reason:string};
+
+export function parseNativeCasePicker(hash:string, search="") {
+  const query=new URLSearchParams(search);
+  if(query.has("launchTicket")||query.has("companionUrl")||query.has("desktopLaunchError"))return null;
+  const capability=new URLSearchParams(hash.replace(/^#/,"")).get("picker");
+  const match=/^(\d{1,5})\.([a-f0-9]{64})$/.exec(capability??"");
+  if(!match||Number(match[1])<1024||Number(match[1])>65535)return null;
+  return {port:Number(match[1]),token:match[2]!};
+}
+export function connectNativeCasePicker(launch:{port:number;token:string},expectedGame:string) {
+  const origin=location.origin;
+  if(origin!=="http://127.0.0.1:5173") throw Error("Case picker requires local research preview.");
+  const base=`http://127.0.0.1:${launch.port}`;
+  const headers={Authorization:`Bearer ${launch.token}`};
+  return {
+    async list():Promise<NativeCaseAvailability[]> {
+      const response=await fetch(base+"/cases",{headers,credentials:"omit",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(10000)});
+      if(!response.ok)throw Error("Local case selector is unavailable.");
+      const data=await response.json() as {game?:string; cases?:NativeCaseAvailability[]};
+      if(data.game!==expectedGame||!Array.isArray(data.cases)||data.cases.length!==NATIVE_RESEARCH_CASES.length||
+        !NATIVE_RESEARCH_CASES.every(({id})=>data.cases!.filter(row=>row?.condition===id&&typeof row.available==="boolean"&&typeof row.reason==="string"&&row.reason.length<=200).length===1))throw Error("Invalid local case catalogue.");
+      return data.cases;
+    },
+    async select(condition:NativeCaseId) {
+      if(!NATIVE_RESEARCH_CASES.some(item=>item.id===condition))throw Error("Unknown research case.");
+      const response=await fetch(base+"/select",{method:"POST",headers:{...headers,"Content-Type":"application/json"},credentials:"omit",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(30000),body:JSON.stringify({condition})});
+      if(!response.ok)throw Error("The selected actuator is not ready. No capture started.");
+      const data=await response.json() as {launchUrl?:string};
+      if(typeof data.launchUrl!=="string")throw Error("Invalid selected run.");
+      const target=new URL(data.launchUrl);
+      if(target.origin!==origin||target.pathname!==`/research/games/${expectedGame}/setup`||!parseNativeResearchLaunch(target.hash,target.search))throw Error("Invalid selected run destination.");
+      return target.href;
+    }
+  };
+}

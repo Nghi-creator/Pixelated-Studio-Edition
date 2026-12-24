@@ -1,4 +1,4 @@
-import type { PresentationWitness } from "../../player/research/researchPresentationHold";
+import type { PresentationWitness } from "../../../../../../research/cases/client-delay/presentationHold";
 import { freshIndependentResearchRun, type ResearchRunConfig } from "./researchRunConfig.ts";
 // One explicitly selected local directory, held only for the active run in memory.
 // Never read login information or bypass the browser's file permission prompt.

@@ -1,5 +1,5 @@
 import { packetLossContinuityError } from "../../telemetry/streamTelemetryExport";
-import type { PresentationWitness } from "../../research/researchPresentationHold";
+import type { PresentationWitness } from "../../../../../../../research/cases/client-delay/presentationHold";
 import type { HealthyRecorderCallbacks } from "../../research/healthyRecorderCallbacks";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type {

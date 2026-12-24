@@ -17,10 +17,10 @@ export async function launchNativeRelay(mode) {
   const backendAddress=details.IPAddress;
   assert.equal(net.isIP(backendAddress),4);
   const name="pixelated-research-relay-"+randomBytes(5).toString("hex");
-  const script=fileURLToPath(new URL("./nativeRelay.mjs",import.meta.url));
+  const source=fileURLToPath(new URL("../../",import.meta.url));
   const child=spawn(docker,["run","--rm","-i","--name",name,"--network",networkName,
-    "-p","127.0.0.1::49876/udp","-p","127.0.0.1::49877/udp","--mount",`type=bind,source=${path.resolve(script)},target=/relay.mjs,readonly`,
-    "--no-healthcheck","--read-only","--cap-drop","ALL","--security-opt","no-new-privileges","--entrypoint","node",match[2],"/relay.mjs",backendAddress,mode],{stdio:["pipe","pipe","inherit"]});
+    "-p","127.0.0.1::49876/udp","-p","127.0.0.1::49877/udp","--mount",`type=bind,source=${path.resolve(source)},target=/research,readonly`,
+    "--no-healthcheck","--read-only","--cap-drop","ALL","--security-opt","no-new-privileges","--entrypoint","node",match[2],"/research/shared/relay/nativeRelay.mjs",backendAddress,mode],{stdio:["pipe","pipe","inherit"]});
   child.on("error",()=>child.stdout.destroy());
   child.stdin.on("error",()=>child.stdout.destroy());
   const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]();
