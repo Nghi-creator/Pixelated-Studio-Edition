@@ -4,7 +4,7 @@ The actual testbed fault implementations are grouped here, by case. Shared recor
 
 | Case | Implementation |
 | --- | --- |
-| Healthy playback | `cases/healthy/schedule.mjs` (pass-through control) |
+| Healthy playback | Direct playback with zero presentation hold. The pass-through relay schedule is a transport control only. |
 | Client delay | `cases/client-delay/presentationHold.ts` |
 | Fixed network delay | `cases/fixed-network-delay/schedule.mjs` |
 | Variable network delay | `cases/variable-network-delay/schedule.mjs` |
@@ -15,7 +15,11 @@ The actual testbed fault implementations are grouped here, by case. Shared recor
 `shared/relay/` contains the shared UDP transport and witness aggregation for the network cases.
 `cases/registry.mjs` defines the case-to-runner bindings; the host and capture cases contain their own runtime eligibility and witness checks.
 The isolated host/capture image Dockerfile is `shared/runtime/researchRuntime.Dockerfile`; use the `research/` directory as its Docker build context (with the same explicit base image arguments as before).
-The existing runner command remains `npm run research:native`.
+Use [paired background qualification](../docs/research/README.md#paired-background-qualification)
+for all seven cases. The CLI planner `npm run research:native` does not manage
+paired image switching. Network cases require isolated relay instances.
+Each validated native receipt is a software and release check. Analyzer
+preflight, compatibility review and independent label review remain separate.
 
 ## Browser-initiated qualification
 
