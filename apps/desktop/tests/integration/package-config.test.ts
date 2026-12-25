@@ -141,6 +141,9 @@ describe("desktop package config", () => {
     assert.match(workflow, /apps\/desktop\/release\/\*\.exe/);
     assert.match(workflow, /apps\/desktop\/release\/\*\.AppImage/);
     assert.match(workflow, /release_tag:/);
+    assert.match(workflow, /publish_release:\n(?: +[^\n]+\n)*? +default: false/);
+    assert.match(workflow, /release_tag:\n(?: +[^\n]+\n)*? +default: ''/);
+    assert.match(workflow, /publish-github-release:[\s\S]*?if: github.event_name == 'workflow_dispatch' && inputs.publish_release && inputs.release_tag != ''/);
     assert.match(workflow, /release_body_path:/);
     assert.match(workflow, /docs\/releases\/v1\.0\.1\.md/);
     assert.match(workflow, /publish-github-release:/);
