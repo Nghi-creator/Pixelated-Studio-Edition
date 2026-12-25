@@ -7,7 +7,7 @@ import fs from "node:fs/promises";
 import http from "node:http";
 import { randomBytes, createHash } from "node:crypto";
 import { launchNativeRelay } from "../../../research/shared/relay/nativeRelaySidecar.mjs";
-import { verifyRelayWindows } from "../../../research/shared/relay/nativeRelay.mjs";
+import { verifyRelaySelection, verifyRelayWindows } from "../../../research/shared/relay/nativeRelay.mjs";
 import { verifyHostPublicationWindows } from "../../../research/cases/host-frame-production/verifyPublication.mjs";
 import { verifyCaptureDelayWindows } from "../../../research/cases/capture-pre-encode/verifyDelay.mjs";
 export { verifyHostPublicationWindows, verifyCaptureDelayWindows };
@@ -300,11 +300,7 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
         phase: expectedRun.phase, strictNative:true });
       const digest = createHash("sha256").update(data).digest("hex");
       if (relay) {
-        assert(proof?.selected, "Missing relay selection");
-        assert(proof.clockBoundsMs.every(offset => Math.abs(offset) <= 100), "Relay clock skew");
-        assert.equal(proof.mode,expectedRun.relayMode);
-        assert.equal(proof.videoSsrc, proof.selected.ssrc);
-        assert.equal(proof.selected.remotePort,relay.port);
+        verifyRelaySelection(proof, relay);
         const windows = verifyRelayWindows(proof, result.recordingStart);
         await fs.writeFile(path.join(outputRoot,"relay-windows.json"),
           JSON.stringify({runId:manifest.runId,sessionId:result.sessionId,windows},null,2), {flag:"wx",mode:0o600});

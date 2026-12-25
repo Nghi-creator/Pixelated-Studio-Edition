@@ -139,10 +139,22 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   clearTimeout(timer);relay.close();audio.close();
 }
 
+export function verifyRelaySelection(proof, relay) {
+  assert(proof?.selected?.address === "127.0.0.1", "Missing local relay selection");
+  assert(Array.isArray(proof.clockBoundsMs) && proof.clockBoundsMs.length === 2 &&
+    proof.clockBoundsMs.every(offset => Number.isFinite(offset) && Math.abs(offset) <= 100) &&
+    proof.clockBoundsMs[0] <= proof.clockBoundsMs[1], "Invalid relay clock bounds");
+  assert.equal(proof.mode, relay.mode);
+  assert(Number.isSafeInteger(proof.videoSsrc) && proof.videoSsrc >= 0 && proof.videoSsrc <= 0xffffffff,
+    "Missing video SSRC");
+  assert.equal(proof.videoSsrc, proof.selected.ssrc);
+  assert.equal(proof.selected.remotePort, relay.port);
+}
+
 // Use only complete UTC seconds inside each window. A partial boundary
 // second could otherwise credit packets from warmup or the following window.
 export function verifyRelayWindows(proof, recordingStart) {
-  assert(proof.active && proof.failed === false && proof.dropped === 0);
+  assert(proof.active === true && proof.failed === false && proof.dropped === 0);
   assert(MODES.has(proof.mode) && proof.mode !== "normal_playback");
   const variable = proof.mode === "variable_path_delay";
   const sender = proof.mode === "sender_queue_buildup";
@@ -156,7 +168,8 @@ export function verifyRelayWindows(proof, recordingStart) {
     for (let time = Math.ceil(start / 1000) * 1000; time + 1000 <= start + 10000; time += 1000) {
       const bin = bins.get(time);
       assert(bin && Number.isSafeInteger(bin.count) && bin.count > 0, "Missing relay coverage");
-      assert(bin.min >= 0 && bin.max >= bin.min && bin.max <= 250 &&
+      assert([bin.min, bin.max, bin.total].every(Number.isFinite) &&
+        bin.min >= 0 && bin.max >= bin.min && bin.max <= 250 &&
         bin.total >= bin.min * bin.count && bin.total <= bin.max * bin.count, "Invalid relay timing");
       if (variable) {
         assert(bin.min >= 40 && bin.max <= 165 && bin.queuedBehind === 0 && bin.peakDepth === 0,
