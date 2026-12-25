@@ -9,6 +9,16 @@ test("synthetic real CSV exporters preserve all three sources across fixed windo
   verifyNativeTelemetry(browser,engine,identity);
 });
 for (const [label,edit] of Object.entries({
+  "browser counter reset": (b)=>{b[15].framesDropped=0;},
+  "browser counter reset across window boundary": (b)=>{b[10].framesDropped=0;},
+  "encoder counter reset": (_,e)=>{e[31].framesDroppedTotal=0;},
+  "encoder counter reset across window boundary": (_,e)=>{e[21].framesDroppedTotal=0;},
+  "fractional browser count": (b)=>{b[15].framesDropped=15.25;},
+  "unsafe encoder count": (_,e)=>{e[31].framesDroppedTotal=2**53;},
+  "browser elapsed-clock mismatch": (b)=>{b[15].elapsedMs=14900;},
+  "encoder elapsed-clock mismatch": (_,e)=>{e[31].elapsedMs=14900;},
+  "engine poll mismatch": (_,e)=>{e[31].elapsedMs+=50;e[31].capturedAt=new Date(Date.parse(e[31].capturedAt)+50).toISOString();},
+  "long stream identity": (b)=>{b.forEach(row=>row.packetLossStreamId="x".repeat(129));},
   "stream boundary": (b)=>{b[10].packetLossStreamId="replacement";},
   "impossible recovery": (b)=>{b[9].packetsLostTotal=500;},
   "missing jitter": (b)=>{b[20].jitterMs=null;},

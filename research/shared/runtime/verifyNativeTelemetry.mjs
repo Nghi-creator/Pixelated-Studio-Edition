@@ -29,7 +29,48 @@ function number(value) {
   return Number(value);
 }
 
-function coverage(samples, identity, fields) {
+// Compare source-local elapsed clocks against UTC without requiring their offsets
+// to match the recording clock. The analyzer uses the same 1ms tolerance.
+export function verifyNativeClock(rows, { allowEqual = false, relativeTolerance = 0 } = {}) {
+  let firstWall, firstElapsed, previousWall, previousElapsed;
+  for (const row of rows) {
+    assert(typeof row.captured_at === "string" && /(?:Z|\+00:00)$/.test(row.captured_at), "Invalid UTC sample timestamp");
+    const wall = Date.parse(row.captured_at);
+    const elapsed = number(row.elapsed_ms);
+    assert(Number.isFinite(wall), "Invalid UTC sample timestamp");
+    if (firstWall === undefined) {
+      firstWall = wall;
+      firstElapsed = elapsed;
+    } else {
+      assert(allowEqual ? wall >= previousWall && elapsed >= previousElapsed :
+        wall > previousWall && elapsed > previousElapsed, "Nonmonotonic source clock");
+      const wallDelta = wall - firstWall;
+      const elapsedDelta = elapsed - firstElapsed;
+      assert(Math.abs(wallDelta - elapsedDelta) <= Math.max(1,
+        relativeTolerance * Math.max(Math.abs(wallDelta), Math.abs(elapsedDelta))), "Source clocks disagree");
+    }
+    previousWall = wall;
+    previousElapsed = elapsed;
+  }
+}
+
+function safeCounter(value) {
+  assert(typeof value === "string" && /^[0-9]{1,16}$/.test(value) &&
+    Number.isSafeInteger(Number(value)), "Invalid integer counter");
+  return Number(value);
+}
+
+function verifyMonotonicCounter(rows, field) {
+  let previous;
+  for (const row of rows) {
+    const value = safeCounter(row[field]);
+    assert(previous === undefined || value >= previous, "Counter reset: " + field);
+    previous = value;
+  }
+}
+
+function coverage(samples, identity, fields, relativeTolerance = 0) {
+  verifyNativeClock(samples, { relativeTolerance });
   const counts = Array(6).fill(0);
   let previous;
   for (const row of samples) {
@@ -49,15 +90,16 @@ export function verifyNativeTelemetry(browserCsv, engineCsv, identity) {
   const browser = nativeCsvRows(browserCsv, 66);
   assert.equal(browser.length, identity.sampleCount, "Browser count mismatch");
   coverage(browser, identity, ["round_trip_time_ms", "jitter_ms", "packets_lost_total",
-    "decode_time_mean_ms", "jitter_buffer_delay_mean_ms", "frames_dropped", "bitrate_kbps"]);
+    "decode_time_mean_ms", "jitter_buffer_delay_mean_ms", "frames_dropped", "bitrate_kbps"], 1e-6);
+  verifyMonotonicCounter(browser, "frames_dropped");
   let previous;
   for (const row of browser) {
     assert(row.player_mode === "host" && row.status === "playing" && row.connection_state === "connected" &&
       ["connected","completed"].includes(row.ice_connection_state) && row.last_engine_error === "", "Inactive browser");
     const stream = row.packet_loss_stream_id;
-    const received = number(row.packets_received_total);
-    const lost = number(row.packets_lost_total);
-    assert(stream && stream.trim() === stream && Number.isSafeInteger(received) && Number.isSafeInteger(lost),
+    const received = safeCounter(row.packets_received_total);
+    const lost = safeCounter(row.packets_lost_total);
+    assert(stream && stream.trim() === stream && [...stream].length <= 128,
       "Invalid packet evidence");
     if (previous) assert(stream === previous.stream && received >= previous.received &&
       previous.lost - lost <= received - previous.received, "Packet continuity failed");
@@ -69,8 +111,12 @@ export function verifyNativeTelemetry(browserCsv, engineCsv, identity) {
       ["engine_runtime","encoder_pipeline"].includes(row.source) &&
       row.available === "true" && row.error === "", "Invalid engine source");
   }
-  coverage(engine.filter(row => row.source === "engine_runtime"), identity,
-    ["emulator_cpu_percent","camera_cpu_percent","node_cpu_percent"]);
-  coverage(engine.filter(row => row.source === "encoder_pipeline"), identity,
-    ["queue_level_buffers","frames_dropped_total"]);
+  const runtime = engine.filter(row => row.source === "engine_runtime");
+  const encoder = engine.filter(row => row.source === "encoder_pipeline");
+  coverage(runtime, identity, ["emulator_cpu_percent","camera_cpu_percent","node_cpu_percent"]);
+  coverage(encoder, identity, ["queue_level_buffers","frames_dropped_total"]);
+  verifyMonotonicCounter(encoder, "frames_dropped_total");
+  // Both engine sources are emitted by the same poll, not independent clocks.
+  assert.deepEqual(runtime.map(row => [row.captured_at, row.elapsed_ms]),
+    encoder.map(row => [row.captured_at, row.elapsed_ms]), "Engine poll identities disagree");
 }

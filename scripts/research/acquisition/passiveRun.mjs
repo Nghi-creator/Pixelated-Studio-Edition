@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Drive the existing production research player; never implement a second collector.
-import { nativeCsvRows, verifyNativeTelemetry } from "../../../research/shared/runtime/verifyNativeTelemetry.mjs";
+import { nativeCsvRows, verifyNativeClock, verifyNativeTelemetry } from "../../../research/shared/runtime/verifyNativeTelemetry.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -84,7 +84,12 @@ export function validateExport({ manifest, metadata, summary, events, expected }
     assert.equal(manifest.telemetrySources?.[source], "supported", `Unsupported telemetry source: ${source}`);
   }
   assert.equal(events.split(/\r?\n/, 1)[0], "captured_at,elapsed_ms,run_id,session_id,event,details_json");
-  const rows = nativeCsvRows(events, 10000).map(row => ({
+  const rawEvents = nativeCsvRows(events, 10000);
+  if (expected.strictNative) {
+    verifyNativeClock(rawEvents, { allowEqual: true, relativeTolerance: 1e-6 });
+    assert(rawEvents.every(row => row.run_id === expected.runId), "Foreign event run");
+  }
+  const rows = rawEvents.map(row => ({
     capturedAt: row.captured_at, elapsed: row.elapsed_ms ? Number(row.elapsed_ms) : NaN,
     runId: row.run_id, sessionId: row.session_id, name: row.event, details: row.details_json,
   }));
