@@ -90,3 +90,21 @@ test("variable timing and sender backlog require different evidence in every rec
   for (const bin of proof.seconds.slice(20,30)) Object.assign(bin,{queuedBehind:0,peakDepth:1});
   assert.throws(()=>verifyRelayWindows(proof,0));
 });
+
+test("synthetic relay witness must bind numeric timing and selected video stream", async () => {
+  const {verifyRelayWindows,verifyRelaySelection} = await import("./nativeRelay.mjs");
+  const proof = {mode:"fixed_relay_delay",active:true,failed:false,dropped:0,
+    selected:{address:"127.0.0.1",remotePort:38001,ssrc:42},videoSsrc:42,clockBoundsMs:[-2,3],
+    seconds:Array.from({length:60},(_,i)=>({start:i*1000,count:30,min:80,max:85,total:2430}))};
+  const relay={mode:proof.mode,port:38001};
+  for(const total of ["2430",Infinity]) {
+    proof.seconds[5].total=total;
+    assert.throws(()=>verifyRelayWindows(proof,0));
+  }
+  verifyRelaySelection(proof,relay);
+  for(const change of [{clockBoundsMs:[]},{clockBoundsMs:[5,1]},{clockBoundsMs:[null,1]},
+    {videoSsrc:43},{selected:{address:"127.0.0.1",remotePort:38001},videoSsrc:undefined},
+    {selected:{...proof.selected,remotePort:38002}}]){
+    assert.throws(()=>verifyRelaySelection({...proof,...change},relay));
+  }
+});

@@ -3,6 +3,11 @@
   "version": "1.0.0",
   "description": "Desktop companion for Pixelated Studio local and LAN game streaming.",
   "author": "Pixelated Studio",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Nghi-creator/Pixelated-Studio-Edition.git",
+    "directory": "apps/desktop"
+  },
   "main": "dist/main.js",
   "scripts": {
     "build:styles": "node scripts/buildStyles.mjs",

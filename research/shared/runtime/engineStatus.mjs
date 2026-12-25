@@ -3,6 +3,24 @@ import { execFileSync } from "node:child_process";
 export const docker = "/Applications/Docker.app/Contents/Resources/bin/docker";
 export function hostEngineStatus() {
   // Authentication stays inside the running container; return only session state.
-  const script = 'fetch("http://127.0.0.1:8080/health",{headers:{"x-engine-token":process.env.PIXELATED_ENGINE_TOKEN}}).then(r=>r.json()).then(d=>{const s=d.checks?.runtime;if(!s)throw Error("Missing runtime");console.log(JSON.stringify({activeSessionId:s.activeSessionId,retroarchRunning:s.retroarchRunning,cameraRunning:s.cameraRunning}))})';
-  return JSON.parse(execFileSync(docker, ["exec","pixelated-node","node","-e",script],{encoding:"utf8",timeout:5000}));
+  const script = 'fetch("http://127.0.0.1:8080/health",{headers:{"x-engine-token":process.env.PIXELATED_ENGINE_TOKEN}}).then(r=>{if(!r.ok)throw Error("Health unavailable");return r.json()}).then(d=>{const s=d.checks?.runtime;if(!s)throw Error("Missing runtime");console.log(JSON.stringify({activeSessionId:s.activeSessionId,retroarchRunning:s.retroarchRunning,cameraRunning:s.cameraRunning}))})';
+  return parseEngineStatus(execFileSync(docker, ["exec","pixelated-node","node","-e",script],{encoding:"utf8",timeout:5000}));
+}
+
+// Missing fields are unknown, never equivalent to idle.
+export function parseEngineStatus(raw) {
+  const state = JSON.parse(raw);
+  if (!state || typeof state.retroarchRunning !== "boolean" ||
+      typeof state.cameraRunning !== "boolean" ||
+      !(state.activeSessionId === null ||
+        (typeof state.activeSessionId === "string" && state.activeSessionId.trim()))) {
+    throw Error("Incomplete engine health");
+  }
+  return state;
+}
+
+export function requireIdleEngine(state) {
+  if (state.activeSessionId !== null || state.retroarchRunning !== false || state.cameraRunning !== false) {
+    throw Error("Engine is busy or release is unverified");
+  }
 }

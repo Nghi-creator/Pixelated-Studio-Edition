@@ -58,6 +58,12 @@ jobs:
         run: npm run lint
       - name: Test every workspace and smoke helpers
         run: npm test
+      - name: Exercise paired qualification setup with a synthetic desktop
+        if: matrix.label == 'Node 24'
+        timeout-minutes: 5
+        run: |
+          npx playwright install --with-deps --only-shell chromium
+          node scripts/research/acquisition/qualificationSweep.browser.mjs
       - name: Build every workspace
         run: npm run build
       - name: Verify offline smoke command wiring

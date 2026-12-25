@@ -1,3 +1,5 @@
+import { researchRunEventsToCsv } from "../../../apps/web/src/features/player/research/researchRunEvents.ts";
+import { syntheticTelemetry } from "./telemetryFixture.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs/promises";
@@ -49,22 +51,36 @@ test("local receiver rejects foreign origins and retains invalid evidence withou
 });
 
 
-test("accepted native TAR does not finish command until matching engine release acknowledgement", async () => {
+for (const completionKind of ["automatic","manual"]) test(`native TAR requires automatic completion and matching release (${completionKind})`, async () => {
  const temp=await fs.mkdtemp(path.join(os.tmpdir(),"pixelated-native-valid-test-"));
  try {
   const plan=nativePlan(["--game","game","--case","normal_playback","--url","http://127.0.0.1:5173"],catalog);
   const output=path.join(temp,"capture");
   const runId="fixture-run",sessionId="fixture-session";
   const manifest={bundleType:"pixelated_research_run",schemaVersion:2,runId,comparisonCaseId:runId,phase:"healthy",privacy:{sanitized:true},telemetrySources:{browser_webrtc:"supported",engine_runtime:"supported",encoder_pipeline:"supported"}};
-  const metadata={runId,sessionId,game:{id:"game"},streamProfile:{id:"balanced"},playerMode:"host",scenario:"localhost",runConfiguration:{warmupDurationMs:15000,recordingDurationMs:60000,phase:"healthy",streamProfileId:"balanced"}};
-  const now=new Date(0).toISOString();
-  const events=["captured_at,elapsed_ms,run_id,session_id,event,details_json",`${now},1000,${runId},${sessionId},first_non_black_frame,`,`${now},1001,${runId},${sessionId},research_warmup_started,`,`${now},16001,${runId},${sessionId},research_recording_started,`,`${now},76001,${runId},${sessionId},research_recording_completed,`].join("\n");
-  const tar=createResearchRunBundleTar([["bundle-manifest.json",JSON.stringify(manifest)],["run-metadata.json",JSON.stringify(metadata)],["summary.json",JSON.stringify({runId,sessionId,eventCount:4,validity:{isValid:true},recording:{durationMs:60000,sampleCount:60}})],["stream-events.csv",events],["stream-telemetry.csv","header\nfixture\n"],["engine-telemetry.csv","header\nfixture\n"]].map(([name,data])=>({name,data})));
+  const metadata={runId,sessionId,game:{id:"game"},streamProfile:{id:"balanced"},playerMode:"host",scenario:"localhost",runConfiguration:{audioMuted:true,audioVolume:0,warmupDurationMs:15000,recordingDurationMs:60000,phase:"healthy",streamProfileId:"balanced"}};
+  const {browser,engine}=syntheticTelemetry();
+  const events=researchRunEventsToCsv([
+    [1000,"first_non_black_frame",null],
+    [1001,"research_warmup_started",{durationMs:15000}],
+    [16001,"research_recording_started",{durationMs:60000}],
+    [76001,"research_recording_completed",{completionKind,sampleCount:60,computeSampleCount:120}],
+  ].map(([elapsedMs,name,details])=>({elapsedMs,capturedAt:new Date(elapsedMs).toISOString(),name,details,runId,sessionId})));
+  const tar=createResearchRunBundleTar([["bundle-manifest.json",JSON.stringify(manifest)],["run-metadata.json",JSON.stringify(metadata)],["summary.json",JSON.stringify({runId,sessionId,eventCount:4,validity:{isValid:true},recording:{durationMs:60000,sampleCount:60}})],["stream-events.csv",events],["stream-telemetry.csv",browser],["engine-telemetry.csv",engine]].map(([name,data])=>({name,data})));
   const session=await serveNativeAcquisition(plan,output,{timeoutMs:5000});
   const [port,token]=new URLSearchParams(new URL(session.launchUrl).hash.slice(1)).get("native").split(".");
   const url="http://127.0.0.1:"+port;
   const headers={Origin:plan.origin,Authorization:"Bearer "+token,"X-Research-Run-Id":runId};
+  const rejection=completionKind==="manual" ? assert.rejects(session.completed,/did not validate/) : null;
   const response=await fetch(url+"/tar",{method:"POST",headers:{...headers,"Content-Type":"application/x-tar","X-Research-Filename":"pixelated-research-bundle-fixture.tar"},body:tar});
+  if(rejection){
+    try {
+      assert.equal(response.status,422);
+      await rejection;
+      assert.deepEqual(await fs.readdir(output),["pixelated-research-bundle-01.tar"]);
+    } finally { session.close(); }
+    return;
+  }
   assert.equal(response.status,200);
   assert.equal((await response.json()).filename,"pixelated-research-bundle-01.tar");
   assert.deepEqual(await fs.readFile(path.join(output,"pixelated-research-bundle-01.tar")),Buffer.from(tar));
@@ -201,4 +217,25 @@ test("browser progress records allowlisted milestones and the owned session, not
   const post=(stage,authorization=token)=>fetch("http://127.0.0.1:"+port+"/stage",{method:"POST",headers:{Origin:plan.origin,Authorization:"Bearer "+authorization},body:JSON.stringify({stage,runId:"run-1",sessionId:"session-1",ignored:"secret"})});
   assert.equal((await post("backend_session_created","wrong")).status,401);assert.equal((await post("arbitrary")).status,422);assert.equal((await post("backend_session_created")).status,200);assert.equal((await post("backend_session_created")).status,200);assert.deepEqual([...session.ownedSessions],["session-1"]);
   const trace=JSON.parse(await fs.readFile(path.join(output,"browser-stages.jsonl"),"utf8"));assert.deepEqual(Object.keys(trace).sort(),["receivedAt","runId","sessionId","stage"]);
+});
+
+test("cancellation closes a stalled synthetic TAR upload without issuing a receipt",async t=>{
+  const {request}=await import("node:http");
+  const temp=await fs.mkdtemp(path.join(os.tmpdir(),"synthetic-stalled-"));
+  const plan=nativePlan(["--game","game","--case","normal_playback"],catalog);
+  const output=path.join(temp,"capture");
+  const session=await serveNativeAcquisition(plan,output,{timeoutMs:5000});
+  const [port,token]=new URLSearchParams(new URL(session.launchUrl).hash.slice(1)).get("native").split(".");
+  const upload=request({hostname:"127.0.0.1",port,path:"/tar",method:"POST",headers:{
+    Origin:plan.origin,Authorization:"Bearer "+token,"X-Research-Run-Id":"synthetic",
+    "X-Research-Filename":"pixelated-research-bundle-synthetic.tar","Content-Type":"application/x-tar"}});
+  t.after(async()=>{upload.destroy();session.close();await fs.rm(temp,{recursive:true,force:true});});
+  const closed=new Promise(resolve=>upload.on("error",resolve));
+  const failed=assert.rejects(session.completed,/cancelled/);
+  await new Promise(resolve=>upload.write("unfinished",resolve));
+  session.close();
+  await failed;
+  const timeout=AbortSignal.timeout(2000);
+  await Promise.race([closed,new Promise((_,reject)=>timeout.addEventListener("abort",()=>reject(Error("Open upload"))))]);
+  assert.deepEqual(await fs.readdir(output),[]);
 });

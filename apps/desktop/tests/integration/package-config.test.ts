@@ -131,9 +131,9 @@ describe("desktop package config", () => {
       __dirname,
       "../../../../../.github/workflows/desktop-release-validation.yml",
     );
-    const workflow = fs.readFileSync(workflowPath, "utf8");
+    const workflow = fs.readFileSync(workflowPath, "utf8").replace(/\r\n/g, "\n");
 
-    assert.match(workflow, /os: macos-14/);
+    assert.match(workflow, /os: macos-15/);
     assert.match(workflow, /os: windows-latest/);
     assert.match(workflow, /os: ubuntu-latest/);
     assert.match(workflow, /npm run dist:ci --prefix apps\/desktop/);
@@ -141,6 +141,9 @@ describe("desktop package config", () => {
     assert.match(workflow, /apps\/desktop\/release\/\*\.exe/);
     assert.match(workflow, /apps\/desktop\/release\/\*\.AppImage/);
     assert.match(workflow, /release_tag:/);
+    assert.match(workflow, /publish_release:\n(?: +[^\n]+\n)*? +default: false/);
+    assert.match(workflow, /release_tag:\n(?: +[^\n]+\n)*? +default: ''/);
+    assert.match(workflow, /publish-github-release:[\s\S]*?if: github.event_name == 'workflow_dispatch' && inputs.publish_release && inputs.release_tag != ''/);
     assert.match(workflow, /release_body_path:/);
     assert.match(workflow, /docs\/releases\/v1\.0\.1\.md/);
     assert.match(workflow, /publish-github-release:/);

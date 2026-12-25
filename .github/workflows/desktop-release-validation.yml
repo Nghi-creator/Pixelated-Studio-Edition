@@ -6,6 +6,10 @@ on:
       - ".github/workflows/desktop-release-validation.yml"
       - "apps/desktop/**"
       - "engine/runtime/**"
+      - "research/**"
+      - "scripts/research/acquisition/nativeRun.mjs"
+      - "scripts/research/acquisition/backgroundWorker.mjs"
+      - "scripts/research/acquisition/passiveRun.mjs"
   push:
     branches:
       - main
@@ -13,13 +17,22 @@ on:
       - ".github/workflows/desktop-release-validation.yml"
       - "apps/desktop/**"
       - "engine/runtime/**"
+      - "research/**"
+      - "scripts/research/acquisition/nativeRun.mjs"
+      - "scripts/research/acquisition/backgroundWorker.mjs"
+      - "scripts/research/acquisition/passiveRun.mjs"
   workflow_dispatch:
     inputs:
+      publish_release:
+        description: Publish validated installers to GitHub (requires an explicit release tag).
+        required: false
+        type: boolean
+        default: false
       release_tag:
         description: GitHub release tag to create or update. Leave blank to validate only.
         required: false
         type: string
-        default: v1.0.1
+        default: ''
       release_name:
         description: Optional GitHub release title.
         required: false
@@ -56,7 +69,7 @@ jobs:
       matrix:
         include:
           - label: macOS DMG
-            os: macos-14
+            os: macos-15
             artifact: macos-dmg
           - label: Windows NSIS
             os: windows-latest
@@ -84,11 +97,11 @@ jobs:
         run: npm test --prefix apps/desktop
 
       - name: Build validation or Linux installer and run packaged smoke
-        if: github.event_name != 'workflow_dispatch' || inputs.release_tag == '' || inputs.release_draft || runner.os == 'Linux'
+        if: github.event_name != 'workflow_dispatch' || !inputs.publish_release || inputs.release_tag == '' || inputs.release_draft || runner.os == 'Linux'
         run: npm run dist:ci --prefix apps/desktop
 
       - name: Build, sign, notarize, and verify public macOS installer
-        if: github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && inputs.release_draft == false && runner.os == 'macOS'
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_release && inputs.release_tag != '' && inputs.release_draft == false && runner.os == 'macOS'
         env:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -143,7 +156,7 @@ jobs:
           spctl --assess --type execute --verbose=2 "${apps[0]}"
 
       - name: Build, sign, and verify public Windows installer
-        if: github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && inputs.release_draft == false && runner.os == 'Windows'
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_release && inputs.release_tag != '' && inputs.release_draft == false && runner.os == 'Windows'
         shell: pwsh
         env:
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
@@ -180,7 +193,7 @@ jobs:
 
   publish-github-release:
     name: Publish GitHub release assets
-    if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_release && inputs.release_tag != ''
     needs: native-release
     runs-on: ubuntu-latest
     timeout-minutes: 10

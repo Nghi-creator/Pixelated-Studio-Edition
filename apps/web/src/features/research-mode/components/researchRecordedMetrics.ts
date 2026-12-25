@@ -92,3 +92,31 @@ export function recordedMetricGroups(
   ];
   return { scoring, diagnostics, ice: lastBrowser?.iceConnectionState ?? "Unavailable" };
 }
+
+// Validate the original samples, never the rounded values in the preview.
+// Window aggregation and counter arithmetic stay with the analyzer.
+export function missingScoringInput(
+  browser: readonly StreamTelemetryCsvSample[],
+  compute: readonly Pick<EngineResearchTelemetrySample,
+    "source" | "emulatorCpuPercent" | "cameraCpuPercent" | "nodeCpuPercent" | "queueLevelBuffers" | "framesDroppedTotal">[],
+): string | null {
+  function check<T>(rows: readonly T[], keys: readonly (keyof T)[]) {
+    for (const row of rows) {
+      for (const key of keys) {
+        const value = row[key];
+        if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+          return `Missing or invalid scoring input: ${String(key)}`;
+        }
+      }
+    }
+    return null;
+  }
+  return check(browser, [
+    "roundTripTimeMs", "jitterMs", "packetsLostTotal", "decodeTimeMeanMs",
+    "jitterBufferDelayMeanMs", "framesDropped", "bitrateKbps",
+  ]) ?? check(compute.filter(row => row.source === "engine_runtime"), [
+    "emulatorCpuPercent", "cameraCpuPercent", "nodeCpuPercent",
+  ]) ?? check(compute.filter(row => row.source === "encoder_pipeline"), [
+    "queueLevelBuffers", "framesDroppedTotal",
+  ]);
+}

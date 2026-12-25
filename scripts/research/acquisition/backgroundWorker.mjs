@@ -3,6 +3,8 @@
 // pairing capability; no shell, browser credential copying or visible window.
 import { prepareBackgroundResearch } from "./nativeRun.mjs";
 import { qualificationCases } from "../../../research/cases/registry.mjs";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 let session, disconnected=false, started=false;
 process.on("disconnect",()=>{disconnected=true;session?.cancel();});
@@ -14,7 +16,16 @@ process.once("message",async request=>{
     session=await prepareBackgroundResearch({game:request.game,condition:request.condition,repeat:request.repeat,outputRoot:request.outputRoot,createPairingTicket:()=>request.ticket});
     if(disconnected)session.cancel();else process.send?.({state:"running"});
     const result=await session.completed;
-    if(process.connected)process.send?.({state:"saved",folder:path.basename(result.output)});
+    const receipt = JSON.parse(await readFile(path.join(result.output, "case-01-receipt.json"), "utf8"));
+    if (receipt.condition !== request.condition || receipt.released !== true || receipt.qualificationOnly !== true ||
+        typeof receipt.runId !== "string" || !receipt.runId || typeof receipt.sessionId !== "string" || !receipt.sessionId) {
+      throw Error("Invalid qualification receipt");
+    }
+    const digest = value => createHash("sha256").update(value).digest("hex");
+    if (process.connected) process.send({
+      state: "saved", folder: path.basename(result.output),
+      runHash: digest(receipt.runId), sessionHash: digest(receipt.sessionId),
+    });
   }catch{if(process.connected)process.send?.({state:"failed"});process.exitCode=1;}
   finally{if(process.connected)process.disconnect();}
 });
