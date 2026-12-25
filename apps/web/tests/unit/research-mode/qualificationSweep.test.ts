@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { runQualificationSweep, NATIVE_RESEARCH_CASES } from "../../../src/features/research-mode/run/nativeResearchDestination.ts";
+import { runQualificationSweep, NATIVE_RESEARCH_CASES, readResearchResponse } from "../../../src/features/research-mode/run/nativeResearchDestination.ts";
 
 function syntheticDesktop(t: test.TestContext, replies: string[]) {
   const starts:string[]=[];
@@ -64,4 +64,16 @@ test("leaving setup during synthetic image preparation prevents the launch POST"
   await assert.rejects(pending,{name:"AbortError"});
   assert.equal(starts.length,1);
   assert.equal(progress.active,"");
+});
+
+
+test("research start and status response bodies are bounded and canceled", async () => {
+  assert.deepEqual(await readResearchResponse(Response.json({state:"saved"})), {state:"saved"});
+  let cancelled = false;
+  const stalled = new ReadableStream<Uint8Array>({
+    cancel() { cancelled = true; },
+  });
+  await assert.rejects(readResearchResponse(new Response(stalled), 5), /body timed out/);
+  assert.equal(cancelled, true);
+  await assert.rejects(readResearchResponse(new Response("x".repeat(16 * 1024 + 1))), /size limit/);
 });

@@ -31,6 +31,26 @@ export function researchChromeArgs({profile, url, headless}) {
     "--window-size=1280,800",...(headless?["--headless=new"]:["--new-window"]),target.href];
 }
 
+// Never wait indefinitely on a browser we started. The caller must retain
+// its profile lock if the owned child cannot be confirmed dead.
+export async function closeOwnedResearchChild(child, exited, { graceMs = 5000, killMs = 2000 } = {}) {
+  const waitForExit = async (ms) => {
+    let timer;
+    try {
+      return await Promise.race([
+        exited.then(() => true),
+        new Promise(resolve => { timer = setTimeout(() => resolve(false), ms); }),
+      ]);
+    } finally { clearTimeout(timer); }
+  };
+  if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+  if (await waitForExit(graceMs)) return;
+  if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+  if (await waitForExit(killMs)) return;
+  child.unref();
+  throw Error("Owned research browser did not exit; profile remains locked");
+}
+
 export async function launchResearchChrome({profile=defaultResearchChromeProfile(),url,headless}) {
   const args=researchChromeArgs({profile,url,headless});
   await fs.mkdir(profile,{recursive:true,mode:0o700});
@@ -47,12 +67,18 @@ export async function launchResearchChrome({profile=defaultResearchChromeProfile
     await new Promise((resolve,reject)=>{child.once("spawn",resolve);child.once("error",reject);});
   }catch(error){await fs.unlink(lock);throw error;}
   const exited=new Promise(resolve=>child.once("exit",(code,signal)=>resolve({code,signal})));
-  const cleaned=exited.then(()=>fs.unlink(lock).catch(()=>{}));
+  const cleaned=exited.then(()=>fs.unlink(lock));
+  // A natural exit may precede close(); retain the failure for close() without
+  // allowing an unhandled rejection to crash the background worker.
+  void cleaned.catch(()=>{});
+  let closing;
   return {
     exited,
-    async close(){
-      if(child.exitCode===null&&child.signalCode===null)child.kill("SIGTERM");
-      await cleaned;
+    close(){
+      return closing ??= (async()=>{
+        await closeOwnedResearchChild(child, exited);
+        await cleaned;
+      })();
     },
   };
 }

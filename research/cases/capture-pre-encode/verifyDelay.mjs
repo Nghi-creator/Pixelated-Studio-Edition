@@ -15,6 +15,12 @@ export function verifyCaptureDelayWindows(csv, recordingStart) {
     lastPts=pts;previousWall=wall;
     return {wall,holdMs};
   });
+  const recorded = frames.filter(frame=>frame.wall>=recordingStart && frame.wall<recordingStart+60000);
+  for (let i=1;i<recorded.length;i++) {
+    // Keep the existing 250ms boundary allowance for every admission gap,
+    // including gaps crossing an analysis-window boundary.
+    assert(recorded[i].wall-recorded[i-1].wall<=250,"Capture witness has an admission gap");
+  }
   return Array.from({length:6},(_,index)=>{
     const start=recordingStart+10000*index;
     const selected=frames.filter(frame=>frame.wall>=start&&frame.wall<start+10000);

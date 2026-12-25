@@ -139,11 +139,16 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   clearTimeout(timer);relay.close();audio.close();
 }
 
+function verifyRelayClockBounds(bounds) {
+  assert(Array.isArray(bounds) && bounds.length === 2 &&
+    bounds.every(offset => Number.isFinite(offset) && Math.abs(offset) <= 100) &&
+    bounds[0] <= bounds[1], "Invalid relay clock bounds");
+  return bounds;
+}
+
 export function verifyRelaySelection(proof, relay) {
   assert(proof?.selected?.address === "127.0.0.1", "Missing local relay selection");
-  assert(Array.isArray(proof.clockBoundsMs) && proof.clockBoundsMs.length === 2 &&
-    proof.clockBoundsMs.every(offset => Number.isFinite(offset) && Math.abs(offset) <= 100) &&
-    proof.clockBoundsMs[0] <= proof.clockBoundsMs[1], "Invalid relay clock bounds");
+  verifyRelayClockBounds(proof.clockBoundsMs);
   assert.equal(proof.mode, relay.mode);
   assert(Number.isSafeInteger(proof.videoSsrc) && proof.videoSsrc >= 0 && proof.videoSsrc <= 0xffffffff,
     "Missing video SSRC");
@@ -160,12 +165,17 @@ export function verifyRelayWindows(proof, recordingStart) {
   const sender = proof.mode === "sender_queue_buildup";
   if (variable) assert.equal(proof.queueHighWater, 0);
   assert(Number.isSafeInteger(recordingStart));
+  const [minimumOffset, maximumOffset] = verifyRelayClockBounds(proof.clockBoundsMs);
   const bins = new Map(proof.seconds.map(bin => [bin.start, bin]));
   assert.equal(bins.size, proof.seconds.length);
   return Array.from({length:6}, (_, index) => {
     const start = recordingStart + index * 10000;
     let count = 0, total = 0, min = Infinity, max = 0, queuedBehind = 0, peakDepth = 0;
-    for (let time = Math.ceil(start / 1000) * 1000; time + 1000 <= start + 10000; time += 1000) {
+    // Relay clock = host clock + offset. A bin must lie inside the
+    // recording window for *every* offset within the measured bounds.
+    const lower = start + maximumOffset;
+    const upper = start + 10000 + minimumOffset;
+    for (let time = Math.ceil(lower / 1000) * 1000; time + 1000 <= upper; time += 1000) {
       const bin = bins.get(time);
       assert(bin && Number.isSafeInteger(bin.count) && bin.count > 0, "Missing relay coverage");
       assert([bin.min, bin.max, bin.total].every(Number.isFinite) &&

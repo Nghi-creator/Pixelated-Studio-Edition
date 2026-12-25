@@ -5,6 +5,7 @@ import test from "node:test";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { createResearchBundleManifest, RESEARCH_BUNDLE_V2_REQUIRED_FILES } from "../../../apps/web/src/features/player/research/researchBundleManifest.ts";
 import { createResearchRunBundleTar } from "../../../apps/web/src/features/player/research/researchRunBundle.ts";
 import { nativePlan, serveNativeAcquisition, verifyHostPublicationWindows, verifyCaptureDelayWindows, serveNativeCasePicker } from "./nativeRun.mjs";
 const catalog = { schema_version: "condition-catalog-v1", conditions: [{id:"normal_playback"},{id:"fixed_relay_delay"},{id:"client_delay_before_draw"}] };
@@ -51,27 +52,38 @@ test("local receiver rejects foreign origins and retains invalid evidence withou
 });
 
 
-for (const completionKind of ["automatic","manual"]) test(`native TAR requires automatic completion and matching release (${completionKind})`, async () => {
+for (const completionKind of ["automatic","manual","clock_mismatch","unsupported_metric","source_count","duration","metadata_schema","file_declaration"]) test(`native TAR requires automatic completion and matching release (${completionKind})`, async () => {
  const temp=await fs.mkdtemp(path.join(os.tmpdir(),"pixelated-native-valid-test-"));
  try {
   const plan=nativePlan(["--game","game","--case","normal_playback","--url","http://127.0.0.1:5173"],catalog);
   const output=path.join(temp,"capture");
   const runId="fixture-run",sessionId="fixture-session";
-  const manifest={bundleType:"pixelated_research_run",schemaVersion:2,runId,comparisonCaseId:runId,phase:"healthy",privacy:{sanitized:true},telemetrySources:{browser_webrtc:"supported",engine_runtime:"supported",encoder_pipeline:"supported"}};
-  const metadata={runId,sessionId,game:{id:"game"},streamProfile:{id:"balanced"},playerMode:"host",scenario:"localhost",runConfiguration:{audioMuted:true,audioVolume:0,warmupDurationMs:15000,recordingDurationMs:60000,phase:"healthy",streamProfileId:"balanced"}};
+  const manifest=createResearchBundleManifest({runId,comparisonCaseId:runId,phase:"healthy",
+    files:RESEARCH_BUNDLE_V2_REQUIRED_FILES.map(name=>({name,required:true,mediaType:name.endsWith(".json")?"application/json":"text/csv"})),
+    measurementSupport:{"browser_webrtc.jitterMs":"supported"},
+    telemetrySources:{browser_webrtc:"supported",engine_runtime:"supported",encoder_pipeline:"supported"}});
+  const metadata={schemaVersion:1,runId,sessionId,game:{id:"game"},streamProfile:{id:"balanced",fps:60,bitrateKbps:1400},playerMode:"host",scenario:"localhost",runConfiguration:{audioMuted:true,audioVolume:0,warmupDurationMs:15000,recordingDurationMs:60000,phase:"healthy",streamProfileId:"balanced"}};
+  const summary={schemaVersion:2,runId,sessionId,eventCount:4,validity:{isValid:true,reasons:[],
+    sources:Object.fromEntries(["browserWebrtc","engineRuntime","encoderPipeline"].map(name=>[name,{sampleCount:60,availableSampleCount:60}]))},
+    recording:{durationMs:59000,sampleCount:60}};
+  if(completionKind==="unsupported_metric")manifest.measurementSupport["browser_webrtc.jitterMs"]="unsupported";
+  if(completionKind==="source_count")summary.validity.sources.engineRuntime={sampleCount:61,availableSampleCount:61};
+  if(completionKind==="duration")summary.recording.durationMs=59500;
+  if(completionKind==="metadata_schema")delete metadata.schemaVersion;
+  if(completionKind==="file_declaration")manifest.files.pop();
   const {browser,engine}=syntheticTelemetry();
   const events=researchRunEventsToCsv([
     [1000,"first_non_black_frame",null],
     [1001,"research_warmup_started",{durationMs:15000}],
     [16001,"research_recording_started",{durationMs:60000}],
     [76001,"research_recording_completed",{completionKind,sampleCount:60,computeSampleCount:120}],
-  ].map(([elapsedMs,name,details])=>({elapsedMs,capturedAt:new Date(elapsedMs).toISOString(),name,details,runId,sessionId})));
-  const tar=createResearchRunBundleTar([["bundle-manifest.json",JSON.stringify(manifest)],["run-metadata.json",JSON.stringify(metadata)],["summary.json",JSON.stringify({runId,sessionId,eventCount:4,validity:{isValid:true},recording:{durationMs:60000,sampleCount:60}})],["stream-events.csv",events],["stream-telemetry.csv",browser],["engine-telemetry.csv",engine]].map(([name,data])=>({name,data})));
+  ].map(([elapsedMs,name,details])=>({elapsedMs,capturedAt:new Date(elapsedMs+(completionKind==="clock_mismatch"&&name==="research_recording_completed"?100:0)).toISOString(),name,details:completionKind!=="manual"&&name==="research_recording_completed"?{...details,completionKind:"automatic"}:details,runId,sessionId})));
+  const tar=createResearchRunBundleTar([["bundle-manifest.json",JSON.stringify(manifest)],["run-metadata.json",JSON.stringify(metadata)],["summary.json",JSON.stringify(summary)],["stream-events.csv",events],["stream-telemetry.csv",browser],["engine-telemetry.csv",engine]].map(([name,data])=>({name,data})));
   const session=await serveNativeAcquisition(plan,output,{timeoutMs:5000});
   const [port,token]=new URLSearchParams(new URL(session.launchUrl).hash.slice(1)).get("native").split(".");
   const url="http://127.0.0.1:"+port;
   const headers={Origin:plan.origin,Authorization:"Bearer "+token,"X-Research-Run-Id":runId};
-  const rejection=completionKind==="manual" ? assert.rejects(session.completed,/did not validate/) : null;
+  const rejection=completionKind!=="automatic" ? assert.rejects(session.completed,/did not validate/) : null;
   const response=await fetch(url+"/tar",{method:"POST",headers:{...headers,"Content-Type":"application/x-tar","X-Research-Filename":"pixelated-research-bundle-fixture.tar"},body:tar});
   if(rejection){
     try {
@@ -181,6 +193,12 @@ test("capture hold requires a local qualified runtime and measured pre-encode de
  assert.equal(verifyCaptureDelayWindows(witness(81.5,0),start).length,6);
  assert.throws(()=>verifyCaptureDelayWindows(witness(79,0),start),/hold/);
  assert.throws(()=>verifyCaptureDelayWindows(witness(81,1),start),/failure/);
+ const burst=Array.from({length:3600},(_,i)=>{
+   const w=Math.floor(i/600), f=i%600;
+   const wall=start+w*10000+(f<300?f:9700+f-300);
+   return [BigInt(wall)*1000000n,81,i+1,0].join(",");
+ }).join("\n");
+ assert.throws(()=>verifyCaptureDelayWindows(burst,start),/admission gap/);
 });
 
 test("authenticated local case selector chooses only a ready known actuator", async () => {

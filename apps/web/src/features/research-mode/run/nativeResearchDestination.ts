@@ -112,6 +112,42 @@ export function connectNativeCasePicker(launch:{port:number;token:string},expect
   };
 }
 
+// engineFetch has a deadline for response headers. Status and start responses
+// also need a bounded body read so a stalled stream cannot suspend a sweep.
+export async function readResearchResponse(response: Response, timeoutMs = 5000): Promise<unknown> {
+  if (!response.body) throw Error("Missing research response");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let completed = false;
+  try {
+    const read = async () => {
+      let body = "", size = 0;
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > 16 * 1024) throw Error("Research response exceeds size limit");
+        body += decoder.decode(value, { stream: true });
+      }
+      body += decoder.decode();
+      return JSON.parse(body) as unknown;
+    };
+    const value = await Promise.race([
+      read(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(Error("Research response body timed out")), timeoutMs);
+      }),
+    ]);
+    completed = true;
+    return value;
+  } finally {
+    clearTimeout(timer);
+    if (!completed) void reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
 let preparingResearchPath: string | null = null;
 export function isPreparingResearchCase(pathname:string) {
   return preparingResearchPath===pathname;
@@ -159,7 +195,7 @@ async function requestPairedResearchCase(game:string,condition:NativeCaseId,mode
     }
   }
   if(!response.ok)throw Error("Desktop research runner unavailable or actuator not ready.");
-  const data=await response.json() as {launchUrl?:string;backgroundRunId?:string};
+  const data=await readResearchResponse(response) as {launchUrl?:string;backgroundRunId?:string};
   if(mode==="background") {
     if(typeof data.backgroundRunId!=="string"||!/^[a-f0-9]{32}$/.test(data.backgroundRunId))throw Error("Invalid background run response.");
     return {backgroundRunId:data.backgroundRunId} as const;
@@ -174,7 +210,7 @@ export async function readBackgroundResearchStatus(id:string) {
   if(!/^[a-f0-9]{32}$/.test(id))throw Error("Invalid run identifier");
   const response=await engineFetch(`http://127.0.0.1:8091/research/run/start?id=${id}`,{method:"GET",credentials:"omit",cache:"no-store",redirect:"error",headers:engineControlAuthHeaders()},5000);
   if(!response.ok)throw Error("Background run status unavailable");
-  const data=await response.json() as {state?:string;folder?:string;condition?:string;runHash?:string;sessionHash?:string};
+  const data=await readResearchResponse(response) as {state?:string;folder?:string;condition?:string;runHash?:string;sessionHash?:string};
   if(data.state!=="running"&&data.state!=="saved"&&data.state!=="failed")throw Error("Invalid status");
   return data;
 }
