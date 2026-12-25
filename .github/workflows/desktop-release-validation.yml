@@ -64,7 +64,7 @@ jobs:
       matrix:
         include:
           - label: macOS DMG
-            os: macos-14
+            os: macos-15
             artifact: macos-dmg
           - label: Windows NSIS
             os: windows-latest

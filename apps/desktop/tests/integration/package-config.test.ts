@@ -133,7 +133,7 @@ describe("desktop package config", () => {
     );
     const workflow = fs.readFileSync(workflowPath, "utf8");
 
-    assert.match(workflow, /os: macos-14/);
+    assert.match(workflow, /os: macos-15/);
     assert.match(workflow, /os: windows-latest/);
     assert.match(workflow, /os: ubuntu-latest/);
     assert.match(workflow, /npm run dist:ci --prefix apps\/desktop/);
