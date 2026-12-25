@@ -512,7 +512,9 @@ export async function prepareBackgroundResearch({game,condition,outputRoot,repea
         // Close the browser first. Only release an engine session whose ID was
         // reported by this run and still matches the active engine. Never stop
         // an unrelated manually launched game. Keep the credential in Docker.
-        session.close();await browser.close();
+        session.close();
+        try { await browser.close(); }
+        catch { console.error("Owned research browser cleanup could not be verified."); }
         try {
           const active=hostEngineStatus().activeSessionId;
           if(active&&session.ownedSessions.has(active)) {
@@ -521,10 +523,17 @@ export async function prepareBackgroundResearch({game,condition,outputRoot,repea
           }
         }catch{console.error("Failed research session release could not be verified.");}
         throw error;
-      } finally {session.close();await browser.close();desktopResearchActive=false;}
+      } finally {
+        try { session.close(); await browser.close(); }
+        finally { desktopResearchActive=false; }
+      }
     })();
     return {completed,output:session.output,cancel:()=>session.close()};
-  } catch (error) {session?.close();if(browser)await browser.close();desktopResearchActive=false;throw error;}
+  } catch (error) {
+    try { session?.close(); if(browser) await browser.close(); }
+    finally { desktopResearchActive=false; }
+    throw error;
+  }
 }
 export async function startBackgroundResearch(options) {
   return (await prepareBackgroundResearch(options)).completed;
