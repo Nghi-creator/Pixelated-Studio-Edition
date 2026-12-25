@@ -11,7 +11,7 @@ import { verifyRelayWindows } from "../../../research/shared/relay/nativeRelay.m
 import { verifyHostPublicationWindows } from "../../../research/cases/host-frame-production/verifyPublication.mjs";
 import { verifyCaptureDelayWindows } from "../../../research/cases/capture-pre-encode/verifyDelay.mjs";
 export { verifyHostPublicationWindows, verifyCaptureDelayWindows };
-import { docker, hostEngineStatus } from "../../../research/shared/runtime/engineStatus.mjs";
+import { docker, hostEngineStatus, requireIdleEngine } from "../../../research/shared/runtime/engineStatus.mjs";
 import { hostCondition, hostImage, verifyHostRuntime } from "../../../research/cases/host-frame-production/runtime.mjs";
 import { captureCondition, captureImage, verifyCaptureRuntime } from "../../../research/cases/capture-pre-encode/runtime.mjs";
 import { qualificationCases, caseAdapters } from "../../../research/cases/registry.mjs";
@@ -450,8 +450,7 @@ let desktopResearchActive = false;
 export function desktopResearchRuntime(condition) {
   assert(qualificationCases.includes(condition), "Unknown case");
   assert(!desktopResearchActive, "A research acquisition is already active");
-  const state=hostEngineStatus();
-  assert(!state.activeSessionId&&!state.retroarchRunning&&!state.cameraRunning,"Engine is busy");
+  requireIdleEngine(hostEngineStatus());
   const available=selectorOptions().find(option=>option.condition===condition);
   if (available?.available) {
     try {
@@ -508,6 +507,9 @@ export async function prepareBackgroundResearch({game,condition,outputRoot,repea
     const completed=(async()=>{
       try {
         await Promise.race([awaitNativeRun(session),browser.exited.then(()=>{throw Error("Research browser closed before acquisition finished");})]);
+        // Verify the authenticated idle state independently of the browser's
+        // release acknowledgement before the worker can declare a saved run.
+        requireIdleEngine(hostEngineStatus());
         return {output:session.output};
       } catch(error) {
         // Close the browser first. Only release an engine session whose ID was
