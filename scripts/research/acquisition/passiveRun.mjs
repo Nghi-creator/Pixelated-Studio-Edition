@@ -53,6 +53,61 @@ function outputPlan(options, attemptId) {
     execute: options.execute, scientificAcceptance: "not_assessed" };
 }
 
+// Fail at the native receipt boundary for the same core envelope defects
+// rejected by fixed-run ingestion. Older non-native engineering readers are
+// unchanged; this is not a substitute for the analyzer's full validation.
+function validateStrictEnvelope(manifest, metadata, summary) {
+  assert.equal(metadata.schemaVersion, 1, "Missing run metadata schema");
+  assert.equal(summary.schemaVersion, 2, "Missing summary schema");
+  for (const key of ["fps","bitrateKbps"]) {
+    const value = metadata.streamProfile[key];
+    assert(value === null || (Number.isFinite(value) && value >= 0), "Invalid stream profile metadata");
+  }
+  assert(Array.isArray(manifest.files), "Missing manifest file declarations");
+  const entries = new Map();
+  for (const entry of manifest.files) {
+    assert(entry && typeof entry.name === "string" && !entries.has(entry.name) &&
+      typeof entry.required === "boolean" && typeof entry.mediaType === "string" &&
+      entry.mediaType.trim(), "Invalid manifest file declaration");
+    entries.set(entry.name, entry);
+    if (entry.required) assert(REQUIRED_FILES.includes(entry.name), "Unexpected required bundle member");
+  }
+  for (const name of REQUIRED_FILES) {
+    const entry = entries.get(name);
+    assert(entry?.required === true && entry.mediaType === (name.endsWith(".json") ? "application/json" : "text/csv"),
+      "Missing required bundle declaration");
+  }
+  const omitted = manifest.privacy.omittedFields;
+  assert(Array.isArray(omitted) && ["absolutePath","engineToken","hostname","rawPeerId","shareUrl","username"].every(key=>omitted.includes(key)),
+    "Missing privacy omissions");
+  const support = manifest.measurementSupport;
+  assert(support && typeof support === "object" && !Array.isArray(support) &&
+    Object.values(support).every(state=>["supported","unsupported","unavailable"].includes(state)),
+    "Invalid measurement support declarations");
+  for (const key of [
+    "browser_webrtc.bitrateKbps","browser_webrtc.jitterMs","browser_webrtc.packetsLostTotal",
+    "browser_webrtc.roundTripTimeMs","browser_webrtc.framesDropped","browser_webrtc.decodeTimeMeanMs",
+    "browser_webrtc.jitterBufferDelayMeanMs","engine_runtime.nodeCpuPercent",
+    "engine_runtime.emulatorCpuPercent","engine_runtime.cameraCpuPercent",
+    "encoder_pipeline.framesDroppedTotal","encoder_pipeline.queueLevelBuffers",
+  ]) {
+    // The analyzer permits older absent declarations if all raw samples exist,
+    // but an explicit negative declaration invalidates a scoring input.
+    assert(!Object.hasOwn(support,key) || support[key] === "supported", "Unavailable scoring declaration: " + key);
+  }
+  assert(summary.validity?.isValid === true && Array.isArray(summary.validity.reasons) &&
+    summary.validity.reasons.length === 0, "Invalid summary validity");
+  const counts = summary.validity.sources;
+  const sourceNames = ["browserWebrtc","engineRuntime","encoderPipeline"];
+  assert(counts && Object.keys(counts).length === sourceNames.length, "Invalid summary source declarations");
+  for (const name of sourceNames) {
+    const source = counts[name];
+    assert(Number.isSafeInteger(source?.sampleCount) && source.sampleCount >= 60 &&
+      source.availableSampleCount === source.sampleCount, "Invalid declared source counts");
+  }
+  return counts;
+}
+
 export function validateExport({ manifest, metadata, summary, events, expected }) {
   assert.equal(manifest.bundleType, "pixelated_research_run");
   assert.equal(manifest.schemaVersion, 2);
@@ -85,7 +140,9 @@ export function validateExport({ manifest, metadata, summary, events, expected }
   }
   assert.equal(events.split(/\r?\n/, 1)[0], "captured_at,elapsed_ms,run_id,session_id,event,details_json");
   const rawEvents = nativeCsvRows(events, 10000);
+  let sourceCounts;
   if (expected.strictNative) {
+    sourceCounts = validateStrictEnvelope(manifest, metadata, summary);
     verifyNativeClock(rawEvents, { allowEqual: true, relativeTolerance: 1e-6 });
     assert(rawEvents.every(row => row.run_id === expected.runId), "Foreign event run");
   }
@@ -128,7 +185,8 @@ export function validateExport({ manifest, metadata, summary, events, expected }
   assert(!rows.some(row => ["research_run_cancelled", "research_run_invalidated", "connection_failed",
     "connection_disconnected"].includes(row.name)), "Run has invalidation or disconnect evidence");
   return { runId: expected.runId, sessionId: metadata.sessionId, sampleCount: summary.recording.sampleCount,
-    ...(expected.strictNative ? {recordingStart:Date.parse(rows.find(row=>row.name==="research_recording_started").capturedAt)} : {}),
+    ...(expected.strictNative ? {recordingStart:Date.parse(rows.find(row=>row.name==="research_recording_started").capturedAt),
+      summaryDurationMs:summary.recording.durationMs,sourceCounts} : {}),
     durationMs: end - start, sourceSupport: manifest.telemetrySources };
 }
 

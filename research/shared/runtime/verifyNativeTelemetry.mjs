@@ -89,6 +89,10 @@ function coverage(samples, identity, fields, relativeTolerance = 0) {
 export function verifyNativeTelemetry(browserCsv, engineCsv, identity) {
   const browser = nativeCsvRows(browserCsv, 66);
   assert.equal(browser.length, identity.sampleCount, "Browser count mismatch");
+  if (identity.summaryDurationMs !== undefined) {
+    assert(Math.abs(Date.parse(browser.at(-1).captured_at)-Date.parse(browser[0].captured_at)-
+      identity.summaryDurationMs) <= 1, "Summary recording duration disagrees with telemetry");
+  }
   coverage(browser, identity, ["round_trip_time_ms", "jitter_ms", "packets_lost_total",
     "decode_time_mean_ms", "jitter_buffer_delay_mean_ms", "frames_dropped", "bitrate_kbps"], 1e-6);
   verifyMonotonicCounter(browser, "frames_dropped");
@@ -116,6 +120,11 @@ export function verifyNativeTelemetry(browserCsv, engineCsv, identity) {
   coverage(runtime, identity, ["emulator_cpu_percent","camera_cpu_percent","node_cpu_percent"]);
   coverage(encoder, identity, ["queue_level_buffers","frames_dropped_total"]);
   verifyMonotonicCounter(encoder, "frames_dropped_total");
+  if (identity.sourceCounts !== undefined) {
+    for (const [name, rows] of [["browserWebrtc",browser],["engineRuntime",runtime],["encoderPipeline",encoder]]) {
+      assert.equal(identity.sourceCounts[name].sampleCount, rows.length, "Summary source count disagrees with telemetry");
+    }
+  }
   // Both engine sources are emitted by the same poll, not independent clocks.
   assert.deepEqual(runtime.map(row => [row.captured_at, row.elapsed_ms]),
     encoder.map(row => [row.captured_at, row.elapsed_ms]), "Engine poll identities disagree");
