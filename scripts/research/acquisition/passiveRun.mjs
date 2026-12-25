@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Drive the existing production research player; never implement a second collector.
-import { verifyNativeTelemetry } from "../../../research/shared/runtime/verifyNativeTelemetry.mjs";
+import { nativeCsvRows, verifyNativeTelemetry } from "../../../research/shared/runtime/verifyNativeTelemetry.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -83,14 +83,11 @@ export function validateExport({ manifest, metadata, summary, events, expected }
   for (const source of ["browser_webrtc", "engine_runtime", "encoder_pipeline"]) {
     assert.equal(manifest.telemetrySources?.[source], "supported", `Unsupported telemetry source: ${source}`);
   }
-  // Native event CSV uses a fixed first five fields followed by quoted JSON. Parse
-  // those fields only; never trust free-form metadata as proof of physical truth.
-  const lines = events.trimEnd().split(/\r?\n/);
-  assert.equal(lines.shift(), "captured_at,elapsed_ms,run_id,session_id,event,details_json");
-  const rows = lines.map(line => {
-    const [capturedAt, elapsed, runId, sessionId, name] = line.split(",", 5);
-    return { capturedAt, elapsed: Number(elapsed), runId, sessionId, name };
-  });
+  assert.equal(events.split(/\r?\n/, 1)[0], "captured_at,elapsed_ms,run_id,session_id,event,details_json");
+  const rows = nativeCsvRows(events, 10000).map(row => ({
+    capturedAt: row.captured_at, elapsed: row.elapsed_ms ? Number(row.elapsed_ms) : NaN,
+    runId: row.run_id, sessionId: row.session_id, name: row.event, details: row.details_json,
+  }));
   const one = name => {
     const matches = rows.filter(row => row.name === name);
     assert.equal(matches.length, 1, `Expected one ${name} event`);
@@ -110,6 +107,11 @@ export function validateExport({ manifest, metadata, summary, events, expected }
   if (expected.strictNative) {
     assert(metadata.runConfiguration.audioMuted === true && metadata.runConfiguration.audioVolume === 0,
       "Native playback must be muted");
+    const details = name => JSON.parse(rows.find(row => row.name === name).details);
+    assert.equal(details("research_warmup_started").durationMs, WARMUP_MS);
+    assert.equal(details("research_recording_started").durationMs, RECORDING_MS);
+    assert.equal(details("research_recording_completed").completionKind, "automatic");
+    assert(!rows.some(row => row.name === "engine_error"), "Engine failure during capture");
     const wall = name => Date.parse(rows.find(row => row.name === name).capturedAt);
     const warmupMs = wall("research_recording_started") - wall("research_warmup_started");
     const recordingMs = wall("research_recording_completed") - wall("research_recording_started");

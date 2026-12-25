@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 // Native v2 success rows are single-line CSV. Handle quoted cells (including
 // commas in stream IDs) without treating arbitrary error text as observations.
-function rows(text, limit) {
+export function nativeCsvRows(text, limit) {
   assert(text.length <= 2_000_000, "Oversized fixed-run telemetry");
   const lines = text.trimEnd().split(/\r?\n/);
   assert(lines.length > 1 && lines.length <= limit + 1, "Invalid telemetry length");
@@ -46,7 +46,7 @@ function coverage(samples, identity, fields) {
 }
 
 export function verifyNativeTelemetry(browserCsv, engineCsv, identity) {
-  const browser = rows(browserCsv, 66);
+  const browser = nativeCsvRows(browserCsv, 66);
   assert.equal(browser.length, identity.sampleCount, "Browser count mismatch");
   coverage(browser, identity, ["round_trip_time_ms", "jitter_ms", "packets_lost_total",
     "decode_time_mean_ms", "jitter_buffer_delay_mean_ms", "frames_dropped", "bitrate_kbps"]);
@@ -63,7 +63,7 @@ export function verifyNativeTelemetry(browserCsv, engineCsv, identity) {
       previous.lost - lost <= received - previous.received, "Packet continuity failed");
     previous = { stream, received, lost };
   }
-  const engine = rows(engineCsv, 132);
+  const engine = nativeCsvRows(engineCsv, 132);
   for (const row of engine) {
     assert(row.schema_version === "1" && row.run_id === identity.runId &&
       ["engine_runtime","encoder_pipeline"].includes(row.source) &&
