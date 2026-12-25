@@ -181,6 +181,12 @@ test("capture hold requires a local qualified runtime and measured pre-encode de
  assert.equal(verifyCaptureDelayWindows(witness(81.5,0),start).length,6);
  assert.throws(()=>verifyCaptureDelayWindows(witness(79,0),start),/hold/);
  assert.throws(()=>verifyCaptureDelayWindows(witness(81,1),start),/failure/);
+ const burst=Array.from({length:3600},(_,i)=>{
+   const w=Math.floor(i/600), f=i%600;
+   const wall=start+w*10000+(f<300?f:9700+f-300);
+   return [BigInt(wall)*1000000n,81,i+1,0].join(",");
+ }).join("\n");
+ assert.throws(()=>verifyCaptureDelayWindows(burst,start),/admission gap/);
 });
 
 test("authenticated local case selector chooses only a ready known actuator", async () => {

@@ -31,7 +31,7 @@ test("the selected video stream crosses the relay unchanged after 80 ms, while c
 test("fixed relay qualification needs successful video sends throughout all six recording windows", async () => {
   const { verifyRelayWindows } = await import("./nativeRelay.mjs");
   const seconds = Array.from({length:60}, (_,i)=>({start:i*1000,count:30,min:80,max:85,total:2430}));
-  const proof = {mode:"fixed_relay_delay",active:true,failed:false,dropped:0,seconds};
+  const proof = {mode:"fixed_relay_delay",active:true,failed:false,dropped:0,clockBoundsMs:[0,0],seconds};
   assert.equal(verifyRelayWindows(proof,0).length,6);
   seconds.splice(31,1);
   assert.throws(()=>verifyRelayWindows(proof,0),/coverage/);
@@ -77,7 +77,7 @@ for (const mode of ["variable_path_delay","sender_queue_buildup"]) {
 
 test("variable timing and sender backlog require different evidence in every recording window", async () => {
   const {verifyRelayWindows} = await import("./nativeRelay.mjs");
-  const proof = {mode:"variable_path_delay",failed:false,dropped:0,active:true,queueHighWater:0,
+  const proof = {mode:"variable_path_delay",failed:false,dropped:0,active:true,queueHighWater:0,clockBoundsMs:[0,0],
     seconds:Array.from({length:60},(_,i)=>({start:i*1000,count:60,min:40,max:120,total:4800,queuedBehind:0,peakDepth:0}))};
   assert.equal(verifyRelayWindows(proof,0)[5].peakDepth,0);
   proof.seconds[34].queuedBehind=1;
@@ -107,4 +107,19 @@ test("synthetic relay witness must bind numeric timing and selected video stream
     {selected:{...proof.selected,remotePort:38002}}]){
     assert.throws(()=>verifyRelaySelection({...proof,...change},relay));
   }
+});
+
+
+test("relay bins must be wholly inside every possible clock-aligned window", async () => {
+  const { verifyRelayWindows } = await import("./nativeRelay.mjs");
+  const proof = {mode:"fixed_relay_delay",active:true,failed:false,dropped:0,
+    clockBoundsMs:[-2,3],
+    seconds:Array.from({length:60}, (_,i)=>({start:i*1000,count:30,min:80,max:85,total:2430}))};
+  // Only eight whole seconds are guaranteed to belong to each window.
+  assert.equal(verifyRelayWindows(proof,0)[0].count,240);
+  proof.seconds[0].count=0; // An uncertain boundary bin cannot affect this window.
+  assert.equal(verifyRelayWindows(proof,0)[0].count,240);
+  proof.seconds[1].count=0;
+  assert.throws(()=>verifyRelayWindows(proof,0),/coverage/);
+  assert.throws(()=>verifyRelayWindows({...proof,clockBoundsMs:undefined},0),/clock bounds/);
 });
