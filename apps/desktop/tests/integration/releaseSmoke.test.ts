@@ -6,6 +6,7 @@ import {
   EXPECTED_RENDERER_SCRIPTS,
   assertBrowserScript,
   assertPreloadScript,
+  assertResearchRunner,
   createArchiveEntryMap,
   getHtmlScriptSources,
   normalizeArchiveEntry,
@@ -117,5 +118,13 @@ describe("desktop packaged release smoke helpers", () => {
       () => assertPreloadScript(`${bridge}\nrequire("./main/companion/invite/qr");`, "preload.js"),
       /unsupported sandbox modules/,
     );
+  });
+});
+
+describe("desktop research runner packaging", () => {
+  it("checks the real module graph without launching a browser or engine", async () => {
+    const checkout = path.resolve(__dirname, "../../../../..");
+    await assertResearchRunner(checkout);
+    await assert.rejects(assertResearchRunner(path.join(checkout, "apps")), /worker/);
   });
 });

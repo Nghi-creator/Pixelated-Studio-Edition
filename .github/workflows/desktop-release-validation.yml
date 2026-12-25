@@ -6,6 +6,10 @@ on:
       - ".github/workflows/desktop-release-validation.yml"
       - "apps/desktop/**"
       - "engine/runtime/**"
+      - "research/**"
+      - "scripts/research/acquisition/nativeRun.mjs"
+      - "scripts/research/acquisition/backgroundWorker.mjs"
+      - "scripts/research/acquisition/passiveRun.mjs"
   push:
     branches:
       - main
@@ -13,6 +17,10 @@ on:
       - ".github/workflows/desktop-release-validation.yml"
       - "apps/desktop/**"
       - "engine/runtime/**"
+      - "research/**"
+      - "scripts/research/acquisition/nativeRun.mjs"
+      - "scripts/research/acquisition/backgroundWorker.mjs"
+      - "scripts/research/acquisition/passiveRun.mjs"
   workflow_dispatch:
     inputs:
       release_tag:
