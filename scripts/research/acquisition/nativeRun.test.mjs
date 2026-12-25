@@ -203,3 +203,24 @@ test("browser progress records allowlisted milestones and the owned session, not
   assert.equal((await post("backend_session_created","wrong")).status,401);assert.equal((await post("arbitrary")).status,422);assert.equal((await post("backend_session_created")).status,200);assert.equal((await post("backend_session_created")).status,200);assert.deepEqual([...session.ownedSessions],["session-1"]);
   const trace=JSON.parse(await fs.readFile(path.join(output,"browser-stages.jsonl"),"utf8"));assert.deepEqual(Object.keys(trace).sort(),["receivedAt","runId","sessionId","stage"]);
 });
+
+test("cancellation closes a stalled synthetic TAR upload without issuing a receipt",async t=>{
+  const {request}=await import("node:http");
+  const temp=await fs.mkdtemp(path.join(os.tmpdir(),"synthetic-stalled-"));
+  const plan=nativePlan(["--game","game","--case","normal_playback"],catalog);
+  const output=path.join(temp,"capture");
+  const session=await serveNativeAcquisition(plan,output,{timeoutMs:5000});
+  const [port,token]=new URLSearchParams(new URL(session.launchUrl).hash.slice(1)).get("native").split(".");
+  const upload=request({hostname:"127.0.0.1",port,path:"/tar",method:"POST",headers:{
+    Origin:plan.origin,Authorization:"Bearer "+token,"X-Research-Run-Id":"synthetic",
+    "X-Research-Filename":"pixelated-research-bundle-synthetic.tar","Content-Type":"application/x-tar"}});
+  t.after(async()=>{upload.destroy();session.close();await fs.rm(temp,{recursive:true,force:true});});
+  const closed=new Promise(resolve=>upload.on("error",resolve));
+  const failed=assert.rejects(session.completed,/cancelled/);
+  await new Promise(resolve=>upload.write("unfinished",resolve));
+  session.close();
+  await failed;
+  const timeout=AbortSignal.timeout(2000);
+  await Promise.race([closed,new Promise((_,reject)=>timeout.addEventListener("abort",()=>reject(Error("Open upload"))))]);
+  assert.deepEqual(await fs.readdir(output),[]);
+});

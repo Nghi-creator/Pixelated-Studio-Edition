@@ -18,7 +18,7 @@ export function parseNativeResearchLaunch(hash: string, search = "") {
 export async function connectNativeResearchDestination(launch: { port: number; token: string }) {
   const base = `http://127.0.0.1:${launch.port}`;
   const headers = { Authorization: `Bearer ${launch.token}` };
-  const ready = await fetch(base + "/ready", { headers, credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(5000) });
+  const ready = await fetch(base + "/ready", { headers, credentials: "omit", redirect:"error", cache: "no-store", signal: AbortSignal.timeout(5000) });
   if (!ready.ok) throw new Error("Local acquisition receiver not available.");
   const proof = await ready.json() as { relayPort?:number; ok?: boolean; repeat?: number; game?: string; runs?: NativeCaseRun[] };
   if (proof.ok !== true || !Number.isInteger(proof.repeat) || !proof.game || (!Array.isArray(proof.runs) || !proof.runs.length || proof.runs.length > 56 || !proof.runs.every(isNativeCaseRun))) throw new Error("Invalid local acquisition plan.");
@@ -39,7 +39,7 @@ export async function connectNativeResearchDestination(launch: { port: number; t
       void fetch(base+"/stage",{method:"POST",headers:{...headers,"Content-Type":"application/json"},credentials:"omit",redirect:"error",body:JSON.stringify({stage,runId,sessionId}),signal:AbortSignal.timeout(3000)}).catch(()=>{});
     },
     async saveArtifact(artifact, runId, invalidReason, witness) {
-      const response = await fetch(base + (invalidReason ? "/diagnostic" : "/tar"), { method: "POST", credentials: "omit", cache: "no-store", headers: {
+      const response = await fetch(base + (invalidReason ? "/diagnostic" : "/tar"), { method: "POST", credentials: "omit", redirect:"error", cache: "no-store", headers: {
         ...headers, "Content-Type": "application/x-tar", "X-Research-Run-Id": runId,
         "X-Research-Filename": artifact.filename,
         ...(witness ? { "X-Research-Presentation-Witness": JSON.stringify(witness) } : {}),
@@ -50,11 +50,13 @@ export async function connectNativeResearchDestination(launch: { port: number; t
     },
     async confirmRelease(runId, released) {
       const response = await fetch(base + "/released", {
-        method: "POST", credentials: "omit", cache: "no-store",
+        method: "POST", credentials: "omit", redirect:"error", cache: "no-store",
         headers: { ...headers, "Content-Type": "application/json", "X-Research-Run-Id": runId },
         body: JSON.stringify({ released }), signal: AbortSignal.timeout(5000),
       });
-      if (!response.ok) throw new Error("Local receiver did not acknowledge session release.");
+      if (!response.ok || (await response.json())?.released !== released) {
+        throw new Error("Local receiver did not acknowledge session release.");
+      }
     },
   };
   return { destination, repeat: proof.repeat!, game: proof.game, runs: proof.runs! };
@@ -115,22 +117,23 @@ export function isPreparingResearchCase(pathname:string) {
   return preparingResearchPath===pathname;
 }
 
-export async function startPairedResearchCase(game:string,condition:NativeCaseId,mode:"visible"|"background"="visible",repeat=1) {
+export async function startPairedResearchCase(game:string,condition:NativeCaseId,mode:"visible"|"background"="visible",repeat=1,signal?:AbortSignal) {
   if(preparingResearchPath) throw Error("Another research preparation is active.");
   preparingResearchPath=`/research/games/${game}/setup`;
   try {
-    return await requestPairedResearchCase(game,condition,mode,repeat);
+    return await requestPairedResearchCase(game,condition,mode,repeat,signal);
   } finally {
     preparingResearchPath=null;
   }
 }
 
-async function requestPairedResearchCase(game:string,condition:NativeCaseId,mode:"visible"|"background",repeat:number) {
+async function requestPairedResearchCase(game:string,condition:NativeCaseId,mode:"visible"|"background",repeat:number,signal?:AbortSignal) {
   if(location.origin!=="http://127.0.0.1:5173" || !NATIVE_RESEARCH_CASES.some(item=>item.id===condition))throw Error("Local research preview required.");
   const request=()=>engineFetch("http://127.0.0.1:8091/research/run/start",{
     method:"POST",credentials:"omit",redirect:"error",cache:"no-store",
     headers:{...engineControlAuthHeaders(),"Content-Type":"application/json"},body:JSON.stringify({game,condition,mode,repeat})
   },30000);
+  signal?.throwIfAborted();
   let response=await request();
   if(response.status===202) {
     // Retry only after the desktop explicitly acknowledged runtime preparation.
@@ -138,6 +141,7 @@ async function requestPairedResearchCase(game:string,condition:NativeCaseId,mode
     const deadline=Date.now()+90_000;
     for(;;) {
       await new Promise(resolve=>setTimeout(resolve,1800));
+      signal?.throwIfAborted();
       if(Date.now()>deadline)throw Error("Research runtime preparation timed out.");
       // Probe the restarting companion with a read-only request. A POST may
       // already have created a worker even when its response was lost.
@@ -147,6 +151,8 @@ async function requestPairedResearchCase(game:string,condition:NativeCaseId,mode
         },5000);
         if (probe.status !== 404 && !probe.ok) throw Error("Companion not ready");
       } catch { continue; }
+      signal?.throwIfAborted();
+      if(Date.now()>deadline)throw Error("Research runtime preparation timed out.");
       response=await request();
       if(response.status===202)continue;
       break;
@@ -188,7 +194,7 @@ export async function runQualificationSweep(
     signal?.throwIfAborted();
     report(`Qualification ${progress.folders.length + 1}/7 · ${item.label}`);
     if (!progress.active) {
-      const result = await startPairedResearchCase(game, item.id, "background", 1);
+      const result = await startPairedResearchCase(game, item.id, "background", 1, signal);
       if (!result.backgroundRunId) throw Error("Missing background ID");
       progress.active = result.backgroundRunId;
     }

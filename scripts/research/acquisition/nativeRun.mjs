@@ -153,7 +153,13 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
   let pendingRecord = null;
   let busy = false;
   let finish;
-  const completed = new Promise((resolve, reject) => { finish = { resolve, reject }; });
+  let stopped = false;
+  const completed = new Promise((resolve, reject) => {
+    finish = {
+      resolve(value) { stopped = true; resolve(value); },
+      reject(error) { stopped = true; reject(error); },
+    };
+  });
   const names = new Set();
   const sessions = new Set();
   const browserStages=new Set(["play_clicked","backend_session_requested","backend_session_created","start_game_emitted","python_ready","offer_sent","answer_received","remote_track_received","stream_playing","first_non_black_frame","research_warmup_started","research_recording_started","research_recording_completed","research_run_invalidated","engine_error","connection_failed","connection_disconnected"]);
@@ -163,6 +169,7 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
     "answer_received","answer_failed","candidate_received","relay_failed","relay_armed","socket_disconnected"]);
   const server = http.createServer(async (req, res) => {
     const reply = (status, payload) => { res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(payload)); };
+    if (stopped) { reply(409, { error: "Receiver stopped" }); return; }
     if (req.headers.origin !== plan.origin) { reply(403, { error: "Origin not authorized" }); return; }
     res.setHeader("Access-Control-Allow-Origin", plan.origin);
     res.setHeader("Vary", "Origin");
@@ -210,6 +217,7 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
       try {
         let payload = "";
         for await (const chunk of req) { payload += chunk.toString("utf8"); if (payload.length > 64) throw new Error("Invalid release proof"); }
+        assert(!stopped, "Release after cancellation");
         const proof = JSON.parse(payload);
         if (proof.released !== true) {
           await fs.writeFile(path.join(output,"release-failure.json"), JSON.stringify({ runId: awaitingRelease, released: false }), { flag:"wx", mode:0o600 });
@@ -248,6 +256,7 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
         if (bytes > 16 * 1024 * 1024) throw new Error("TAR exceeds size limit");
         chunks.push(chunk);
       }
+      assert(!stopped, "Upload after cancellation");
       const data = Buffer.concat(chunks);
       const storedName = (diagnostic ? "invalid-" : "") + "pixelated-research-bundle-" + slot(accepted) + ".tar";
       const file = path.join(outputRoot, storedName);
@@ -313,6 +322,7 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
           runId:manifest.runId,sessionId:result.sessionId,imageId:evidence.imageId,windows:evidence.windows
         },null,2),{flag:"wx",mode:0o600});
       }
+      assert(!stopped, "Cancelled during validation");
       assert.equal(result.sha256, digest);
       assert(!sessions.has(result.sessionId), "Engine session identity reused across cases");
       sessions.add(result.sessionId); names.add(runId); accepted++; awaitingRelease = runId;
@@ -327,11 +337,18 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
     } finally { busy = false; }
   });
   await new Promise((resolve, reject)=>{server.once("error",reject);server.listen(0,"127.0.0.1",resolve);});
-  const timeout = setTimeout(()=>finish.reject(new Error("No verified export before the acquisition deadline.")),timeoutMs);
+  const abort = message => {
+    if (stopped) return;
+    finish.reject(new Error(message));
+    // server.close() by itself leaves stalled request bodies alive until the
+    // HTTP idle timeout, keeping the worker lease and profile lock occupied.
+    server.closeAllConnections();
+  };
+  const timeout = setTimeout(()=>abort("No verified export before the acquisition deadline."),timeoutMs);
   completed.finally(()=>{clearTimeout(timeout);server.close();}).catch(()=>{});
   const target = new URL(plan.url);
   target.hash = "native=" + server.address().port + "." + token;
-  return { launchUrl: target.href, completed, ownedSessions, close: () => { finish.reject(new Error("Acquisition cancelled")); } };
+  return { launchUrl: target.href, completed, ownedSessions, close: () => abort("Acquisition cancelled") };
 }
 
 // One-use localhost picker: this endpoint accepts only an authenticated,

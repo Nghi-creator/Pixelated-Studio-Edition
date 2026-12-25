@@ -53,3 +53,15 @@ test("synthetic interruption stops dispatch after an in-flight launch",async t=>
   assert.equal(progress.folders.length,0);
   assert.ok(progress.active);
 });
+
+test("leaving setup during synthetic image preparation prevents the launch POST",async t=>{
+  const starts=syntheticDesktop(t,["prepare","probe","start"]);
+  const controller=new AbortController();
+  const progress={folders:[],active:"",identities:new Set<string>()};
+  const pending=runQualificationSweep("game",progress,()=>{},async()=>{},controller.signal);
+  await new Promise(resolve=>setTimeout(resolve,10));
+  controller.abort();
+  await assert.rejects(pending,{name:"AbortError"});
+  assert.equal(starts.length,1);
+  assert.equal(progress.active,"");
+});
