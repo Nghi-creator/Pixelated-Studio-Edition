@@ -39,10 +39,12 @@ The browser is the front door: users browse games, play through a protected anon
 | Research telemetry | The gameplay screen records stream/playback samples, exports research bundles, and sends authenticated metrics to the API. |
 | Admin tools | Admin routes cover submissions, catalog candidates, users, access logs, reports, and moderation workflows. |
 
-[Research documentation](docs/research/README.md) is organized by topic within each slice.
-The [interim contained-fixture results](docs/research/observations/results/interim-fixture-study.md)
-record 36 acquisitions and 15 correct / 3 abstaining / 0 incorrect held-out
-decisions; broader N11 diagnosis acceptance remains open.
+The [paired qualification procedure](docs/research/README.md#paired-background-qualification)
+exercises [seven controlled conditions](research/README.md). Faults are applied to
+establish test conditions. The diagnostic method uses passive telemetry from a
+single independent run. Keep actuator witnesses for label review outside the
+scoring inputs. The [interim contained-fixture study](docs/research/observations/results/interim-fixture-study.md)
+describes an earlier method and cannot establish current classifier accuracy.
 
 Optional [stage tracing](docs/research/stage-tracing/stage-trace-export.md) captures bounded host and
 browser timing. The [scenario harness](docs/research/scenario-harness/scenario-harness.md) provides

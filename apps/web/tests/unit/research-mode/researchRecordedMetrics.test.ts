@@ -33,3 +33,23 @@ test("browser samples must be from a connected playing session", () => {
   assert.equal(validBrowserSample({ ...playing, status: "idle" }), false);
   assert.equal(validBrowserSample({ ...playing, connectionState: "failed" }), false);
 });
+
+test("synthetic native capture rejects a missing input for each scoring metric", async () => {
+  const { missingScoringInput } = await import("../../../src/features/research-mode/components/researchRecordedMetrics.ts");
+  const browser = {roundTripTimeMs:1,jitterMs:1,packetsLostTotal:0,decodeTimeMeanMs:1,
+    jitterBufferDelayMeanMs:1,framesDropped:0,bitrateKbps:1};
+  const host = {emulatorCpuPercent:1,cameraCpuPercent:1,nodeCpuPercent:1};
+  const encoder = {queueLevelBuffers:0,framesDroppedTotal:0};
+  const check = () => missingScoringInput([browser as StreamTelemetryCsvSample],[
+    {source:"engine_runtime",queueLevelBuffers:null,framesDroppedTotal:null,...host},
+    {source:"encoder_pipeline",emulatorCpuPercent:null,cameraCpuPercent:null,nodeCpuPercent:null,...encoder},
+  ]);
+  assert.equal(check(),null);
+  for (const sample of [browser,host,encoder]) {
+    for (const [key,value] of Object.entries(sample)) {
+      Object.assign(sample,{[key]:null});
+      assert.match(check()!,new RegExp(key));
+      Object.assign(sample,{[key]:value});
+    }
+  }
+});

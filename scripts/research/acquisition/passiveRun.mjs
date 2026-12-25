@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Drive the existing production research player; never implement a second collector.
+import { nativeCsvRows, verifyNativeTelemetry } from "../../../research/shared/runtime/verifyNativeTelemetry.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -82,14 +83,11 @@ export function validateExport({ manifest, metadata, summary, events, expected }
   for (const source of ["browser_webrtc", "engine_runtime", "encoder_pipeline"]) {
     assert.equal(manifest.telemetrySources?.[source], "supported", `Unsupported telemetry source: ${source}`);
   }
-  // Native event CSV uses a fixed first five fields followed by quoted JSON. Parse
-  // those fields only; never trust free-form metadata as proof of physical truth.
-  const lines = events.trimEnd().split(/\r?\n/);
-  assert.equal(lines.shift(), "captured_at,elapsed_ms,run_id,session_id,event,details_json");
-  const rows = lines.map(line => {
-    const [capturedAt, elapsed, runId, sessionId, name] = line.split(",", 5);
-    return { capturedAt, elapsed: Number(elapsed), runId, sessionId, name };
-  });
+  assert.equal(events.split(/\r?\n/, 1)[0], "captured_at,elapsed_ms,run_id,session_id,event,details_json");
+  const rows = nativeCsvRows(events, 10000).map(row => ({
+    capturedAt: row.captured_at, elapsed: row.elapsed_ms ? Number(row.elapsed_ms) : NaN,
+    runId: row.run_id, sessionId: row.session_id, name: row.event, details: row.details_json,
+  }));
   const one = name => {
     const matches = rows.filter(row => row.name === name);
     assert.equal(matches.length, 1, `Expected one ${name} event`);
@@ -107,6 +105,18 @@ export function validateExport({ manifest, metadata, summary, events, expected }
   assert(start - warmup >= (expected.strictNative ? 15_000 : 14_900) && start - warmup <= (expected.strictNative ? 16_500 : 17_000), "Warm-up timing invalid");
   assert(end - start >= (expected.strictNative ? 60_000 : 59_900) && end - start <= 67_000, "Recording timing invalid");
   if (expected.strictNative) {
+    assert(metadata.runConfiguration.audioMuted === true && metadata.runConfiguration.audioVolume === 0,
+      "Native playback must be muted");
+    const details = name => JSON.parse(rows.find(row => row.name === name).details);
+    assert.equal(details("research_warmup_started").durationMs, WARMUP_MS);
+    assert.equal(details("research_recording_started").durationMs, RECORDING_MS);
+    assert.equal(details("research_recording_completed").completionKind, "automatic");
+    assert(!rows.some(row => row.name === "engine_error"), "Engine failure during capture");
+    const wall = name => Date.parse(rows.find(row => row.name === name).capturedAt);
+    const warmupMs = wall("research_recording_started") - wall("research_warmup_started");
+    const recordingMs = wall("research_recording_completed") - wall("research_recording_started");
+    assert(warmupMs >= WARMUP_MS && warmupMs <= 16500 && recordingMs >= RECORDING_MS && recordingMs <= 67000,
+      "Invalid native wall-clock duration");
     assert.equal(summary.eventCount, rows.filter(row=>row.sessionId===metadata.sessionId).length, "Summary event count mismatch");
     assert.equal(summary.validity?.isValid,true,"Producer capture invalid");
   }
@@ -144,12 +154,13 @@ export async function inspectTar(filename, expected) {
   assert(files.every(name => /^[A-Za-z0-9_.-]+$/.test(name) && ![".", ".."].includes(name)), "Invalid TAR member path");
   for (const name of REQUIRED_FILES) assert(files.includes(name), `Missing native TAR member: ${name}`);
   const read = name => tar(["-xOf", "-", name]);
-  for (const name of ["stream-telemetry.csv", "engine-telemetry.csv"]) {
-    assert(read(name).trimEnd().split(/\r?\n/).length > 1, `No telemetry rows: ${name}`);
-  }
+  const browser = read("stream-telemetry.csv");
+  const engine = read("engine-telemetry.csv");
+  assert([browser,engine].every(text => text.trimEnd().includes("\n")), "No telemetry rows");
   const receipt = validateExport({ manifest: JSON.parse(read("bundle-manifest.json")),
     metadata: JSON.parse(read("run-metadata.json")), summary: JSON.parse(read("summary.json")),
     events: read("stream-events.csv"), expected });
+  if (expected.strictNative) verifyNativeTelemetry(browser, engine, { ...receipt, game:expected.game });
   return { ...receipt, sha256: createHash("sha256").update(snapshot).digest("hex") };
 }
 

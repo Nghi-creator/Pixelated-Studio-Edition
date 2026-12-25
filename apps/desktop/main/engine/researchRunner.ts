@@ -10,7 +10,7 @@ import type { ResearchStartHandler, ResearchStatus } from "../companion/types";
 export function createDesktopResearchStart(userDataPath: () => string, switchImage?: (image:string)=>Promise<void>): ResearchStartHandler {
   const statuses=new Map<string,ResearchStatus>();
   let backgroundActive=false;
-  const start:ResearchStartHandler=async ({game,condition,mode,repeat}) => {
+  const launch:ResearchStartHandler=async ({game,condition,mode,repeat}) => {
     if(backgroundActive)throw Error("Background research is already running");
     const packaged=process.resourcesPath ? path.join(process.resourcesPath,"research-runner") : "";
     const checkout=path.resolve(__dirname,"../../../../../");
@@ -39,21 +39,34 @@ export function createDesktopResearchStart(userDataPath: () => string, switchIma
       try {
         await new Promise<void>((resolve,reject)=>{
           let admitted=false;
+          let saved: ResearchStatus | undefined;
           const timer=setTimeout(()=>{if(!admitted){if(child.connected)child.disconnect();reject(Error("Background runner startup timed out"));}},20000);
           child.on("message",(message:unknown)=>{
             if(!message||typeof message!=="object"||!("state" in message))return;
             if(message.state==="running"&&!admitted){admitted=true;clearTimeout(timer);statuses.set(id,{state:"running"});resolve();}
-            else if(message.state === "saved" && ("folder" in message) && typeof message.folder === "string" && /^native-[A-Za-z0-9-]+$/.test(message.folder)){statuses.set(id,{state:"saved",folder:message.folder});}
+            else if(message.state === "saved" && ("folder" in message) && typeof message.folder === "string" && /^native-[A-Za-z0-9-]+$/.test(message.folder)
+              && "runHash" in message && typeof message.runHash === "string" && /^[a-f0-9]{64}$/.test(message.runHash)
+              && "sessionHash" in message && typeof message.sessionHash === "string" && /^[a-f0-9]{64}$/.test(message.sessionHash)) {
+              saved = { state:"saved", folder:message.folder, condition, runHash:message.runHash, sessionHash:message.sessionHash };
+            }
             else if(message.state==="failed"){statuses.set(id,{state:"failed"});if(!admitted){clearTimeout(timer);reject(Error("Background runner failed"));}}
           });
           child.once("error",error=>{clearTimeout(timer);backgroundActive=false;statuses.set(id,{state:"failed"});reject(error);});
-          child.once("exit",()=>{clearTimeout(timer);backgroundActive=false;if(statuses.get(id)?.state!=="saved")statuses.set(id,{state:"failed"});if(!admitted)reject(Error("Background runner exited"));});
+          child.once("exit",(code)=>{clearTimeout(timer);backgroundActive=false;
+            statuses.set(id,code===0 && saved && statuses.get(id)?.state==="running" ? saved : {state:"failed"});if(!admitted)reject(Error("Background runner exited"));});
           child.send({game,condition,repeat,outputRoot,ticket:createCompanionLaunchTicket()});
         });
       }catch(error){if(child.connected)child.disconnect();throw error;}
       return {backgroundRunId:id};
     }
     return module.startDesktopResearch({game,condition,outputRoot,repeat});
+  };
+  let preparing = false;
+  const start: ResearchStartHandler = async request => {
+    if (preparing) throw Error("Research preparation already in progress");
+    preparing = true;
+    try { return await launch(request); }
+    finally { preparing = false; }
   };
   start.status=id=>statuses.get(id);
   return start;

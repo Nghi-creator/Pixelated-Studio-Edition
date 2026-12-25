@@ -18,7 +18,7 @@ export function parseNativeResearchLaunch(hash: string, search = "") {
 export async function connectNativeResearchDestination(launch: { port: number; token: string }) {
   const base = `http://127.0.0.1:${launch.port}`;
   const headers = { Authorization: `Bearer ${launch.token}` };
-  const ready = await fetch(base + "/ready", { headers, credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(5000) });
+  const ready = await fetch(base + "/ready", { headers, credentials: "omit", redirect:"error", cache: "no-store", signal: AbortSignal.timeout(5000) });
   if (!ready.ok) throw new Error("Local acquisition receiver not available.");
   const proof = await ready.json() as { relayPort?:number; ok?: boolean; repeat?: number; game?: string; runs?: NativeCaseRun[] };
   if (proof.ok !== true || !Number.isInteger(proof.repeat) || !proof.game || (!Array.isArray(proof.runs) || !proof.runs.length || proof.runs.length > 56 || !proof.runs.every(isNativeCaseRun))) throw new Error("Invalid local acquisition plan.");
@@ -39,7 +39,7 @@ export async function connectNativeResearchDestination(launch: { port: number; t
       void fetch(base+"/stage",{method:"POST",headers:{...headers,"Content-Type":"application/json"},credentials:"omit",redirect:"error",body:JSON.stringify({stage,runId,sessionId}),signal:AbortSignal.timeout(3000)}).catch(()=>{});
     },
     async saveArtifact(artifact, runId, invalidReason, witness) {
-      const response = await fetch(base + (invalidReason ? "/diagnostic" : "/tar"), { method: "POST", credentials: "omit", cache: "no-store", headers: {
+      const response = await fetch(base + (invalidReason ? "/diagnostic" : "/tar"), { method: "POST", credentials: "omit", redirect:"error", cache: "no-store", headers: {
         ...headers, "Content-Type": "application/x-tar", "X-Research-Run-Id": runId,
         "X-Research-Filename": artifact.filename,
         ...(witness ? { "X-Research-Presentation-Witness": JSON.stringify(witness) } : {}),
@@ -50,11 +50,13 @@ export async function connectNativeResearchDestination(launch: { port: number; t
     },
     async confirmRelease(runId, released) {
       const response = await fetch(base + "/released", {
-        method: "POST", credentials: "omit", cache: "no-store",
+        method: "POST", credentials: "omit", redirect:"error", cache: "no-store",
         headers: { ...headers, "Content-Type": "application/json", "X-Research-Run-Id": runId },
         body: JSON.stringify({ released }), signal: AbortSignal.timeout(5000),
       });
-      if (!response.ok) throw new Error("Local receiver did not acknowledge session release.");
+      if (!response.ok || (await response.json())?.released !== released) {
+        throw new Error("Local receiver did not acknowledge session release.");
+      }
     },
   };
   return { destination, repeat: proof.repeat!, game: proof.game, runs: proof.runs! };
@@ -115,22 +117,23 @@ export function isPreparingResearchCase(pathname:string) {
   return preparingResearchPath===pathname;
 }
 
-export async function startPairedResearchCase(game:string,condition:NativeCaseId,mode:"visible"|"background"="visible",repeat=1) {
+export async function startPairedResearchCase(game:string,condition:NativeCaseId,mode:"visible"|"background"="visible",repeat=1,signal?:AbortSignal) {
   if(preparingResearchPath) throw Error("Another research preparation is active.");
   preparingResearchPath=`/research/games/${game}/setup`;
   try {
-    return await requestPairedResearchCase(game,condition,mode,repeat);
+    return await requestPairedResearchCase(game,condition,mode,repeat,signal);
   } finally {
     preparingResearchPath=null;
   }
 }
 
-async function requestPairedResearchCase(game:string,condition:NativeCaseId,mode:"visible"|"background",repeat:number) {
+async function requestPairedResearchCase(game:string,condition:NativeCaseId,mode:"visible"|"background",repeat:number,signal?:AbortSignal) {
   if(location.origin!=="http://127.0.0.1:5173" || !NATIVE_RESEARCH_CASES.some(item=>item.id===condition))throw Error("Local research preview required.");
   const request=()=>engineFetch("http://127.0.0.1:8091/research/run/start",{
     method:"POST",credentials:"omit",redirect:"error",cache:"no-store",
     headers:{...engineControlAuthHeaders(),"Content-Type":"application/json"},body:JSON.stringify({game,condition,mode,repeat})
   },30000);
+  signal?.throwIfAborted();
   let response=await request();
   if(response.status===202) {
     // Retry only after the desktop explicitly acknowledged runtime preparation.
@@ -138,8 +141,19 @@ async function requestPairedResearchCase(game:string,condition:NativeCaseId,mode
     const deadline=Date.now()+90_000;
     for(;;) {
       await new Promise(resolve=>setTimeout(resolve,1800));
+      signal?.throwIfAborted();
       if(Date.now()>deadline)throw Error("Research runtime preparation timed out.");
-      try {response=await request();}catch{continue;}
+      // Probe the restarting companion with a read-only request. A POST may
+      // already have created a worker even when its response was lost.
+      try {
+        const probe = await engineFetch("http://127.0.0.1:8091/research/run/start?id=" + "0".repeat(32), {
+          method:"GET", credentials:"omit", redirect:"error", cache:"no-store", headers:engineControlAuthHeaders()
+        },5000);
+        if (probe.status !== 404 && !probe.ok) throw Error("Companion not ready");
+      } catch { continue; }
+      signal?.throwIfAborted();
+      if(Date.now()>deadline)throw Error("Research runtime preparation timed out.");
+      response=await request();
       if(response.status===202)continue;
       break;
     }
@@ -160,7 +174,54 @@ export async function readBackgroundResearchStatus(id:string) {
   if(!/^[a-f0-9]{32}$/.test(id))throw Error("Invalid run identifier");
   const response=await engineFetch(`http://127.0.0.1:8091/research/run/start?id=${id}`,{method:"GET",credentials:"omit",cache:"no-store",redirect:"error",headers:engineControlAuthHeaders()},5000);
   if(!response.ok)throw Error("Background run status unavailable");
-  const data=await response.json() as {state?:string;folder?:string};
+  const data=await response.json() as {state?:string;folder?:string;condition?:string;runHash?:string;sessionHash?:string};
   if(data.state!=="running"&&data.state!=="saved"&&data.state!=="failed")throw Error("Invalid status");
   return data;
+}
+
+// A checkpoint lives only in the initiating setup page. A lost status read can
+// resume by ID. An ambiguous POST must never be replayed automatically.
+export type SweepProgress = { folders: string[]; identities: Set<string>; active: string };
+
+export async function runQualificationSweep(
+  game: string,
+  progress: SweepProgress,
+  report: (message: string) => void,
+  pause = () => new Promise<void>(resolve => setTimeout(resolve, 2500)),
+  signal?: AbortSignal,
+) {
+  for (const item of NATIVE_RESEARCH_CASES.slice(progress.folders.length)) {
+    signal?.throwIfAborted();
+    report(`Qualification ${progress.folders.length + 1}/7 · ${item.label}`);
+    if (!progress.active) {
+      const result = await startPairedResearchCase(game, item.id, "background", 1, signal);
+      if (!result.backgroundRunId) throw Error("Missing background ID");
+      progress.active = result.backgroundRunId;
+    }
+    const deadline = Date.now() + 300_000;
+    for (;;) {
+      await pause();
+      signal?.throwIfAborted();
+      if (Date.now() > deadline) throw Error("Status deadline exceeded");
+      const status = await readBackgroundResearchStatus(progress.active);
+      if (status.state === "running") continue;
+      if (status.state === "failed") {
+        progress.active = "";
+        throw Error("Capture failed");
+      }
+      const { runHash, sessionHash } = status;
+      if (status.condition !== item.id || !runHash || !sessionHash ||
+          !/^[a-f0-9]{64}$/.test(runHash) || !/^[a-f0-9]{64}$/.test(sessionHash) ||
+          progress.identities.has(runHash) || progress.identities.has(sessionHash) ||
+          status.state !== "saved" || !status.folder ||
+          !/^native-[A-Za-z0-9-]+$/.test(status.folder) || progress.folders.includes(status.folder)) {
+        throw Error("Missing unique validated export");
+      }
+      progress.identities.add(runHash).add(sessionHash);
+      progress.folders.push(status.folder);
+      progress.active = "";
+      break;
+    }
+  }
+  report("All seven qualification runs saved and released.");
 }

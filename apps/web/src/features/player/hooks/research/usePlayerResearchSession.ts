@@ -1,3 +1,5 @@
+import { missingScoringInput } from "../../../research-mode/components/researchRecordedMetrics";
+import { getAutomaticResearchExport } from "../../../research-mode/run/automaticResearchExport";
 import { packetLossContinuityError } from "../../telemetry/streamTelemetryExport";
 import type { PresentationWitness } from "../../../../../../../research/cases/client-delay/presentationHold";
 import type { HealthyRecorderCallbacks } from "../../research/healthyRecorderCallbacks";
@@ -133,6 +135,10 @@ export function usePlayerResearchSession({
     }
     if (!coverageFailure && !bound && startMs !== null && config.recordingDurationMs === PASSIVE_CAPTURE_DURATION_MS && config.warmupDurationMs === 15_000) {
       coverageFailure = packetLossContinuityError(getRecordedCsvSamples());
+      const destination = getAutomaticResearchExport(config.runId);
+      if (!coverageFailure && destination && "saveArtifact" in destination) {
+        coverageFailure = missingScoringInput(getRecordedCsvSamples(), computeSnapshot.recordedEngineSamples);
+      }
     }
     if (getPresentationWitness && startMs !== null) {
       presentationWitness.current = getPresentationWitness(startMs);

@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { pathToFileURL } from "node:url";
 
 let extractFile: (archivePath: string, filePath: string) => Buffer;
 let listPackage: (
@@ -218,6 +219,17 @@ function assertPackagedApp(archivePath: string) {
   }
 }
 
+// The receiver imports its case adapters and evidence validators from outside
+// app.asar. Resolve the shipped graph without invoking a platform-specific actuator.
+export async function assertResearchRunner(root: string) {
+  const directory = path.join(root, "scripts", "research", "acquisition");
+  assert(fs.existsSync(path.join(directory, "backgroundWorker.mjs")), "Missing research worker");
+  const runner = await import(pathToFileURL(path.join(directory, "nativeRun.mjs")).href);
+  for (const name of ["desktopResearchRuntime", "startDesktopResearch", "prepareBackgroundResearch"]) {
+    assert(typeof runner[name] === "function", `Missing research entry point ${name}`);
+  }
+}
+
 export async function runReleaseSmoke(releaseDir = RELEASE_DIR) {
   await loadAsar();
   const archives = findFiles(releaseDir, "app.asar");
@@ -228,6 +240,7 @@ export async function runReleaseSmoke(releaseDir = RELEASE_DIR) {
 
   for (const archivePath of archives) {
     assertPackagedApp(archivePath);
+    await assertResearchRunner(path.join(path.dirname(archivePath), "research-runner"));
     console.log(`Release smoke passed: ${archivePath}`);
   }
 }

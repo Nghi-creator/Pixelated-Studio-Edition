@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useGameMetadata } from "../../player/hooks/data/useGameMetadata";
 import { beginAutomaticResearchPlan, cancelAutomaticResearchSequence } from "../run/automaticResearchExport";
-import { connectNativeResearchDestination, parseNativeResearchLaunch, connectNativeCasePicker, parseNativeCasePicker, startPairedResearchCase, readBackgroundResearchStatus, NATIVE_RESEARCH_CASES, type NativeCaseId, type NativeCaseAvailability } from "../run/nativeResearchDestination";
+import { runQualificationSweep, type SweepProgress, connectNativeResearchDestination, parseNativeResearchLaunch, connectNativeCasePicker, parseNativeCasePicker, startPairedResearchCase, readBackgroundResearchStatus, NATIVE_RESEARCH_CASES, type NativeCaseId, type NativeCaseAvailability } from "../run/nativeResearchDestination";
 import { ResearchRunSetupForm } from "../components/ResearchRunSetupForm";
 import { getResearchPlayerDestination } from "../navigation/researchRoutes";
 import {
@@ -53,6 +53,37 @@ export default function ResearchRunSetup() {
     };
     void poll();return()=>{stopped=true;clearTimeout(timer);};
   },[backgroundRunId]);
+  const sweep = useRef<SweepProgress | null>(null);
+  const sweepBusy = useRef(false);
+  const sweepAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    sweepAbort.current?.abort();
+    sweep.current = null;
+  }, [id]);
+  const [resumeLabel, setResumeLabel] = useState("");
+  const launchSweep = async () => {
+    if (startingCase || sweepBusy.current || picker) return;
+    sweepBusy.current = true;
+    setStartingCase(true);
+    setResumeLabel("");
+    setErrors([]);
+    const progress = sweep.current ?? { folders: [], active: "", identities: new Set<string>() };
+    sweep.current = progress;
+    try {
+      sweepAbort.current = new AbortController();
+      await runQualificationSweep(id, progress, setBackgroundMessage, undefined, sweepAbort.current.signal);
+      sweep.current = null;
+    } catch {
+      if (!sweep.current) return;
+      setResumeLabel(progress.active ? "Resume status check" : "Retry current case");
+      setBackgroundMessage(`Stopped after ${progress.folders.length}/7 saved. ${progress.active
+        ? "Check the desktop and diagnostics. Resume checks the same worker without relaunching."
+        : "Capture failed or launch uncertain. Check desktop and retained evidence before retrying this case."}`);
+    } finally {
+      sweepBusy.current = false;
+      setStartingCase(false);
+    }
+  };
   const pickerStarted=useRef(false);
   const selected=NATIVE_RESEARCH_CASES.find(item=>item.id===selectedCase)!;
   const selectedAvailability=availability.find(item=>item.condition===selectedCase);
@@ -190,6 +221,16 @@ export default function ResearchRunSetup() {
           onSubmit={()=>void launchSelectedCase()}
         />
 
+        {!picker && !parseNativeResearchLaunch(location.hash, location.search) && (
+          <div className="mt-4 text-sm text-gray-300">
+            <button type="button" disabled={startingCase || choosingDirectory}
+              className="mr-3 rounded-lg border px-4 py-2 disabled:opacity-50"
+              onClick={() => void launchSweep()}>
+              {resumeLabel || "Qualify all seven in background"}
+            </button>
+            Keep setup open. One muted run per case, 15 s warmup and 60 s recording. Stops on failure.
+          </div>
+        )}
         {backgroundMessage&&<p role="status" className="mt-4 text-sm text-gray-300">{backgroundMessage}</p>}
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
           {!picker && selectedCase==="normal_playback" ? <label className="text-sm font-semibold text-gray-200">
