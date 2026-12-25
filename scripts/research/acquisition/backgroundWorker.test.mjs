@@ -45,3 +45,12 @@ test("background worker requires matching released qualification receipt before 
     }
   }
 });
+
+test("standalone background entry rejects missing or malformed desktop tickets before setup", async () => {
+  const { prepareBackgroundResearch } = await import("./nativeRun.mjs");
+  for (const createPairingTicket of [undefined, () => "", () => "not-a-ticket"]) {
+    await assert.rejects(prepareBackgroundResearch({
+      game:"synthetic",condition:"normal_playback",createPairingTicket,
+    }),/desktop launch ticket/);
+  }
+});

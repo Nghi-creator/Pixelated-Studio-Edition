@@ -491,6 +491,9 @@ export async function prepareBackgroundResearch({game,condition,outputRoot,repea
   desktopResearchActive=true;
   let session, browser;
   try {
+    const ticket = createPairingTicket?.();
+    assert(typeof ticket === "string" && /^[A-Za-z0-9_-]{32}$/.test(ticket),
+      "A one-use desktop launch ticket is required");
     const available=selectorOptions().find(option=>option.condition===condition);
     assert(available?.available,available?.reason||"Actuator unavailable");
     execFileSync(docker,["exec","pixelated-node","grep","-Fq","RESEARCH_TELEMETRY_SAMPLE_INTERVAL_MS = 950","/app/dist/src/telemetry/researchTelemetrySnapshot.js"],{timeout:5000});
@@ -499,10 +502,8 @@ export async function prepareBackgroundResearch({game,condition,outputRoot,repea
     assert((await fs.stat(profile)).isDirectory(),"Complete the one-time research Chrome setup first");
     session=await prepareNativeRun(plan,outputRoot);
     const target=new URL(session.launchUrl);
-    if(createPairingTicket){
-      target.searchParams.set("companionUrl","http://127.0.0.1:8091");
-      target.searchParams.set("launchTicket",createPairingTicket());
-    }
+    target.searchParams.set("companionUrl","http://127.0.0.1:8091");
+    target.searchParams.set("launchTicket",ticket);
     browser=await launchResearchChrome({profile,url:target.href,headless:true});
     const completed=(async()=>{
       try {
