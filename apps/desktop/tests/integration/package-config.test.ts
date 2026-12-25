@@ -131,7 +131,7 @@ describe("desktop package config", () => {
       __dirname,
       "../../../../../.github/workflows/desktop-release-validation.yml",
     );
-    const workflow = fs.readFileSync(workflowPath, "utf8");
+    const workflow = fs.readFileSync(workflowPath, "utf8").replace(/\r\n/g, "\n");
 
     assert.match(workflow, /os: macos-15/);
     assert.match(workflow, /os: windows-latest/);
