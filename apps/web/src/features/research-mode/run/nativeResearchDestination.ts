@@ -3,6 +3,10 @@ import { engineFetch } from "../../../lib/engine/engineRequest.ts";
 import { createResearchRelay } from "../../../lib/webrtc/transport/researchRelay.ts";
 import { isNativeCaseRun, type NativeCaseRun, type NativeResearchDestination } from "./automaticResearchExport.ts";
 
+export function isLocalResearchPreview(origin: string) {
+  return origin === "http://127.0.0.1:5173";
+}
+
 export function parseNativeResearchLaunch(hash: string, search = "") {
   // Desktop pairing replaces the launch URL only after storing the engine
   // credentials. Preserve the one-shot fragment until that navigation.
@@ -161,7 +165,7 @@ export async function startPairedResearchCase(game:string,condition:NativeCaseId
 }
 
 async function requestPairedResearchCase(game:string,condition:NativeCaseId,mode:"visible"|"background",repeat:number,signal?:AbortSignal) {
-  if(location.origin!=="http://127.0.0.1:5173" || !NATIVE_RESEARCH_CASES.some(item=>item.id===condition))throw Error("Local research preview required.");
+  if(!isLocalResearchPreview(location.origin) || !NATIVE_RESEARCH_CASES.some(item=>item.id===condition))throw Error("Local research preview required.");
   const request=()=>engineFetch("http://127.0.0.1:8091/research/run/start",{
     method:"POST",credentials:"omit",redirect:"error",cache:"no-store",
     headers:{...engineControlAuthHeaders(),"Content-Type":"application/json"},body:JSON.stringify({game,condition,mode,repeat})

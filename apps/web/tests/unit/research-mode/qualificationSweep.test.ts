@@ -77,3 +77,10 @@ test("research start and status response bodies are bounded and canceled", async
   assert.equal(cancelled, true);
   await assert.rejects(readResearchResponse(new Response("x".repeat(16 * 1024 + 1))), /size limit/);
 });
+
+
+test("seven-case qualification is exposed only on the local research preview", async () => {
+  const {isLocalResearchPreview} = await import("../../../src/features/research-mode/run/nativeResearchDestination.ts");
+  assert.equal(isLocalResearchPreview("http://127.0.0.1:5173"),true);
+  for (const origin of ["https://pixelated-studio-edition.vercel.app","https://preview.vercel.app","http://localhost:5173","http://127.0.0.1:4000"]) assert.equal(isLocalResearchPreview(origin),false);
+});
