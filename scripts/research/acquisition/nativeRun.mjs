@@ -143,6 +143,13 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
   output = path.resolve(output);
   await fs.mkdir(output, { mode: 0o700 });
   const outputRoot = await fs.realpath(output);
+  if(plan.calibration) {
+    await fs.writeFile(path.join(outputRoot,"attempt.json"),JSON.stringify({
+      calibration:plan.calibration,condition:plan.runs[0].condition,game:plan.game,profile:"balanced",browserMode:"background-headless",
+      imageId:execFileSync(docker,["inspect","--format","{{.Image}}","pixelated-node"],{encoding:"utf8",timeout:5000}).trim(),
+      startedAt:new Date().toISOString()
+    },null,2),{flag:"wx",mode:0o600});
+  }
   // The receiver owns every local filename. Neither headers nor archive metadata
   // may choose filesystem destinations. Slot numbers are local sequence state.
   const slot = index => String(index + 1).padStart(2, "0");
@@ -291,7 +298,7 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
           Number.isFinite(witness.longestWaitMs) && witness.longestWaitMs >= witness.shortestWaitMs && witness.longestWaitMs <= 250, "Presentation witness failed");
         const witnessFile = path.join(outputRoot, "case-" + slot(accepted) + "-physical-witness.json");
         await fs.writeFile(witnessFile, JSON.stringify({
-          condition: expectedRun.condition, qualificationOnly: true, runId: manifest.runId, holdMs: expectedRun.presentationHoldMs,
+          condition: expectedRun.condition, qualificationOnly: !!plan.qualificationOnly, runId: manifest.runId, holdMs: expectedRun.presentationHoldMs,
           failed: false, windowFrames: witness.windowFrames.map(n => Number(n)),
           shortestWaitMs: Number(witness.shortestWaitMs), longestWaitMs: Number(witness.longestWaitMs)
         }, null, 2), { flag:"wx", mode:0o600 });
@@ -322,7 +329,7 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
       assert.equal(result.sha256, digest);
       assert(!sessions.has(result.sessionId), "Engine session identity reused across cases");
       sessions.add(result.sessionId); names.add(runId); accepted++; awaitingRelease = runId;
-      pendingRecord = {runId:manifest.runId, sessionId:result.sessionId, condition:expectedRun.condition, repetition:expectedRun.repetition, qualificationOnly: !!plan.qualificationOnly, filename:storedName, sha256:digest};
+      pendingRecord = {runId:manifest.runId, sessionId:result.sessionId, condition:expectedRun.condition, repetition:expectedRun.repetition, qualificationOnly: !!plan.qualificationOnly, ...(plan.calibration?{calibration:plan.calibration}:{}), filename:storedName, sha256:digest};
       const summary = { filename:storedName, size: bytes, folder: path.basename(output), sha256: digest };
       console.log(`Verified native TAR ${accepted}/${plan.runs.length}: ${path.relative(repo, file)}`);
       reply(200, summary);
@@ -482,7 +489,7 @@ export async function startDesktopResearch({ game, condition, outputRoot, repeat
 // Engineering-only background browser. Each attempt still uses the native
 // receiver, same measurements and physical witness; a separate login profile
 // must previously be prepared through the legitimate sign-in and pairing UI.
-export async function prepareBackgroundResearch({game,condition,outputRoot,repeat=1,profile=defaultResearchChromeProfile(),createPairingTicket}) {
+export async function prepareBackgroundResearch({game,condition,outputRoot,repeat=1,profile=defaultResearchChromeProfile(),createPairingTicket,calibration}) {
   assert(!desktopResearchActive,"A research acquisition is already active");
   desktopResearchActive=true;
   let session, browser;
@@ -495,6 +502,12 @@ export async function prepareBackgroundResearch({game,condition,outputRoot,repea
     execFileSync(docker,["exec","pixelated-node","grep","-Fq","RESEARCH_TELEMETRY_SAMPLE_INTERVAL_MS = 950","/app/dist/src/telemetry/researchTelemetrySnapshot.js"],{timeout:5000});
     const catalog={schema_version:"condition-catalog-v1",conditions:qualificationCases.map(id=>({id}))};
     const plan=nativePlan(["--game",game,"--case",condition,"--repeat",String(repeat),"--qualify","--execute","--url","http://127.0.0.1:5173"],catalog);
+    if(calibration) {
+      assert(/^[a-f0-9]{32}$/.test(calibration.batchId)&&Number.isInteger(calibration.sweep)&&calibration.sweep>=1&&calibration.sweep<=5&&repeat===1,"Invalid training slot");
+      // Use the physically validated actuator protocol, but declare a fresh training role before capture.
+      plan.qualificationOnly=false;
+      plan.calibration={batchId:calibration.batchId,sweep:calibration.sweep,role:"training"};
+    }
     assert((await fs.stat(profile)).isDirectory(),"Complete the one-time research Chrome setup first");
     session=await prepareNativeRun(plan,outputRoot);
     const target=new URL(session.launchUrl);

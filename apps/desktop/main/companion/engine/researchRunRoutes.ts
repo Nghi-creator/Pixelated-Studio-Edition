@@ -27,14 +27,21 @@ export async function handleResearchRunRequest(req: IncomingMessage, res: Server
     sendJson(res,status?200:404,status||{error:"Research run not found"});return true;
   }
   try {
-    const body=await readJsonBody(req) as {game?:unknown;condition?:unknown;mode?:unknown;repeat?:unknown}|null;
-    if (!body || Object.keys(body).some(k=>!["game","condition","mode","repeat"].includes(k)) || typeof body.game!=="string" || !/^[A-Za-z0-9_-]{1,100}$/.test(body.game) ||
+    const body=await readJsonBody(req) as {game?:unknown;condition?:unknown;mode?:unknown;repeat?:unknown;calibration?:unknown}|null;
+    if (!body || Object.keys(body).some(k=>!["game","condition","mode","repeat","calibration"].includes(k)) || typeof body.game!=="string" || !/^[A-Za-z0-9_-]{1,100}$/.test(body.game) ||
         typeof body.condition!=="string" || !CASES.has(body.condition) ||
         (body.mode!==undefined&&body.mode!=="visible"&&body.mode!=="background") ||
         (body.repeat!==undefined&&(!Number.isInteger(body.repeat)||Number(body.repeat)<1||Number(body.repeat)>8||(body.condition!=="normal_playback"&&body.repeat!==1)))) {
       sendJson(res,400,{error:"Invalid research case or game"});return true;
     }
-    const result=await start({game:body.game,condition:body.condition,mode:body.mode==="background"?"background":"visible",repeat:Number(body.repeat??1)});
+    const slot=body.calibration as {batchId?:unknown;sweep?:unknown}|undefined;
+    if(slot!==undefined && (!slot || typeof slot!=="object" || Object.keys(slot).some(k=>!["batchId","sweep"].includes(k)) ||
+        typeof slot.batchId!=="string" || !/^[a-f0-9]{32}$/.test(slot.batchId) || !Number.isInteger(slot.sweep) ||
+        Number(slot.sweep)<1 || Number(slot.sweep)>5 || body.mode!=="background" || Number(body.repeat??1)!==1)) {
+      sendJson(res,400,{error:"Invalid calibration slot"});return true;
+    }
+    const calibration=slot?{batchId:String(slot.batchId),sweep:Number(slot.sweep)}:undefined;
+    const result=await start({game:body.game,condition:body.condition,mode:body.mode==="background"?"background":"visible",repeat:Number(body.repeat??1),...(calibration?{calibration}:{})});
     sendJson(res,"preparing" in result?202:200,result);
   } catch {
     sendJson(res,409,{error:"Research actuator not ready or engine busy. No capture started."});

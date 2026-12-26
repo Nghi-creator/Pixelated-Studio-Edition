@@ -154,21 +154,22 @@ export async function readResearchResponse(response: Response, timeoutMs = 5000)
 
 let preparingResearchPath: string | null = null;
 
-export async function startPairedResearchCase(game:string,condition:NativeCaseId,mode:"visible"|"background"="visible",repeat=1,signal?:AbortSignal) {
+export type CalibrationSlot = {batchId:string;sweep:number};
+export async function startPairedResearchCase(game:string,condition:NativeCaseId,mode:"visible"|"background"="visible",repeat=1,signal?:AbortSignal,calibration?:CalibrationSlot) {
   if(preparingResearchPath) throw Error("Another research preparation is active.");
   preparingResearchPath=`/research/games/${game}/setup`;
   try {
-    return await requestPairedResearchCase(game,condition,mode,repeat,signal);
+    return await requestPairedResearchCase(game,condition,mode,repeat,signal,calibration);
   } finally {
     preparingResearchPath=null;
   }
 }
 
-async function requestPairedResearchCase(game:string,condition:NativeCaseId,mode:"visible"|"background",repeat:number,signal?:AbortSignal) {
+async function requestPairedResearchCase(game:string,condition:NativeCaseId,mode:"visible"|"background",repeat:number,signal?:AbortSignal,calibration?:CalibrationSlot) {
   if(!isLocalResearchPreview(location.origin) || !NATIVE_RESEARCH_CASES.some(item=>item.id===condition))throw Error("Local research preview required.");
   const request=()=>engineFetch("http://127.0.0.1:8091/research/run/start",{
     method:"POST",credentials:"omit",redirect:"error",cache:"no-store",
-    headers:{...engineControlAuthHeaders(),"Content-Type":"application/json"},body:JSON.stringify({game,condition,mode,repeat})
+    headers:{...engineControlAuthHeaders(),"Content-Type":"application/json"},body:JSON.stringify({game,condition,mode,repeat,...(calibration?{calibration}:{})})
   },30000);
   signal?.throwIfAborted();
   let response=await request();
@@ -211,7 +212,7 @@ export async function readBackgroundResearchStatus(id:string) {
   if(!/^[a-f0-9]{32}$/.test(id))throw Error("Invalid run identifier");
   const response=await engineFetch(`http://127.0.0.1:8091/research/run/start?id=${id}`,{method:"GET",credentials:"omit",cache:"no-store",redirect:"error",headers:engineControlAuthHeaders()},5000);
   if(!response.ok)throw Error("Background run status unavailable");
-  const data=await readResearchResponse(response) as {state?:string;folder?:string;condition?:string;runHash?:string;sessionHash?:string};
+  const data=await readResearchResponse(response) as {state?:string;folder?:string;condition?:string;runHash?:string;sessionHash?:string;calibration?:CalibrationSlot};
   if(data.state!=="running"&&data.state!=="saved"&&data.state!=="failed")throw Error("Invalid status");
   return data;
 }
@@ -226,12 +227,17 @@ export async function runQualificationSweep(
   report: (message: string) => void,
   pause = () => new Promise<void>(resolve => setTimeout(resolve, 2500)),
   signal?: AbortSignal,
+  calibrationBatchId?: string,
 ) {
-  for (const item of NATIVE_RESEARCH_CASES.slice(progress.folders.length)) {
+  const count=calibrationBatchId?35:7;
+  if(calibrationBatchId&&!/^[a-f0-9]{32}$/.test(calibrationBatchId))throw Error("Invalid calibration batch");
+  for (let index=progress.folders.length;index<count;index++) {
+    const item=NATIVE_RESEARCH_CASES[index%7]!;
+    const calibration=calibrationBatchId?{batchId:calibrationBatchId,sweep:Math.floor(index/7)+1}:undefined;
     signal?.throwIfAborted();
-    report(`Qualification ${progress.folders.length + 1}/7 · ${item.label}`);
+    report(`${calibration?"Calibration":"Qualification"} ${progress.folders.length + 1}/${count} · ${item.label}`);
     if (!progress.active) {
-      const result = await startPairedResearchCase(game, item.id, "background", 1, signal);
+      const result = await startPairedResearchCase(game, item.id, "background", 1, signal, calibration);
       if (!result.backgroundRunId) throw Error("Missing background ID");
       progress.active = result.backgroundRunId;
     }
@@ -247,7 +253,7 @@ export async function runQualificationSweep(
         throw Error("Capture failed");
       }
       const { runHash, sessionHash } = status;
-      if (status.condition !== item.id || !runHash || !sessionHash ||
+      if (status.condition !== item.id || (calibration && (status.calibration?.batchId!==calibration.batchId||status.calibration?.sweep!==calibration.sweep)) || !runHash || !sessionHash ||
           !/^[a-f0-9]{64}$/.test(runHash) || !/^[a-f0-9]{64}$/.test(sessionHash) ||
           progress.identities.has(runHash) || progress.identities.has(sessionHash) ||
           status.state !== "saved" || !status.folder ||
@@ -260,5 +266,5 @@ export async function runQualificationSweep(
       break;
     }
   }
-  report("All seven qualification runs saved and released.");
+  report(calibrationBatchId?"All 35 calibration runs saved and released.":"All seven qualification runs saved and released.");
 }
