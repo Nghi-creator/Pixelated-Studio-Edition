@@ -169,10 +169,29 @@ export function validateExport({ manifest, metadata, summary, events, expected }
   if (expected.strictNative) {
     assert(metadata.runConfiguration.audioMuted === true && metadata.runConfiguration.audioVolume === 0,
       "Native playback must be muted");
-    const details = name => JSON.parse(rows.find(row => row.name === name).details);
+    const details = name => {
+      const raw = rows.find(row => row.name === name).details;
+      const value = JSON.parse(raw);
+      // Producer event details are flat. Count keys before JSON.parse's
+      // last-value-wins behavior can hide duplicate completion evidence.
+      const tokens = raw.match(/"(?:[^"\\]|\\.)*"|:/g);
+      assert(value && typeof value === "object" && !Array.isArray(value) &&
+        Object.values(value).every(item => item === null || typeof item !== "object") &&
+        tokens?.filter(token => token === ":").length === Object.keys(value).length,
+        "Ambiguous recording details");
+      return value;
+    };
     assert.equal(details("research_warmup_started").durationMs, WARMUP_MS);
     assert.equal(details("research_recording_started").durationMs, RECORDING_MS);
-    assert.equal(details("research_recording_completed").completionKind, "automatic");
+    const completion = details("research_recording_completed");
+    assert.equal(completion.completionKind, "automatic");
+    // Older exports omit counts. Compute counts are poll pairs, not CSV rows.
+    if (Object.hasOwn(completion, "sampleCount")) {
+      assert.equal(completion.sampleCount, summary.recording.sampleCount, "Completion browser count mismatch");
+    }
+    if (Object.hasOwn(completion, "computeSampleCount")) {
+      assert.equal(completion.computeSampleCount, sourceCounts.engineRuntime.sampleCount, "Completion compute count mismatch");
+    }
     assert(!rows.some(row => row.name === "engine_error"), "Engine failure during capture");
     const wall = name => Date.parse(rows.find(row => row.name === name).capturedAt);
     const warmupMs = wall("research_recording_started") - wall("research_warmup_started");

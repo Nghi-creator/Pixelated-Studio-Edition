@@ -426,7 +426,7 @@ async function prepareNativeRun(plan, outputRoot=path.join(repo,"local","acquisi
   const host=plan.runs[0].condition===hostCondition?verifyHostRuntime():undefined;
   const capture=plan.runs[0].condition===captureCondition?verifyCaptureRuntime():undefined;
   const mode=plan.runs[0].relayMode;
-  const relay=mode?await launchNativeRelay(mode):undefined;
+  const relay=mode?await launchNativeRelay(mode, path.dirname(outputRoot)):undefined;
   let session;
   try {
     session=await serveNativeAcquisition(plan,output,{relay,host,capture,...(relay||host||capture?{timeoutMs:240000}:{})});

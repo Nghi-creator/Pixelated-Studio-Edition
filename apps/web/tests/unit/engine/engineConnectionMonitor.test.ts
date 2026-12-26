@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { shouldClearEnginePairingAfterProbe, shouldRetainResearchPlayer } from "../../../src/lib/engine/engineConnectionMonitorPolicy.ts";
+import { shouldClearEnginePairingAfterProbe, shouldRetainResearchRoute } from "../../../src/lib/engine/engineConnectionMonitorPolicy.ts";
 
 test("engine connection monitor only clears pairing after explicit access rejection", () => {
   assert.equal(shouldClearEnginePairingAfterProbe(401), true);
@@ -11,15 +11,18 @@ test("engine connection monitor only clears pairing after explicit access reject
   assert.equal(shouldClearEnginePairingAfterProbe(503), false);
 });
 
-test("transient health failures retain only the already admitted research player", () => {
+test("transient health failures retain only already admitted research routes", () => {
   for (const status of ["offline", "checking"]) {
-    assert.equal(shouldRetainResearchPlayer(status, "run", "run", "/research/play/game"), true);
-    assert.equal(shouldRetainResearchPlayer(status, null, "run", "/research/play/game"), false);
-    assert.equal(shouldRetainResearchPlayer(status, "old", "run", "/research/play/game"), false);
-    assert.equal(shouldRetainResearchPlayer(status, "run", "run", "/research/games/game/setup"), false);
-    assert.equal(shouldRetainResearchPlayer(status, "run", "run", "/play/game"), false);
+    assert.equal(shouldRetainResearchRoute(status, "run", "run", "/research/play/game"), true);
+    assert.equal(shouldRetainResearchRoute(status, null, "run", "/research/play/game"), false);
+    assert.equal(shouldRetainResearchRoute(status, "old", "run", "/research/play/game"), false);
+    assert.equal(shouldRetainResearchRoute(status, "run", "run", "/research/games/game/setup"), true);
+    assert.equal(shouldRetainResearchRoute(status, null, "run", "/research/games/game/setup"), false);
+    assert.equal(shouldRetainResearchRoute(status, "old", "run", "/research/games/game/setup"), false);
+    assert.equal(shouldRetainResearchRoute(status, "run", "run", "/play/game"), false);
   }
   for (const status of ["rejected", "unpaired", "online"]) {
-    assert.equal(shouldRetainResearchPlayer(status, "run", "run", "/research/play/game"), false);
+    assert.equal(shouldRetainResearchRoute(status, "run", "run", "/research/play/game"), false);
+    assert.equal(shouldRetainResearchRoute(status, "run", "run", "/research/games/game/setup"), false);
   }
 });

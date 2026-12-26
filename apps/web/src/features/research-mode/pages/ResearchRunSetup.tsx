@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useGameMetadata } from "../../player/hooks/data/useGameMetadata";
 import { beginAutomaticResearchPlan, cancelAutomaticResearchSequence } from "../run/automaticResearchExport";
-import { runQualificationSweep, type SweepProgress, connectNativeResearchDestination, parseNativeResearchLaunch, connectNativeCasePicker, parseNativeCasePicker, startPairedResearchCase, readBackgroundResearchStatus, NATIVE_RESEARCH_CASES, type NativeCaseId, type NativeCaseAvailability } from "../run/nativeResearchDestination";
+import { isLocalResearchPreview, runQualificationSweep, type SweepProgress, connectNativeResearchDestination, parseNativeResearchLaunch, connectNativeCasePicker, parseNativeCasePicker, startPairedResearchCase, readBackgroundResearchStatus, NATIVE_RESEARCH_CASES, type NativeCaseId, type NativeCaseAvailability } from "../run/nativeResearchDestination";
 import { ResearchRunSetupForm } from "../components/ResearchRunSetupForm";
 import { getResearchPlayerDestination } from "../navigation/researchRoutes";
 import {
@@ -221,7 +221,7 @@ export default function ResearchRunSetup() {
           onSubmit={()=>void launchSelectedCase()}
         />
 
-        {!picker && !parseNativeResearchLaunch(location.hash, location.search) && (
+        {isLocalResearchPreview(window.location.origin) && !picker && !parseNativeResearchLaunch(location.hash, location.search) && (
           <div className="mt-4 text-sm text-gray-300">
             <button type="button" disabled={startingCase || choosingDirectory}
               className="mr-3 rounded-lg border px-4 py-2 disabled:opacity-50"
