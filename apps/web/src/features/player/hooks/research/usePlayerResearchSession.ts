@@ -1,3 +1,4 @@
+import protocol from "../../../../../../../research/config/protocol.json" with { type: "json" };
 import { missingScoringInput } from "../../../research-mode/components/researchRecordedMetrics";
 import { getAutomaticResearchExport } from "../../../research-mode/run/automaticResearchExport";
 import { packetLossContinuityError } from "../../telemetry/streamTelemetryExport";
@@ -97,7 +98,7 @@ export function usePlayerResearchSession({
   );
   const engineTelemetry = useEngineResearchTelemetryRecording({
     healthyRecorder: recording.activeRecorder,
-    formalPassive: !bound && config.recordingDurationMs === PASSIVE_CAPTURE_DURATION_MS && config.warmupDurationMs === 15_000,
+    formalPassive: !bound && config.recordingDurationMs === PASSIVE_CAPTURE_DURATION_MS && config.warmupDurationMs === protocol.warmupMs,
     recordEvent: researchState.recordEvent,
     enabled: experience === "research",
     gameId: gameId || "",
@@ -119,7 +120,7 @@ export function usePlayerResearchSession({
     const startMs = recording.recordingStartedAt;
     let coverageFailure: string | null = null;
     if (!bound && startMs !== null && config.recordingDurationMs === PASSIVE_CAPTURE_DURATION_MS &&
-        config.warmupDurationMs === 15_000) {
+        config.warmupDurationMs === protocol.warmupMs) {
       const sources = [
         ["browser", getRecordedCsvSamples().map(sample => Date.parse(sample.capturedAt))] as const,
         ...(config.scenario === "browser_only_baseline" ? [] :
@@ -133,7 +134,7 @@ export function usePlayerResearchSession({
         if (reason) { coverageFailure = `${source}: ${reason}`; break; }
       }
     }
-    if (!coverageFailure && !bound && startMs !== null && config.recordingDurationMs === PASSIVE_CAPTURE_DURATION_MS && config.warmupDurationMs === 15_000) {
+    if (!coverageFailure && !bound && startMs !== null && config.recordingDurationMs === PASSIVE_CAPTURE_DURATION_MS && config.warmupDurationMs === protocol.warmupMs) {
       coverageFailure = packetLossContinuityError(getRecordedCsvSamples());
       const destination = getAutomaticResearchExport(config.runId);
       if (!coverageFailure && destination && "saveArtifact" in destination) {

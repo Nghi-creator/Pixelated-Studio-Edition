@@ -18,6 +18,7 @@ test("stage packaged relay and all schedule dependencies outside the app bundle"
   assert.equal((await fs.stat(stage.directory)).mode & 0o777,0o700);
   const files = [
     "shared/relay/nativeRelay.mjs",
+    "config/protocol.json",
     "cases/healthy/schedule.mjs",
     "cases/fixed-network-delay/schedule.mjs",
     "cases/variable-network-delay/schedule.mjs",

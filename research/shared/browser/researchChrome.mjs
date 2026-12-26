@@ -1,3 +1,5 @@
+import { resolveResearchExecutable } from "../runtime/executables.mjs";
+import protocol from "../../config/protocol.json" with { type: "json" };
 // A separate research-only Chrome process, using the installed Chrome binary.
 // Never read or copy ordinary Chrome's profile or credentials.
 import assert from "node:assert/strict";
@@ -6,8 +8,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 
-const chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const origin = "http://127.0.0.1:5173";
+
+const origin = protocol.origins.localPreview;
 export const defaultResearchChromeProfile = () =>
   path.join(os.homedir(),"Library","Application Support","pixelated-desktop","research","chrome-profile");
 
@@ -63,7 +65,7 @@ export async function launchResearchChrome({profile=defaultResearchChromeProfile
   // Never terminate a non-owned Chrome process or inspect browser credentials.
   let child;
   try {
-    child=spawn(chrome,args,{stdio:"ignore"});
+    child=spawn(resolveResearchExecutable("chrome"),args,{stdio:"ignore"});
     await new Promise((resolve,reject)=>{child.once("spawn",resolve);child.once("error",reject);});
   }catch(error){await fs.unlink(lock);throw error;}
   const exited=new Promise(resolve=>child.once("exit",(code,signal)=>resolve({code,signal})));

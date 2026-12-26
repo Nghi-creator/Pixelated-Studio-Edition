@@ -1,3 +1,4 @@
+import protocol from "../../config/protocol.json" with { type: "json" };
 // Owned one-peer UDP relay. Run only in the temporary research sidecar.
 // StdIO is the control plane; no exposed mutation or arbitrary target.
 import dgram from "node:dgram";
@@ -168,13 +169,13 @@ export function verifyRelayWindows(proof, recordingStart) {
   const [minimumOffset, maximumOffset] = verifyRelayClockBounds(proof.clockBoundsMs);
   const bins = new Map(proof.seconds.map(bin => [bin.start, bin]));
   assert.equal(bins.size, proof.seconds.length);
-  return Array.from({length:6}, (_, index) => {
-    const start = recordingStart + index * 10000;
+  return Array.from({length:protocol.recordingMs / protocol.windowMs}, (_, index) => {
+    const start = recordingStart + index * protocol.windowMs;
     let count = 0, total = 0, min = Infinity, max = 0, queuedBehind = 0, peakDepth = 0;
     // Relay clock = host clock + offset. A bin must lie inside the
     // recording window for *every* offset within the measured bounds.
     const lower = start + maximumOffset;
-    const upper = start + 10000 + minimumOffset;
+    const upper = start + protocol.windowMs + minimumOffset;
     for (let time = Math.ceil(lower / 1000) * 1000; time + 1000 <= upper; time += 1000) {
       const bin = bins.get(time);
       assert(bin && Number.isSafeInteger(bin.count) && bin.count > 0, "Missing relay coverage");

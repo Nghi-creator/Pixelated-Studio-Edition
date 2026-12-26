@@ -8,12 +8,13 @@ import net from "node:net";
 import fs from "node:fs/promises";
 import { rmSync } from "node:fs";
 
-const docker = "/Applications/Docker.app/Contents/Resources/bin/docker";
+import { dockerExecutable } from "../runtime/engineStatus.mjs";
 // Docker Desktop does not necessarily share /Applications with its VM. Copy
 // only the fixed relay entrypoint and its schedule dependencies into a fresh
 // private directory below the caller's Docker-accessible research output root.
 const relayFiles = [
   "shared/relay/nativeRelay.mjs",
+  "config/protocol.json",
   "cases/healthy/schedule.mjs",
   "cases/fixed-network-delay/schedule.mjs",
   "cases/variable-network-delay/schedule.mjs",
@@ -35,7 +36,7 @@ export async function stageNativeRelaySource(stagingParent, source = fileURLToPa
   }
 }
 export async function launchNativeRelay(mode, stagingParent) {
-  const info = execFileSync(docker, ["inspect","--format","{{json .NetworkSettings.Networks}} {{.Image}} {{.State.Running}}","pixelated-node"], {encoding:"utf8",timeout:5000}).trim();
+  const info = execFileSync(dockerExecutable(), ["inspect","--format","{{json .NetworkSettings.Networks}} {{.Image}} {{.State.Running}}","pixelated-node"], {encoding:"utf8",timeout:5000}).trim();
   const match = /^(.*) (sha256:[a-f0-9]{64}) true$/.exec(info);
   assert(match, "Expected active Pixelated engine");
   const network = Object.entries(JSON.parse(match[1]));
@@ -45,7 +46,7 @@ export async function launchNativeRelay(mode, stagingParent) {
   assert.equal(net.isIP(backendAddress),4);
   const name="pixelated-research-relay-"+randomBytes(5).toString("hex");
   const staged=await stageNativeRelaySource(stagingParent);
-  const child=spawn(docker,["run","--rm","-i","--name",name,"--network",networkName,
+  const child=spawn(dockerExecutable(),["run","--rm","-i","--name",name,"--network",networkName,
     "-p","127.0.0.1::49876/udp","-p","127.0.0.1::49877/udp","--mount",`type=bind,source=${staged.directory},target=/research,readonly`,
     "--no-healthcheck","--read-only","--cap-drop","ALL","--security-opt","no-new-privileges","--entrypoint","node",match[2],"/research/shared/relay/nativeRelay.mjs",backendAddress,mode],{stdio:["pipe","pipe","inherit"]});
   child.on("error",()=>child.stdout.destroy());
@@ -71,13 +72,13 @@ export async function launchNativeRelay(mode, stagingParent) {
   const close=()=>{
     if(closed)return;closed=true;
     try{child.stdin.end();}catch{}
-    try{execFileSync(docker,["rm","-f",name],{stdio:"ignore",timeout:5000});}catch{}
+    try{execFileSync(dockerExecutable(),["rm","-f",name],{stdio:"ignore",timeout:5000});}catch{}
     staged.close();
   };
   try {
     const ready=await read();assert.equal(ready.ready,true);
     const ports = [49876,49877].map(internal => {
-      const published=execFileSync(docker,["port",name,internal+"/udp"],{encoding:"utf8",timeout:5000}).trim();
+      const published=execFileSync(dockerExecutable(),["port",name,internal+"/udp"],{encoding:"utf8",timeout:5000}).trim();
       assert.match(published,/^127\.0\.0\.1:\d+$/);
       return Number(published.split(":")[1]);
     });

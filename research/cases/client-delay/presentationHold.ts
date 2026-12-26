@@ -1,3 +1,5 @@
+import protocol from "../../config/protocol.json" with { type: "json" };
+
 // Real decoded-frame presentation delay for separately witnessed engineering cases.
 export const CLIENT_PRESENTATION_HOLD_MS = 80;
 export const MAX_PRESENTATION_QUEUE = 12;
@@ -7,12 +9,12 @@ export type PresentationWitness = { holdMs: number; windowFrames: number[]; shor
 
 // Summarize actual draw submissions, not configured delay; no classifier inputs.
 export function presentationWitness(rows: readonly PresentationWitnessRow[], startMs: number, holdMs: number, failed: boolean): PresentationWitness {
-  const windows = [0, 0, 0, 0, 0, 0];
+  const windows = Array<number>(protocol.recordingMs / protocol.windowMs).fill(0);
   let shortest = Infinity, longest = 0;
   for (const row of rows) {
     const elapsed = row.capturedAtMs - startMs;
-    if (elapsed < 0 || elapsed >= 60_000) continue;
-    const index = Math.floor(elapsed / 10_000);
+    if (elapsed < 0 || elapsed >= protocol.recordingMs) continue;
+    const index = Math.floor(elapsed / protocol.windowMs);
     windows[index] = (windows[index] ?? 0) + 1;
     shortest = Math.min(shortest, row.waitedMs);
     longest = Math.max(longest, row.waitedMs);

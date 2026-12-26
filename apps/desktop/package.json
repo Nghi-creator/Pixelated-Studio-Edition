@@ -12,7 +12,7 @@
   "scripts": {
     "build:styles": "node scripts/buildStyles.mjs",
     "clean": "node -e \"require('fs').rmSync('dist', { force: true, recursive: true })\"",
-    "build": "npm run build:styles && npm run clean && tsc -p tsconfig.json",
+    "build": "npm run build:styles && npm run clean && tsc -p tsconfig.json && node scripts/copyResearchConfig.mjs",
     "lint": "eslint .",
     "test": "npm run build && node --test \"dist/tests/**/*.test.js\"",
     "start": "npm run build && electron .",

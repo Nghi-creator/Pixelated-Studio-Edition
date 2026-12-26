@@ -28,7 +28,9 @@ export async function verifyBackendSession(
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 5000);
+  // Hosted verification can occasionally exceed five seconds. Keep a bounded
+  // deadline and require the same successful authenticated response.
+  const timeout = setTimeout(() => controller.abort(), 15000);
 
   try {
     const response = await fetch(
@@ -96,6 +98,11 @@ export async function verifyBackendSession(
           ? verifiedSession.user.id
           : undefined,
     };
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error("Cloud session verification timed out.", { cause: error });
+    }
+    throw error;
   } finally {
     clearTimeout(timeout);
   }

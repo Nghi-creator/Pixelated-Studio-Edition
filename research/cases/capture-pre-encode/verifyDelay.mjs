@@ -1,3 +1,4 @@
+import protocol from "../../config/protocol.json" with { type: "json" };
 import assert from "node:assert/strict";
 
 // The camera records admission time and measured hold for each exact captured
@@ -15,19 +16,19 @@ export function verifyCaptureDelayWindows(csv, recordingStart) {
     lastPts=pts;previousWall=wall;
     return {wall,holdMs};
   });
-  const recorded = frames.filter(frame=>frame.wall>=recordingStart && frame.wall<recordingStart+60000);
+  const recorded = frames.filter(frame=>frame.wall>=recordingStart && frame.wall<recordingStart+protocol.recordingMs);
   for (let i=1;i<recorded.length;i++) {
     // Keep the existing 250ms boundary allowance for every admission gap,
     // including gaps crossing an analysis-window boundary.
     assert(recorded[i].wall-recorded[i-1].wall<=250,"Capture witness has an admission gap");
   }
-  return Array.from({length:6},(_,index)=>{
-    const start=recordingStart+10000*index;
-    const selected=frames.filter(frame=>frame.wall>=start&&frame.wall<start+10000);
+  return Array.from({length:protocol.recordingMs / protocol.windowMs},(_,index)=>{
+    const start=recordingStart+protocol.windowMs*index;
+    const selected=frames.filter(frame=>frame.wall>=start&&frame.wall<start+protocol.windowMs);
     assert(selected.length>=400&&selected.length<=700,"Capture witness did not retain normal production cadence");
     const waits=selected.map(frame=>frame.holdMs).sort((a,b)=>a-b);
     assert(waits[0]>=80 && waits.at(-1)<=250,"Pre-encode hold not verified");
-    assert(selected[0].wall-start<=250&&start+10000-selected.at(-1).wall<=250,"Capture witness does not span window");
+    assert(selected[0].wall-start<=250&&start+protocol.windowMs-selected.at(-1).wall<=250,"Capture witness does not span window");
     return {start,frames:selected.length,minHoldMs:waits[0],medianHoldMs:waits[Math.floor(waits.length/2)],maxHoldMs:waits.at(-1)};
   });
 }

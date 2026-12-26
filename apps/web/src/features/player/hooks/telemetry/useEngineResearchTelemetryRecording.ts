@@ -13,7 +13,7 @@ import {
   type EngineResearchTelemetrySample,
 } from "../../telemetry/engineResearchTelemetry";
 
-import { classifyFormalSnapshot, drainResearchTelemetryRead, isInResearchRecording, isRecoverableFormalPollFailure, FORMAL_RESEARCH_POLL_INTERVAL_MS, isRecoveredSnapshotContinuous, readResearchTelemetryWithRetry, ResearchTelemetryHttpError } from "../../telemetry/researchTelemetryPoll";
+import { classifyFormalSnapshot, drainResearchTelemetryRead, isInResearchRecording, isRecoverableFormalPollFailure, FORMAL_RESEARCH_POLL_INTERVAL_MS, isRecoveredSnapshotContinuous, readResearchTelemetryWithRetry, readResearchTelemetryBody, ResearchTelemetryHttpError } from "../../telemetry/researchTelemetryPoll";
 
 const POLL_INTERVAL_MS = 1_000;
 
@@ -87,12 +87,16 @@ export function useEngineResearchTelemetryRecording({
           allowRetry: !healthyRecorder,
           stillActive: () => active && recordingStartedAtRef.current === recordingStartedAt,
           read: async (timeoutMs) => {
+            const deadlineMs = performance.now() + timeoutMs;
             const response = await engineFetch(
               engineEndpoint(`/research/telemetry?sessionId=${encodeURIComponent(sessionId)}`),
               { headers: engineAuthHeaders() }, timeoutMs,
             );
-            if (!response.ok) throw new ResearchTelemetryHttpError(response.status);
-            return await response.json() as unknown;
+            if (!response.ok) {
+              void response.body?.cancel().catch(() => {});
+              throw new ResearchTelemetryHttpError(response.status);
+            }
+            return await readResearchTelemetryBody(response, deadlineMs);
           },
         });
         if (!active) {

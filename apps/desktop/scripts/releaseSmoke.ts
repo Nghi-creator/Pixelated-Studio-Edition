@@ -200,6 +200,11 @@ function assertPackagedApp(archivePath: string) {
   );
 
   const resourcesDir = path.dirname(archivePath);
+  const shippedProtocol = fs.readFileSync(path.join(resourcesDir, "research-runner", "research", "config", "protocol.json"), "utf8");
+  assert(
+    readArchiveText(archivePath, "dist/research-config.json", archiveEntryMap) === shippedProtocol,
+    "Packaged desktop and native runner research configurations differ.",
+  );
   assert(
     fs.existsSync(path.join(resourcesDir, "engine-runtime", "Dockerfile")),
     `Packaged engine runtime is missing beside ${archivePath}.`,

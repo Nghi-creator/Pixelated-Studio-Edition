@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { classifyFormalSnapshot, isTransientReadFailure, isRecoverableFormalPollFailure, FORMAL_RESEARCH_POLL_INTERVAL_MS, drainResearchTelemetryRead, isInResearchRecording, isRecoveredSnapshotContinuous, readResearchTelemetryWithRetry, ResearchTelemetryHttpError } from "../../../src/features/player/telemetry/researchTelemetryPoll.ts";
+import { readResearchTelemetryBody, classifyFormalSnapshot, isTransientReadFailure, isRecoverableFormalPollFailure, FORMAL_RESEARCH_POLL_INTERVAL_MS, drainResearchTelemetryRead, isInResearchRecording, isRecoveredSnapshotContinuous, readResearchTelemetryWithRetry, ResearchTelemetryHttpError } from "../../../src/features/player/telemetry/researchTelemetryPoll.ts";
 test("transient read failure retries only once within the original poll interval", async () => {
   let calls = 0;
   const response = { sampleSequence: 3911 };
@@ -89,4 +89,21 @@ test("formal polling leaves rate-limit headroom without retrying a 429", async (
   assert.equal(isRecoverableFormalPollFailure(limited), true);
   assert.equal(isRecoverableFormalPollFailure(new ResearchTelemetryHttpError(403)), false);
   assert.equal(isRecoverableFormalPollFailure(new Error("bad data")), false);
+});
+
+test("telemetry HTTP headers do not end the read deadline: stalled body is cancelled",async()=>{
+  let cancelled=false;
+  const stream=new ReadableStream<Uint8Array>({cancel(){cancelled=true;}});
+  await assert.rejects(readResearchTelemetryBody(new Response(stream),performance.now()+5),{name:"EngineRequestTimeoutError"});
+  assert.equal(cancelled,true);
+});
+
+test("telemetry body shares one deadline and rejects oversized or invalid JSON",async()=>{
+  assert.deepEqual(await readResearchTelemetryBody(Response.json({sampleSequence:3}),performance.now()+1000),{sampleSequence:3});
+  let cancelled=false;
+  const stream=new ReadableStream<Uint8Array>({cancel(){cancelled=true;}});
+  await assert.rejects(readResearchTelemetryBody(new Response(stream),performance.now()-1),{name:"EngineRequestTimeoutError"});
+  assert.equal(cancelled,true);
+  await assert.rejects(readResearchTelemetryBody(new Response("x".repeat(65_537)),performance.now()+1000),/size limit/i);
+  await assert.rejects(readResearchTelemetryBody(new Response("not json"),performance.now()+1000));
 });

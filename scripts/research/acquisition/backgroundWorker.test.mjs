@@ -16,6 +16,8 @@ test("background worker requires matching released qualification receipt before 
   const worker = path.join(folder,"backgroundWorker.mjs");
   await fs.copyFile(new URL("./backgroundWorker.mjs",import.meta.url),worker);
   await fs.mkdir(path.join(root,"research/cases"),{recursive:true});
+  await fs.mkdir(path.join(root,"research/config"),{recursive:true});
+  await fs.copyFile(new URL("../../../research/config/protocol.json",import.meta.url),path.join(root,"research/config/protocol.json"));
   await fs.writeFile(path.join(root,"research/cases/registry.mjs"),
     "export const qualificationCases = " + JSON.stringify(qualificationCases));
   await fs.writeFile(path.join(folder,"nativeRun.mjs"),`
