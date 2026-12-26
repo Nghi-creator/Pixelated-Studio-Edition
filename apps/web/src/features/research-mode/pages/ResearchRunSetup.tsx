@@ -1,3 +1,4 @@
+import protocol from "../../../../../../research/config/protocol.json" with { type: "json" };
 import { ArrowLeft, ChevronDown, FlaskConical } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
@@ -80,7 +81,7 @@ export default function ResearchRunSetup() {
     } catch {
       if (!sweep.current) return;
       setResumeLabel(progress.active ? "Resume status check" : "Retry current case");
-      setBackgroundMessage(`Stopped after ${progress.folders.length}/${calibrationBatch.current?35:7} saved. ${progress.active
+      setBackgroundMessage(`Stopped after ${progress.folders.length}/${NATIVE_RESEARCH_CASES.length * (calibrationBatch.current ? protocol.calibrationSweeps : 1)} saved. ${progress.active
         ? "Check the desktop and diagnostics. Resume checks the same worker without relaunching."
         : "Capture failed or launch uncertain. Check desktop and retained evidence before retrying this case."}`);
     } finally {
@@ -216,7 +217,7 @@ export default function ResearchRunSetup() {
           </>}
           showPhase={false}
           locked={Boolean(picker)}
-          config={picker?{...config,phase:selectedCase==="normal_playback"?"healthy":"degraded",warmupDurationMs:15000,recordingDurationMs:60000,streamProfileId:"balanced",audioMuted:true,audioVolume:0,scenario:"localhost",networkType:"Localhost"}:config}
+          config={picker?{...config,phase:selectedCase==="normal_playback"?"healthy":"degraded",warmupDurationMs:protocol.warmupMs,recordingDurationMs:protocol.recordingMs,streamProfileId:"balanced",audioMuted:true,audioVolume:0,scenario:"localhost",networkType:"Localhost"}:config}
           errors={errors}
           onChange={(nextConfig) => {
             setConfig(nextConfig);
@@ -232,7 +233,7 @@ export default function ResearchRunSetup() {
               onClick={() => void launchSweep()}>
               {resumeLabel || "Qualify all seven in background"}
             </button>
-            {!resumeLabel && <button type="button" disabled={startingCase || choosingDirectory} className="mr-3 rounded-lg border px-4 py-2 disabled:opacity-50" onClick={()=>void launchSweep(true)}>Calibrate all 35 in background</button>}
+            {!resumeLabel && <button type="button" disabled={startingCase || choosingDirectory} className="mr-3 rounded-lg border px-4 py-2 disabled:opacity-50" onClick={()=>void launchSweep(true)}>Calibrate all {NATIVE_RESEARCH_CASES.length * protocol.calibrationSweeps} in background</button>}
             Keep setup open. One muted run per case, 15 s warmup and 60 s recording. Stops on failure.
           </div>
         )}

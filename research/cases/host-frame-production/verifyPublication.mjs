@@ -1,3 +1,4 @@
+import protocol from "../../config/protocol.json" with { type: "json" };
 import assert from "node:assert/strict";
 
 // This is evidence from the actual synchronous emulator publication callback,
@@ -14,14 +15,14 @@ export function verifyHostPublicationWindows(csv, recordingStart) {
   for (let i=1;i<frames.length;i++) {
     assert(frames[i].wall >= frames[i-1].wall && frames[i].mono > frames[i-1].mono, "Non-monotonic publication witness");
   }
-  return Array.from({length:6},(_,index)=>{
-    const start = recordingStart + index * 10000;
-    const selected = frames.filter(frame=>frame.wall>=start && frame.wall<start+10000);
+  return Array.from({length:protocol.recordingMs / protocol.windowMs},(_,index)=>{
+    const start = recordingStart + index * protocol.windowMs;
+    const selected = frames.filter(frame=>frame.wall>=start && frame.wall<start+protocol.windowMs);
     assert(selected.length>=200 && selected.length<=310, "Host publication cadence outside 20–31 fps envelope");
     const gaps = selected.slice(1).map((frame,i)=>Number(frame.mono-selected[i].mono)/1e6).sort((a,b)=>a-b);
     const median = gaps[Math.floor(gaps.length/2)];
     assert(median>=32 && median<=49 && gaps.at(-1)<=250, "Host cadence witness failed");
-    assert(selected[0].wall-start<=250 && start+10000-selected.at(-1).wall<=250, "Host witness does not span window");
+    assert(selected[0].wall-start<=250 && start+protocol.windowMs-selected.at(-1).wall<=250, "Host witness does not span window");
     return {start,frames:selected.length,medianGapMs:median,minGapMs:gaps[0],maxGapMs:gaps.at(-1)};
   });
 }

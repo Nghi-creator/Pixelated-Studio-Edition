@@ -8,12 +8,13 @@ import net from "node:net";
 import fs from "node:fs/promises";
 import { rmSync } from "node:fs";
 
-const docker = "/Applications/Docker.app/Contents/Resources/bin/docker";
+import { docker } from "../runtime/engineStatus.mjs";
 // Docker Desktop does not necessarily share /Applications with its VM. Copy
 // only the fixed relay entrypoint and its schedule dependencies into a fresh
 // private directory below the caller's Docker-accessible research output root.
 const relayFiles = [
   "shared/relay/nativeRelay.mjs",
+  "config/protocol.json",
   "cases/healthy/schedule.mjs",
   "cases/fixed-network-delay/schedule.mjs",
   "cases/variable-network-delay/schedule.mjs",

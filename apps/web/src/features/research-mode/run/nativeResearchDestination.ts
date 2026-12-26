@@ -1,10 +1,11 @@
+import protocol from "../../../../../../research/config/protocol.json" with { type: "json" };
 import { engineControlAuthHeaders } from "../../../lib/engine/engineAuth.ts";
 import { engineFetch } from "../../../lib/engine/engineRequest.ts";
 import { createResearchRelay } from "../../../lib/webrtc/transport/researchRelay.ts";
 import { isNativeCaseRun, type NativeCaseRun, type NativeResearchDestination } from "./automaticResearchExport.ts";
 
 export function isLocalResearchPreview(origin: string) {
-  return origin === "http://127.0.0.1:5173";
+  return origin === protocol.origins.localPreview;
 }
 
 export function parseNativeResearchLaunch(hash: string, search = "") {
@@ -27,9 +28,9 @@ export async function connectNativeResearchDestination(launch: { port: number; t
   const proof = await ready.json() as { relayPort?:number; ok?: boolean; repeat?: number; game?: string; runs?: NativeCaseRun[] };
   if (proof.ok !== true || !Number.isInteger(proof.repeat) || !proof.game || (!Array.isArray(proof.runs) || !proof.runs.length || proof.runs.length > 56 || !proof.runs.every(isNativeCaseRun))) throw new Error("Invalid local acquisition plan.");
   if (proof.runs.some(run=>["host_frame_production_slowdown","capture_pre_encode_delay"].includes(run.condition)) &&
-      (location.origin !== "http://127.0.0.1:5173" || proof.runs.length !== 1)) throw Error("Invalid local engine qualification");
+      (location.origin !== protocol.origins.localPreview || proof.runs.length !== 1)) throw Error("Invalid local engine qualification");
   const port = proof.relayPort;
-  if (proof.runs.some(run=>run.relayMode) && (location.origin !== "http://127.0.0.1:5173" ||
+  if (proof.runs.some(run=>run.relayMode) && (location.origin !== protocol.origins.localPreview ||
     !Number.isInteger(port) || port! < 1024 || port! > 65535)) throw Error("Invalid local relay");
   const destination: NativeResearchDestination = {
     relay: proof.runs[0]?.relayMode ? createResearchRelay(port!, async (path, payload) => {
@@ -69,15 +70,7 @@ export async function connectNativeResearchDestination(launch: { port: number; t
 
 // A separate, one-use local capability allows the setup page to choose a
 // real actuator. No arbitrary command, path, or third-party URL is accepted.
-export const NATIVE_RESEARCH_CASES = [
-  { id:"normal_playback", label:"Healthy playback", description:"No injected fault." },
-  { id:"client_delay_before_draw", label:"Client delay", description:"Hold decoded frames before drawing." },
-  { id:"fixed_relay_delay", label:"Fixed network delay", description:"Hold each video packet at the relay for a fixed time." },
-  { id:"variable_path_delay", label:"Variable network delay", description:"Vary the video packet hold at the relay." },
-  { id:"sender_queue_buildup", label:"Sender queue buildup", description:"Pause forwarding periodically so packets queue and drain." },
-  { id:"host_frame_production_slowdown", label:"Host frame-production slowdown", description:"Slow the emulator's frame publication before capture." },
-  { id:"capture_pre_encode_delay", label:"Capture-to-encoder delay", description:"Hold captured frames before encoder admission." },
-] as const;
+export const NATIVE_RESEARCH_CASES = protocol.cases;
 export type NativeCaseId = (typeof NATIVE_RESEARCH_CASES)[number]["id"];
 export type NativeCaseAvailability = {condition:NativeCaseId;available:boolean;reason:string};
 
@@ -91,7 +84,7 @@ export function parseNativeCasePicker(hash:string, search="") {
 }
 export function connectNativeCasePicker(launch:{port:number;token:string},expectedGame:string) {
   const origin=location.origin;
-  if(origin!=="http://127.0.0.1:5173") throw Error("Case picker requires local research preview.");
+  if(origin!==protocol.origins.localPreview) throw Error("Case picker requires local research preview.");
   const base=`http://127.0.0.1:${launch.port}`;
   const headers={Authorization:`Bearer ${launch.token}`};
   return {
@@ -229,11 +222,11 @@ export async function runQualificationSweep(
   signal?: AbortSignal,
   calibrationBatchId?: string,
 ) {
-  const count=calibrationBatchId?35:7;
+  const count=NATIVE_RESEARCH_CASES.length * (calibrationBatchId ? protocol.calibrationSweeps : 1);
   if(calibrationBatchId&&!/^[a-f0-9]{32}$/.test(calibrationBatchId))throw Error("Invalid calibration batch");
   for (let index=progress.folders.length;index<count;index++) {
-    const item=NATIVE_RESEARCH_CASES[index%7]!;
-    const calibration=calibrationBatchId?{batchId:calibrationBatchId,sweep:Math.floor(index/7)+1}:undefined;
+    const item=NATIVE_RESEARCH_CASES[index%NATIVE_RESEARCH_CASES.length]!;
+    const calibration=calibrationBatchId?{batchId:calibrationBatchId,sweep:Math.floor(index/NATIVE_RESEARCH_CASES.length)+1}:undefined;
     signal?.throwIfAborted();
     report(`${calibration?"Calibration":"Qualification"} ${progress.folders.length + 1}/${count} · ${item.label}`);
     if (!progress.active) {
@@ -266,5 +259,5 @@ export async function runQualificationSweep(
       break;
     }
   }
-  report(calibrationBatchId?"All 35 calibration runs saved and released.":"All seven qualification runs saved and released.");
+  report(calibrationBatchId?`All ${NATIVE_RESEARCH_CASES.length * protocol.calibrationSweeps} calibration runs saved and released.`:"All seven qualification runs saved and released.");
 }

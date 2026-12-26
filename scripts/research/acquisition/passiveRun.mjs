@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import protocol from "../../../research/config/protocol.json" with { type: "json" };
 // Drive the existing production research player; never implement a second collector.
 import { nativeCsvRows, verifyNativeClock, verifyNativeTelemetry } from "../../../research/shared/runtime/verifyNativeTelemetry.mjs";
 import assert from "node:assert/strict";
@@ -9,8 +10,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
-const WARMUP_MS = 15_000;
-const RECORDING_MS = 60_000;
+const WARMUP_MS = protocol.warmupMs;
+const RECORDING_MS = protocol.recordingMs;
 const REQUIRED_FILES = ["bundle-manifest.json", "run-metadata.json",
   "stream-telemetry.csv", "engine-telemetry.csv", "stream-events.csv", "summary.json"];
 const PROFILES = { balanced: "Balanced", performance: "Performance", quality: "Quality" };
@@ -164,8 +165,8 @@ export function validateExport({ manifest, metadata, summary, events, expected }
   const start = one("research_recording_started");
   const end = one("research_recording_completed");
   assert(first <= warmup && warmup <= start && start <= end, "Event order invalid");
-  assert(start - warmup >= (expected.strictNative ? 15_000 : 14_900) && start - warmup <= (expected.strictNative ? 16_500 : 17_000), "Warm-up timing invalid");
-  assert(end - start >= (expected.strictNative ? 60_000 : 59_900) && end - start <= 67_000, "Recording timing invalid");
+  assert(start - warmup >= (expected.strictNative ? WARMUP_MS : 14_900) && start - warmup <= (expected.strictNative ? 16_500 : 17_000), "Warm-up timing invalid");
+  assert(end - start >= (expected.strictNative ? RECORDING_MS : 59_900) && end - start <= 67_000, "Recording timing invalid");
   if (expected.strictNative) {
     assert(metadata.runConfiguration.audioMuted === true && metadata.runConfiguration.audioVolume === 0,
       "Native playback must be muted");
@@ -254,7 +255,7 @@ export async function prepareSession(options) {
   const { chromium } = await import("playwright");
   let pairToken;
   if (options.pairLocal) {
-    assert(["https://pixelated-studio-edition.vercel.app", "http://127.0.0.1:5173", "http://localhost:5173"].includes(options.origin),
+    assert([protocol.origins.hosted, protocol.origins.localPreview, protocol.origins.localhostAlias].includes(options.origin),
       "Automatic local pairing is restricted to the official app or local development origin");
     pairToken = process.env.PIXELATED_PAIRING_TOKEN;
     delete process.env.PIXELATED_PAIRING_TOKEN;
@@ -272,7 +273,7 @@ export async function prepareSession(options) {
   try {
     const context = await browser.newContext();
     if (options.allowLocalNetwork) {
-      assert(["https://pixelated-studio-edition.vercel.app", "http://127.0.0.1:5173", "http://localhost:5173"].includes(options.origin), "Local-network access must be scoped to Pixelated");
+      assert([protocol.origins.hosted, protocol.origins.localPreview, protocol.origins.localhostAlias].includes(options.origin), "Local-network access must be scoped to Pixelated");
       await context.grantPermissions(["local-network-access"], { origin: options.origin });
     }
     const page = await context.newPage();
@@ -341,7 +342,7 @@ export async function acquire(options, attemptId = `automation-${randomUUID()}`)
     context = await browser.newContext({ acceptDownloads: true,
       ...(options.storageState ? { storageState: options.storageState } : {}) });
     if (options.allowLocalNetwork) {
-      assert(["https://pixelated-studio-edition.vercel.app", "http://127.0.0.1:5173", "http://localhost:5173"].includes(options.origin), "Local-network access must be scoped to Pixelated");
+      assert([protocol.origins.hosted, protocol.origins.localPreview, protocol.origins.localhostAlias].includes(options.origin), "Local-network access must be scoped to Pixelated");
       await context.grantPermissions(["local-network-access"], { origin: options.origin });
     }
     page = await context.newPage();

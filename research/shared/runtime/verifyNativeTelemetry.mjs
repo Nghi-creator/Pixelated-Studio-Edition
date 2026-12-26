@@ -1,3 +1,4 @@
+import protocol from "../../config/protocol.json" with { type: "json" };
 import assert from "node:assert/strict";
 
 // Native v2 success rows are single-line CSV. Handle quoted cells (including
@@ -71,19 +72,19 @@ function verifyMonotonicCounter(rows, field) {
 
 function coverage(samples, identity, fields, relativeTolerance = 0) {
   verifyNativeClock(samples, { relativeTolerance });
-  const counts = Array(6).fill(0);
+  const counts = Array(protocol.recordingMs / protocol.windowMs).fill(0);
   let previous;
   for (const row of samples) {
     assert(row.session_id === identity.sessionId && row.game_id === identity.game, "Foreign telemetry");
     const time = Date.parse(row.captured_at) - identity.recordingStart;
-    assert(time >= 0 && time < 60000 && (previous === undefined ? time <= 1500 :
-      time > previous && time - previous <= 1500), "Invalid sample time or gap");
-    counts[Math.floor(time / 10000)]++;
+    assert(time >= 0 && time < protocol.recordingMs && (previous === undefined ? time <= protocol.maximumSampleGapMs :
+      time > previous && time - previous <= protocol.maximumSampleGapMs), "Invalid sample time or gap");
+    counts[Math.floor(time / protocol.windowMs)]++;
     previous = time;
     for (const field of fields) number(row[field]);
   }
-  assert(samples.length >= 60 && 60000 - previous <= 1500 &&
-    counts.every(n => n >= 9 && n <= 11), "Incomplete fixed windows");
+  assert(samples.length >= protocol.minimumRunSamples && protocol.recordingMs - previous <= protocol.maximumSampleGapMs &&
+    counts.every(n => n >= protocol.minimumWindowSamples && n <= protocol.maximumWindowSamples), "Incomplete fixed windows");
 }
 
 export function verifyNativeTelemetry(browserCsv, engineCsv, identity) {

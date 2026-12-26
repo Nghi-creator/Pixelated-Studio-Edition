@@ -1,3 +1,4 @@
+import protocol from "../../../../../../research/config/protocol.json" with { type: "json" };
 import type { PresentationWitness } from "../../../../../../research/cases/client-delay/presentationHold";
 import { freshIndependentResearchRun, type ResearchRunConfig } from "./researchRunConfig.ts";
 // One explicitly selected local directory, held only for the active run in memory.
@@ -55,7 +56,7 @@ export function beginAutomaticResearchPlan(base: ResearchRunConfig, runs: Native
   if (sequence || destination) throw new Error("Another automatic capture is active.");
   const configs = runs.map(run => ({...freshIndependentResearchRun({
     ...base, phase: run.phase, scenario: "localhost", networkType: "Localhost",
-    audioMuted: true, audioVolume: 0, streamProfileId: "balanced", warmupDurationMs: 15_000, recordingDurationMs: 60_000,
+    audioMuted: true, audioVolume: 0, streamProfileId: "balanced", warmupDurationMs: protocol.warmupMs, recordingDurationMs: protocol.recordingMs,
   }), ...(run.presentationHoldMs !== undefined ? { nativePresentationHoldMs: run.presentationHoldMs } : {}) }));
   sequence = { configs, index: 0, directory };
   armAutomaticResearchExport(configs[0]!.runId, directory);

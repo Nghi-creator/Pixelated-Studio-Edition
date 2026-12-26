@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import protocol from "../../../research/config/protocol.json" with { type: "json" };
 // Launch native Pixelated automation in the user's ordinary signed-in browser.
 // No DevTools, stored credentials, browser-global settings, or synthetic data.
 import assert from "node:assert/strict";
@@ -94,10 +95,10 @@ function selectorOptions() {
   } catch {return unavailable("Start and pair the local Pixelated engine.");}
 }
 
-const origins = new Set(["https://pixelated-studio-edition.vercel.app", "http://127.0.0.1:5173", "http://localhost:5173"]);
+const origins = new Set([protocol.origins.hosted, protocol.origins.localPreview, protocol.origins.localhostAlias]);
 export function nativePlan(args, catalog) {
   const { values } = parseArgs({ args, options: {
-    url: { type: "string", default: "https://pixelated-studio-edition.vercel.app" },
+    url: { type: "string", default: protocol.origins.hosted },
     game: { type: "string" }, case: { type: "string" }, cases: { type: "string" }, sweep: { type: "boolean" }, choose: { type: "boolean" },
     repeat: { type: "string", default: "1" }, "reuse-tab": { type: "string" }, qualify: { type: "boolean" }, execute: { type: "boolean" }, help: { type: "boolean" },
   } });
@@ -113,7 +114,7 @@ export function nativePlan(args, catalog) {
   assert.equal(new Set(ids).size, ids.length, "Duplicate condition");
   assert(ids.includes("normal_playback"), "Control condition missing");
   if (values.choose) {
-    assert(values.url==="http://127.0.0.1:5173" && repeat===1,"Case selector requires the local research preview and one run");
+    assert(values.url===protocol.origins.localPreview && repeat===1,"Case selector requires the local research preview and one run");
     assert(qualificationCases.every(id=>ids.includes(id)),"Canonical qualification case missing");
     return {selectorOnly:true,execute:Boolean(values.execute),game:values.game,origin:values.url,
       url:new URL(`/research/games/${values.game}/setup`,values.url).href,
@@ -369,7 +370,7 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
 // One-use localhost picker: this endpoint accepts only an authenticated,
  // explicitly selected catalogue ID; it never accepts a shell command or URL.
 export async function serveNativeCasePicker(plan,{available=selectorOptions,prepare,timeoutMs=600000}={}) {
-  assert(plan.selectorOnly && plan.origin==="http://127.0.0.1:5173","Local selector only");
+  assert(plan.selectorOnly && plan.origin===protocol.origins.localPreview,"Local selector only");
   assert(typeof prepare==="function","Selector requires an actuator preparer");
   const token=randomBytes(32).toString("hex");
   let busy=false,chosen=false,finish;
@@ -488,7 +489,7 @@ export async function startDesktopResearch({ game, condition, outputRoot, repeat
     const available = selectorOptions().find(option => option.condition === condition);
     assert(available?.available, available?.reason || "Selected actuator unavailable");
     const catalog = { schema_version:"condition-catalog-v1", conditions:qualificationCases.map(id=>({id})) };
-    const plan=nativePlan(["--game",game,"--case",condition,"--repeat",String(repeat),"--qualify","--execute","--url","http://127.0.0.1:5173"],catalog);
+    const plan=nativePlan(["--game",game,"--case",condition,"--repeat",String(repeat),"--qualify","--execute","--url",protocol.origins.localPreview],catalog);
     const session=await prepareNativeRun(plan,outputRoot);
     void awaitNativeRun(session).catch(error=>console.error("Research acquisition stopped:",error.message)).finally(()=>{desktopResearchActive=false;});
     return {launchUrl:session.launchUrl};
@@ -513,9 +514,9 @@ export async function prepareBackgroundResearch({game,condition,outputRoot,repea
     assert(available?.available,available?.reason||"Actuator unavailable");
     execFileSync(docker,["exec","pixelated-node","grep","-Fq","RESEARCH_TELEMETRY_SAMPLE_INTERVAL_MS = 950","/app/dist/src/telemetry/researchTelemetrySnapshot.js"],{timeout:5000});
     const catalog={schema_version:"condition-catalog-v1",conditions:qualificationCases.map(id=>({id}))};
-    const plan=nativePlan(["--game",game,"--case",condition,"--repeat",String(repeat),"--qualify","--execute","--url","http://127.0.0.1:5173"],catalog);
+    const plan=nativePlan(["--game",game,"--case",condition,"--repeat",String(repeat),"--qualify","--execute","--url",protocol.origins.localPreview],catalog);
     if(calibration) {
-      assert(/^[a-f0-9]{32}$/.test(calibration.batchId)&&Number.isInteger(calibration.sweep)&&calibration.sweep>=1&&calibration.sweep<=5&&repeat===1,"Invalid training slot");
+      assert(/^[a-f0-9]{32}$/.test(calibration.batchId)&&Number.isInteger(calibration.sweep)&&calibration.sweep>=1&&calibration.sweep<=protocol.calibrationSweeps&&repeat===1,"Invalid training slot");
       // Use the physically validated actuator protocol, but declare a fresh training role before capture.
       plan.qualificationOnly=false;
       plan.calibration={batchId:calibration.batchId,sweep:calibration.sweep,role:"training"};

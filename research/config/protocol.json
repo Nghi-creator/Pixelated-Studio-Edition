@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "origins": {
+    "localPreview": "http://127.0.0.1:5173",
+    "localhostAlias": "http://localhost:5173",
+    "hosted": "https://pixelated-studio-edition.vercel.app"
+  },
+  "calibrationSweeps": 5,
+  "warmupMs": 15000,
+  "recordingMs": 60000,
+  "windowMs": 10000,
+  "minimumRunSamples": 60,
+  "minimumWindowSamples": 9,
+  "maximumWindowSamples": 11,
+  "maximumSampleGapMs": 1500,
+  "cases": [
+    {
+      "id": "normal_playback",
+      "label": "Healthy playback",
+      "description": "No injected fault."
+    },
+    {
+      "id": "client_delay_before_draw",
+      "label": "Client delay",
+      "description": "Hold decoded frames before drawing."
+    },
+    {
+      "id": "fixed_relay_delay",
+      "label": "Fixed network delay",
+      "description": "Hold each video packet at the relay for a fixed time."
+    },
+    {
+      "id": "variable_path_delay",
+      "label": "Variable network delay",
+      "description": "Vary the video packet hold at the relay."
+    },
+    {
+      "id": "sender_queue_buildup",
+      "label": "Sender queue buildup",
+      "description": "Pause forwarding periodically so packets queue and drain."
+    },
+    {
+      "id": "host_frame_production_slowdown",
+      "label": "Host frame-production slowdown",
+      "description": "Slow the emulator's frame publication before capture."
+    },
+    {
+      "id": "capture_pre_encode_delay",
+      "label": "Capture-to-encoder delay",
+      "description": "Hold captured frames before encoder admission."
+    }
+  ]
+}

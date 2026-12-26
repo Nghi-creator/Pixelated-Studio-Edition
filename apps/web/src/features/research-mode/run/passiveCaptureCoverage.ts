@@ -1,10 +1,11 @@
+import protocol from "../../../../../../research/config/protocol.json" with { type: "json" };
 // Formal 75s research protocol: fixed sixty-second measured interval.
-export const PASSIVE_CAPTURE_DURATION_MS = 60_000;
-export const PASSIVE_WINDOW_DURATION_MS = 10_000;
-const MIN_ROWS = 9;
-const MAX_ROWS = 11;
-const MIN_RUN_ROWS = 60;
-const MAX_GAP_MS = 1_500;
+export const PASSIVE_CAPTURE_DURATION_MS = protocol.recordingMs;
+export const PASSIVE_WINDOW_DURATION_MS = protocol.windowMs;
+const MIN_ROWS = protocol.minimumWindowSamples;
+const MAX_ROWS = protocol.maximumWindowSamples;
+const MIN_RUN_ROWS = protocol.minimumRunSamples;
+const MAX_GAP_MS = protocol.maximumSampleGapMs;
 
 /** Validate real timestamps; reject missing rows and clustered samples. */
 export function passiveCaptureCoverageError(times: readonly number[], startMs: number) {
