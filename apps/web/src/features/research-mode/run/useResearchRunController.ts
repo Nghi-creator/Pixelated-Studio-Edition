@@ -1,3 +1,4 @@
+import protocol from "../../../../../../research/config/protocol.json" with { type: "json" };
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import type { StreamProfileId } from "../../../lib/engine/streamProfiles";
 import type { ResearchRunEventName } from "../../player/research/researchRunEvents";
@@ -131,7 +132,7 @@ export function useResearchRunController({
     if (!enabled || !["warming_up","recording"].includes(state.stage)) return;
     const check = () => {
       const reason = researchVisibilityInvalidReason(state.stage, document.visibilityState,
-        config.warmupDurationMs === 15_000 && config.recordingDurationMs === 60_000);
+        config.warmupDurationMs === protocol.warmupMs && config.recordingDurationMs === protocol.recordingMs);
       if (reason) invalidate(reason);
     };
     document.addEventListener("visibilitychange", check);

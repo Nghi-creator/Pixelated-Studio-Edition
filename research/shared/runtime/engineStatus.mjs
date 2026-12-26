@@ -1,11 +1,12 @@
 import { resolveResearchExecutable } from "./executables.mjs";
 import { execFileSync } from "node:child_process";
 
-export const docker = resolveResearchExecutable("docker");
+// Resolve lazily: importing offline analyzers or release-smoke tools does not require Docker.
+export const dockerExecutable = () => resolveResearchExecutable("docker");
 export function hostEngineStatus() {
   // Authentication stays inside the running container; return only session state.
   const script = 'fetch("http://127.0.0.1:8080/health",{headers:{"x-engine-token":process.env.PIXELATED_ENGINE_TOKEN}}).then(r=>{if(!r.ok)throw Error("Health unavailable");return r.json()}).then(d=>{const s=d.checks?.runtime;if(!s)throw Error("Missing runtime");console.log(JSON.stringify({activeSessionId:s.activeSessionId,retroarchRunning:s.retroarchRunning,cameraRunning:s.cameraRunning}))})';
-  return parseEngineStatus(execFileSync(docker, ["exec","pixelated-node","node","-e",script],{encoding:"utf8",timeout:5000}));
+  return parseEngineStatus(execFileSync(dockerExecutable(), ["exec","pixelated-node","node","-e",script],{encoding:"utf8",timeout:5000}));
 }
 
 // Missing fields are unknown, never equivalent to idle.

@@ -116,3 +116,31 @@ test("calibration refuses a qualification-only or mismatched receipt",async t=>{
   await assert.rejects(runQualificationSweep("game",progress,()=>{},async()=>{},undefined,"c".repeat(32)),/Missing unique validated export/);
   assert.equal(progress.folders.length,0);
 });
+
+
+test("an explicitly retried calibration slot can recover the same saved worker after a lost start response",async t=>{
+  const batchId="d".repeat(32);
+  Object.assign(globalThis,{location:{origin:"http://127.0.0.1:5173"},window:{localStorage:{getItem:()=>null},setTimeout,clearTimeout}});
+  const launched=new Map<string,{id:string;condition:string;calibration:{batchId:string;sweep:number}}>();
+  let lost=false;
+  t.mock.method(globalThis,"fetch",async (_url:string,init:RequestInit)=>{
+    if(init.method==="POST"){
+      const body=JSON.parse(String(init.body));
+      const key=body.calibration.sweep+":"+body.condition;
+      let slot=launched.get(key);
+      if(!slot){slot={id:String(launched.size+1).padStart(32,"0"),condition:body.condition,calibration:body.calibration};launched.set(key,slot);}
+      if(!lost){lost=true;throw Error("lost start response");}
+      return Response.json({backgroundRunId:slot.id});
+    }
+    const id=new URL(_url).searchParams.get("id");
+    const slot=[...launched.values()].find(current=>current.id===id)!;
+    assert.ok(slot);
+    return Response.json({state:"saved",condition:slot.condition,calibration:slot.calibration,
+      folder:"native-calibration-"+slot.id,runHash:slot.id.padStart(64,"a"),sessionHash:slot.id.padStart(64,"b")});
+  });
+  const progress={folders:[],active:"",identities:new Set<string>()};
+  await assert.rejects(runQualificationSweep("game",progress,()=>{},async()=>{},undefined,batchId),/lost start response/);
+  assert.equal(launched.size,1);assert.equal(progress.folders.length,0);
+  await runQualificationSweep("game",progress,()=>{},async()=>{},undefined,batchId);
+  assert.equal(launched.size,35);assert.equal(progress.folders.length,35);
+});

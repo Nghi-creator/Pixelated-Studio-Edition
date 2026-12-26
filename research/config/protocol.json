@@ -49,5 +49,6 @@
       "label": "Capture-to-encoder delay",
       "description": "Hold captured frames before encoder admission."
     }
-  ]
+  ],
+  "maximumFinalizeDelayMs": 7000
 }

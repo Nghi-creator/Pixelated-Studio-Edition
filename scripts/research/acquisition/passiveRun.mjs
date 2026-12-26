@@ -166,7 +166,7 @@ export function validateExport({ manifest, metadata, summary, events, expected }
   const end = one("research_recording_completed");
   assert(first <= warmup && warmup <= start && start <= end, "Event order invalid");
   assert(start - warmup >= (expected.strictNative ? WARMUP_MS : 14_900) && start - warmup <= (expected.strictNative ? 16_500 : 17_000), "Warm-up timing invalid");
-  assert(end - start >= (expected.strictNative ? RECORDING_MS : 59_900) && end - start <= 67_000, "Recording timing invalid");
+  assert(end - start >= (expected.strictNative ? RECORDING_MS : 59_900) && end - start <= RECORDING_MS + protocol.maximumFinalizeDelayMs, "Recording timing invalid");
   if (expected.strictNative) {
     assert(metadata.runConfiguration.audioMuted === true && metadata.runConfiguration.audioVolume === 0,
       "Native playback must be muted");
@@ -197,7 +197,7 @@ export function validateExport({ manifest, metadata, summary, events, expected }
     const wall = name => Date.parse(rows.find(row => row.name === name).capturedAt);
     const warmupMs = wall("research_recording_started") - wall("research_warmup_started");
     const recordingMs = wall("research_recording_completed") - wall("research_recording_started");
-    assert(warmupMs >= WARMUP_MS && warmupMs <= 16500 && recordingMs >= RECORDING_MS && recordingMs <= 67000,
+    assert(warmupMs >= WARMUP_MS && warmupMs <= 16500 && recordingMs >= RECORDING_MS && recordingMs <= RECORDING_MS + protocol.maximumFinalizeDelayMs,
       "Invalid native wall-clock duration");
     assert.equal(summary.eventCount, rows.filter(row=>row.sessionId===metadata.sessionId).length, "Summary event count mismatch");
     assert.equal(summary.validity?.isValid,true,"Producer capture invalid");

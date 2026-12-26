@@ -21,6 +21,7 @@
     "lint:desktop": "npm run lint -w pixelated-desktop",
     "lint:engine": "npm run lint -w @pixelated/engine-runtime",
     "lint:web": "npm run lint -w @pixelated/web",
+    "research:check-contract": "node scripts/research/acquisition/checkResearchContract.mjs",
     "research:native": "node scripts/research/acquisition/nativeRun.mjs",
     "research:acquire": "node scripts/research/acquisition/passiveRun.mjs",
     "test:research-acquisition-browser": "node scripts/research/acquisition/nativeExport.browser.mjs",

@@ -5,12 +5,20 @@ import { randomBytes } from "crypto";
 import { fork } from "child_process";
 import { getSafeEnv } from "../docker/client";
 import { createCompanionLaunchTicket } from "../companion/invite/inviteState";
+import { createCalibrationAttemptIndex } from "./calibrationAttemptIndex";
 import type { ResearchStartHandler, ResearchStatus } from "../companion/types";
 
 export function createDesktopResearchStart(userDataPath: () => string, switchImage?: (image:string)=>Promise<void>): ResearchStartHandler {
   const statuses=new Map<string,ResearchStatus>();
+  const calibrationAttempts=createCalibrationAttemptIndex(id=>statuses.get(id));
   let backgroundActive=false;
   const launch:ResearchStartHandler=async ({game,condition,mode,repeat,calibration}) => {
+    // An explicitly retried training slot may already own a running/saved
+    // worker even when its original POST response never arrived.
+    if(calibration) {
+      const existing=calibrationAttempts.resume({calibration,condition,game});
+      if(existing)return {backgroundRunId:existing};
+    }
     if(backgroundActive)throw Error("Background research is already running");
     const packaged=process.resourcesPath ? path.join(process.resourcesPath,"research-runner") : "";
     const checkout=path.resolve(__dirname,"../../../../../");
@@ -39,8 +47,11 @@ export function createDesktopResearchStart(userDataPath: () => string, switchIma
       }
     }
     if(mode==="background") {
-      const node=["/opt/homebrew/bin/node","/usr/local/bin/node"].find(executable=>fs.existsSync(executable));
-      if(!node)throw Error("Local research requires Node.js");
+      const env={...getSafeEnv()};delete env.ELECTRON_RUN_AS_NODE;delete env.NODE_OPTIONS;
+      const { resolveResearchExecutable } = await import(pathToFileURL(path.join(root,"research/shared/runtime/executables.mjs")).href) as {
+        resolveResearchExecutable(kind:"node",options:{env:NodeJS.ProcessEnv}):string;
+      };
+      const node=resolveResearchExecutable("node",{env});
       const worker=path.join(root,"scripts/research/acquisition/backgroundWorker.mjs");
       if(!fs.existsSync(worker))throw Error("Background worker not packaged");
       const id=randomBytes(16).toString("hex");
@@ -49,8 +60,11 @@ export function createDesktopResearchStart(userDataPath: () => string, switchIma
         fs.mkdirSync(attemptDir,{recursive:true,mode:0o700});
         fs.writeFileSync(path.join(attemptDir,id+".json"),JSON.stringify({calibration:{...calibration,role:"training"},condition,game,startedAt:new Date().toISOString()},null,2),{flag:"wx",mode:0o600});
       }
-      if(statuses.size>=16)statuses.delete(statuses.keys().next().value!);
-      const env={...getSafeEnv()};delete env.ELECTRON_RUN_AS_NODE;delete env.NODE_OPTIONS;
+      if(statuses.size>=16){
+        const oldest=statuses.keys().next().value!;
+        statuses.delete(oldest);
+        calibrationAttempts.forget(oldest);
+      }
       const child=fork(worker,[],{execPath:node,execArgv:[],env,detached:true,stdio:["ignore","ignore","ignore","ipc"]});
       backgroundActive=true;
       try {
@@ -77,9 +91,10 @@ export function createDesktopResearchStart(userDataPath: () => string, switchIma
               catch{statuses.set(id,{state:"failed"});}
             }
             if(!admitted)reject(Error("Background runner exited"));});
-          child.send({game,condition,repeat,outputRoot,ticket:createCompanionLaunchTicket(),...(calibration?{calibration}:{})});
+          child.send({game,condition,repeat,outputRoot,profile:path.join(userDataPath(),"research","chrome-profile"),ticket:createCompanionLaunchTicket(),...(calibration?{calibration}:{})});
         });
       }catch(error){if(child.connected)child.disconnect();throw error;}
+      if(calibration)calibrationAttempts.remember({calibration,condition,game},id);
       return {backgroundRunId:id};
     }
     return module.startDesktopResearch({game,condition,outputRoot,repeat});

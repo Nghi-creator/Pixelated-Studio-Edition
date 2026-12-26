@@ -23,5 +23,13 @@ test("locates installed commands without one machine-specific pathname",()=>{
  assert.equal(resolveResearchExecutable("docker",{platform:"linux",env,canExecute:p=>p===docker}),docker);
  assert.equal(resolveResearchExecutable("chrome",{platform:"linux",env,canExecute:p=>p===chrome}),chrome);
  assert.equal(resolveResearchExecutable("docker",{platform:"darwin",env,home:"/home/example",canExecute:p=>p===docker}),docker);
- assert.equal(resolveResearchExecutable("chrome",{platform:"linux",env:{PATH:"relative"},canExecute:()=>true}),"google-chrome");
+ assert.throws(()=>resolveResearchExecutable("chrome",{platform:"linux",env:{PATH:"relative"},canExecute:()=>false}),/absolute executable/i);
+ const node=path.join("/opt/tools","node");
+ assert.equal(resolveResearchExecutable("node",{platform:"linux",env,canExecute:p=>p===node}),node);
+});
+test("missing or relative executable cannot fall through to an unfiltered PATH",()=>{
+ const inspected=[];
+ assert.throws(()=>resolveResearchExecutable("docker",{platform:"linux",env:{PATH:":./relative:/safe"},canExecute:p=>{inspected.push(p);return false;}}),/absolute executable/i);
+ assert(inspected.includes("/safe/docker"));
+ assert(inspected.every(p=>path.isAbsolute(p)));
 });

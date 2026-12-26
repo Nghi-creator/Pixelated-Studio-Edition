@@ -12,7 +12,7 @@ import { verifyRelaySelection, verifyRelayWindows } from "../../../research/shar
 import { verifyHostPublicationWindows } from "../../../research/cases/host-frame-production/verifyPublication.mjs";
 import { verifyCaptureDelayWindows } from "../../../research/cases/capture-pre-encode/verifyDelay.mjs";
 export { verifyHostPublicationWindows, verifyCaptureDelayWindows };
-import { docker, hostEngineStatus, requireIdleEngine } from "../../../research/shared/runtime/engineStatus.mjs";
+import { dockerExecutable, hostEngineStatus, requireIdleEngine } from "../../../research/shared/runtime/engineStatus.mjs";
 import { hostCondition, hostImage, verifyHostRuntime } from "../../../research/cases/host-frame-production/runtime.mjs";
 import { captureCondition, captureImage, verifyCaptureRuntime } from "../../../research/cases/capture-pre-encode/runtime.mjs";
 import { qualificationCases, caseAdapters } from "../../../research/cases/registry.mjs";
@@ -76,9 +76,9 @@ function selectorOptions() {
   try {
     const state=hostEngineStatus();
     if (state.activeSessionId||state.retroarchRunning||state.cameraRunning) return unavailable("The engine must be idle.");
-    const actual=execFileSync(docker,["inspect","--format","{{.Image}}","pixelated-node"],options).trim();
+    const actual=execFileSync(dockerExecutable(),["inspect","--format","{{.Image}}","pixelated-node"],options).trim();
     const matches = tag => {
-      try {return execFileSync(docker,["image","inspect","--format","{{.Id}}",tag],{...options,stdio:["ignore","pipe","ignore"]}).trim()===actual;}
+      try {return execFileSync(dockerExecutable(),["image","inspect","--format","{{.Id}}",tag],{...options,stdio:["ignore","pipe","ignore"]}).trim()===actual;}
       catch {return false;}
     };
     if (matches(hostImage)) {
@@ -147,7 +147,7 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
   if(plan.calibration) {
     await fs.writeFile(path.join(outputRoot,"attempt.json"),JSON.stringify({
       calibration:plan.calibration,condition:plan.runs[0].condition,game:plan.game,profile:"balanced",browserMode:"background-headless",
-      imageId:execFileSync(docker,["inspect","--format","{{.Image}}","pixelated-node"],{encoding:"utf8",timeout:5000}).trim(),
+      imageId:execFileSync(dockerExecutable(),["inspect","--format","{{.Image}}","pixelated-node"],{encoding:"utf8",timeout:5000}).trim(),
       startedAt:new Date().toISOString()
     },null,2),{flag:"wx",mode:0o600});
   }
@@ -470,13 +470,13 @@ export function desktopResearchRuntime(condition) {
   const available=selectorOptions().find(option=>option.condition===condition);
   if (available?.available) {
     try {
-      execFileSync(docker,["exec","pixelated-node","grep","-Fq","RESEARCH_TELEMETRY_SAMPLE_INTERVAL_MS = 950","/app/dist/src/telemetry/researchTelemetrySnapshot.js"],{timeout:5000});
+      execFileSync(dockerExecutable(),["exec","pixelated-node","grep","-Fq","RESEARCH_TELEMETRY_SAMPLE_INTERVAL_MS = 950","/app/dist/src/telemetry/researchTelemetrySnapshot.js"],{timeout:5000});
       return {ready:true};
     } catch { /* switch to the corrected sampler before qualification */ }
   }
   const image=condition===hostCondition?hostImage:condition===captureCondition?captureImage:"pixelated-engine:research-cadence-20261224";
   // Never start a pull or substitute an arbitrary image from browser input.
-  const id=execFileSync(docker,["image","inspect","--format","{{.Id}}",image],{encoding:"utf8",timeout:5000}).trim();
+  const id=execFileSync(dockerExecutable(),["image","inspect","--format","{{.Id}}",image],{encoding:"utf8",timeout:5000}).trim();
   assert(/^sha256:[a-f0-9]{64}$/.test(id),"Verified research image missing");
   return {ready:false,image};
 }
@@ -512,7 +512,7 @@ export async function prepareBackgroundResearch({game,condition,outputRoot,repea
       "A one-use desktop launch ticket is required");
     const available=selectorOptions().find(option=>option.condition===condition);
     assert(available?.available,available?.reason||"Actuator unavailable");
-    execFileSync(docker,["exec","pixelated-node","grep","-Fq","RESEARCH_TELEMETRY_SAMPLE_INTERVAL_MS = 950","/app/dist/src/telemetry/researchTelemetrySnapshot.js"],{timeout:5000});
+    execFileSync(dockerExecutable(),["exec","pixelated-node","grep","-Fq","RESEARCH_TELEMETRY_SAMPLE_INTERVAL_MS = 950","/app/dist/src/telemetry/researchTelemetrySnapshot.js"],{timeout:5000});
     const catalog={schema_version:"condition-catalog-v1",conditions:qualificationCases.map(id=>({id}))};
     const plan=nativePlan(["--game",game,"--case",condition,"--repeat",String(repeat),"--qualify","--execute","--url",protocol.origins.localPreview],catalog);
     if(calibration) {
@@ -545,7 +545,7 @@ export async function prepareBackgroundResearch({game,condition,outputRoot,repea
           const active=hostEngineStatus().activeSessionId;
           if(active&&session.ownedSessions.has(active)) {
             const script=`const expected=process.argv[1];const headers={"x-engine-token":process.env.PIXELATED_ENGINE_TOKEN};const health=await fetch("http://127.0.0.1:8080/health",{headers}).then(r=>r.json());if(health.checks?.runtime?.activeSessionId===expected){const r=await fetch("http://127.0.0.1:8080/session/stop-active",{headers,method:"POST"});if(!r.ok)throw Error("Release rejected")}`;
-            execFileSync(docker,["exec","pixelated-node","node","--input-type=module","-e",script,active],{timeout:10000});
+            execFileSync(dockerExecutable(),["exec","pixelated-node","node","--input-type=module","-e",script,active],{timeout:10000});
           }
         }catch{console.error("Failed research session release could not be verified.");}
         throw error;

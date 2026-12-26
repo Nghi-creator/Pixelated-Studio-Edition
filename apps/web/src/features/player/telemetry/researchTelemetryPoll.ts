@@ -1,3 +1,7 @@
+import { readBoundedJsonResponse } from "../../../lib/api/boundedJsonResponse.ts";
+import { EngineRequestTimeoutError } from "../../../lib/engine/engineRequest.ts";
+import protocol from "../../../../../../research/config/protocol.json" with { type: "json" };
+
 // Retrying a read does not create a new measured sample. A recovered snapshot
 // retains its native timestamp and identity; the caller checks continuity.
 const RETRY_BUDGET_MS = 250;
@@ -8,6 +12,16 @@ export const FORMAL_RESEARCH_POLL_INTERVAL_MS = 600;
 export function isRecoverableFormalPollFailure(error: unknown) {
   // Rate-limited requests are diagnostics; do not retry them immediately.
   return isTransientReadFailure(error) || (error instanceof ResearchTelemetryHttpError && error.status === 429);
+}
+
+// The caller starts this deadline before requesting response headers. A
+// stalled body must not prevent pending poll drainage and run finalization.
+export function readResearchTelemetryBody(response: Response, deadlineMs: number): Promise<unknown> {
+  return readBoundedJsonResponse(response, {
+    timeoutMs: deadlineMs - performance.now(),
+    maximumBytes: 64 * 1024, // A native snapshot has only bounded numeric fields, far smaller than this.
+    timeoutError: () => new EngineRequestTimeoutError(),
+  });
 }
 
 export class ResearchTelemetryHttpError extends Error {
@@ -46,7 +60,7 @@ export function isRecoveredSnapshotContinuous({ previousCapturedAt, previousSequ
 }) {
   if (!previousCapturedAt) return true;
   const delta = Date.parse(capturedAt) - Date.parse(previousCapturedAt);
-  if (!(delta > 0 && delta <= 1_500)) return false;
+  if (!(delta > 0 && delta <= protocol.maximumSampleGapMs)) return false;
   return previousSequence === undefined || sequence === undefined || sequence === previousSequence + 1;
 }
 

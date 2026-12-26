@@ -1,5 +1,6 @@
 import protocol from "../../../../../../research/config/protocol.json" with { type: "json" };
 import { engineControlAuthHeaders } from "../../../lib/engine/engineAuth.ts";
+import { readBoundedJsonResponse } from "../../../lib/api/boundedJsonResponse.ts";
 import { engineFetch } from "../../../lib/engine/engineRequest.ts";
 import { createResearchRelay } from "../../../lib/webrtc/transport/researchRelay.ts";
 import { isNativeCaseRun, type NativeCaseRun, type NativeResearchDestination } from "./automaticResearchExport.ts";
@@ -111,38 +112,10 @@ export function connectNativeCasePicker(launch:{port:number;token:string},expect
 
 // engineFetch has a deadline for response headers. Status and start responses
 // also need a bounded body read so a stalled stream cannot suspend a sweep.
-export async function readResearchResponse(response: Response, timeoutMs = 5000): Promise<unknown> {
-  if (!response.body) throw Error("Missing research response");
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let completed = false;
-  try {
-    const read = async () => {
-      let body = "", size = 0;
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        size += value.byteLength;
-        if (size > 16 * 1024) throw Error("Research response exceeds size limit");
-        body += decoder.decode(value, { stream: true });
-      }
-      body += decoder.decode();
-      return JSON.parse(body) as unknown;
-    };
-    const value = await Promise.race([
-      read(),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(Error("Research response body timed out")), timeoutMs);
-      }),
-    ]);
-    completed = true;
-    return value;
-  } finally {
-    clearTimeout(timer);
-    if (!completed) void reader.cancel().catch(() => {});
-    reader.releaseLock();
-  }
+export function readResearchResponse(response: Response, timeoutMs = 5000): Promise<unknown> {
+  return readBoundedJsonResponse(response, {
+    timeoutMs, maximumBytes: 16 * 1024, timeoutError: () => Error("Research response body timed out"),
+  });
 }
 
 let preparingResearchPath: string | null = null;
