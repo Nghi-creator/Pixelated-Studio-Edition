@@ -5,9 +5,36 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import net from "node:net";
+import fs from "node:fs/promises";
+import { rmSync } from "node:fs";
 
 const docker = "/Applications/Docker.app/Contents/Resources/bin/docker";
-export async function launchNativeRelay(mode) {
+// Docker Desktop does not necessarily share /Applications with its VM. Copy
+// only the fixed relay entrypoint and its schedule dependencies into a fresh
+// private directory below the caller's Docker-accessible research output root.
+const relayFiles = [
+  "shared/relay/nativeRelay.mjs",
+  "cases/healthy/schedule.mjs",
+  "cases/fixed-network-delay/schedule.mjs",
+  "cases/variable-network-delay/schedule.mjs",
+  "cases/sender-queue-buildup/schedule.mjs",
+];
+export async function stageNativeRelaySource(stagingParent, source = fileURLToPath(new URL("../../",import.meta.url))) {
+  const directory = await fs.mkdtemp(path.join(path.resolve(stagingParent), ".pixelated-relay-"));
+  const close = () => rmSync(directory,{recursive:true,force:true});
+  try {
+    for (const file of relayFiles) {
+      const destination = path.join(directory,file);
+      await fs.mkdir(path.dirname(destination),{recursive:true,mode:0o700});
+      await fs.copyFile(path.join(source,file),destination);
+    }
+    return {directory,close};
+  } catch(error) {
+    close();
+    throw error;
+  }
+}
+export async function launchNativeRelay(mode, stagingParent) {
   const info = execFileSync(docker, ["inspect","--format","{{json .NetworkSettings.Networks}} {{.Image}} {{.State.Running}}","pixelated-node"], {encoding:"utf8",timeout:5000}).trim();
   const match = /^(.*) (sha256:[a-f0-9]{64}) true$/.exec(info);
   assert(match, "Expected active Pixelated engine");
@@ -17,9 +44,9 @@ export async function launchNativeRelay(mode) {
   const backendAddress=details.IPAddress;
   assert.equal(net.isIP(backendAddress),4);
   const name="pixelated-research-relay-"+randomBytes(5).toString("hex");
-  const source=fileURLToPath(new URL("../../",import.meta.url));
+  const staged=await stageNativeRelaySource(stagingParent);
   const child=spawn(docker,["run","--rm","-i","--name",name,"--network",networkName,
-    "-p","127.0.0.1::49876/udp","-p","127.0.0.1::49877/udp","--mount",`type=bind,source=${path.resolve(source)},target=/research,readonly`,
+    "-p","127.0.0.1::49876/udp","-p","127.0.0.1::49877/udp","--mount",`type=bind,source=${staged.directory},target=/research,readonly`,
     "--no-healthcheck","--read-only","--cap-drop","ALL","--security-opt","no-new-privileges","--entrypoint","node",match[2],"/research/shared/relay/nativeRelay.mjs",backendAddress,mode],{stdio:["pipe","pipe","inherit"]});
   child.on("error",()=>child.stdout.destroy());
   child.stdin.on("error",()=>child.stdout.destroy());
@@ -45,6 +72,7 @@ export async function launchNativeRelay(mode) {
     if(closed)return;closed=true;
     try{child.stdin.end();}catch{}
     try{execFileSync(docker,["rm","-f",name],{stdio:"ignore",timeout:5000});}catch{}
+    staged.close();
   };
   try {
     const ready=await read();assert.equal(ready.ready,true);
