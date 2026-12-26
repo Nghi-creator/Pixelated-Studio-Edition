@@ -149,9 +149,6 @@ export async function readResearchResponse(response: Response, timeoutMs = 5000)
 }
 
 let preparingResearchPath: string | null = null;
-export function isPreparingResearchCase(pathname:string) {
-  return preparingResearchPath===pathname;
-}
 
 export async function startPairedResearchCase(game:string,condition:NativeCaseId,mode:"visible"|"background"="visible",repeat=1,signal?:AbortSignal) {
   if(preparingResearchPath) throw Error("Another research preparation is active.");
