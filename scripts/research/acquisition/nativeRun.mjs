@@ -172,6 +172,7 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
   const browserStages=new Set(["play_clicked","backend_session_requested","backend_session_created","start_game_emitted","python_ready","offer_sent","answer_received","remote_track_received","stream_playing","first_non_black_frame","research_warmup_started","research_recording_started","research_recording_completed","research_run_invalidated","engine_error","connection_failed","connection_disconnected"]);
   const reportedStages=new Set();
   const ownedSessions=new Set();
+  const ownedRunSessions=new Map();
   const relayStages = new Set(["socket_connected","python_ready","offer_sent","offer_failed",
     "answer_received","answer_failed","candidate_received","relay_failed","relay_armed","socket_disconnected"]);
   const server = http.createServer(async (req, res) => {
@@ -196,10 +197,21 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
         if(!reportedStages.has(key)) {
           assert(reportedStages.size<plan.runs.length*browserStages.size);
           reportedStages.add(key);
-          if(value.sessionId&&value.stage==="backend_session_created")ownedSessions.add(value.sessionId);
+          if(value.sessionId&&value.stage==="backend_session_created") {
+            ownedSessions.add(value.sessionId);
+            ownedRunSessions.set(value.runId,value.sessionId);
+          }
           await fs.appendFile(path.join(outputRoot,"browser-stages.jsonl"),JSON.stringify({receivedAt:Date.now(),runId:value.runId,sessionId:value.sessionId,stage:value.stage})+"\n",{mode:0o600});
         }
         reply(200,{ok:true});
+        // An explicit failure for the owned, not-yet-recording launch cannot
+        // produce a valid capture. Stop promptly rather than wait the full
+        // acquisition deadline; the worker still verifies its cleanup.
+        if(value.stage==="engine_error" && value.sessionId && ownedRunSessions.get(value.runId)===value.sessionId &&
+          reportedStages.has(value.runId+":start_game_emitted") && !reportedStages.has(value.runId+":research_recording_started") &&
+          !busy && !awaitingRelease && !names.has(value.runId)) {
+          finish.reject(new Error("Engine rejected research startup. Preserved stage trace."));
+        }
       }catch{reply(422,{error:"Stage rejected"});}return;
     }
     if (req.method === "POST" && relay && ["/relay-candidate","/relay-arm","/relay-stage"].includes(req.url)) {

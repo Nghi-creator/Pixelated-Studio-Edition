@@ -260,3 +260,46 @@ test("cancellation closes a stalled synthetic TAR upload without issuing a recei
   await Promise.race([closed,new Promise((_,reject)=>timeout.addEventListener("abort",()=>reject(Error("Open upload"))))]);
   assert.deepEqual(await fs.readdir(output),[]);
 });
+
+test("owned startup engine error stops promptly and preserves the trace", async () => {
+ const temp=await fs.mkdtemp(path.join(os.tmpdir(),"pixelated-native-startup-test-"));
+ try {
+  const plan=nativePlan(["--game","game","--case","normal_playback","--url","http://127.0.0.1:5173"],catalog);
+  const output=path.join(temp,"capture");
+  const receiver=await serveNativeAcquisition(plan,output,{timeoutMs:1000});
+  const [port,token]=new URLSearchParams(new URL(receiver.launchUrl).hash.slice(1)).get("native").split(".");
+  const url="http://127.0.0.1:"+port;
+  const headers={Origin:plan.origin,Authorization:"Bearer "+token,"Content-Type":"application/json"};
+  const failure=assert.rejects(receiver.completed,/Engine rejected research startup/);
+  const post=async(stage,sessionId="research-session")=>fetch(url+"/stage",{method:"POST",headers,body:JSON.stringify({stage,runId:"research-run",sessionId})});
+  assert.equal((await post("backend_session_created")).status,200);
+  assert.equal((await post("start_game_emitted")).status,200);
+  assert.equal((await post("engine_error")).status,200);
+  await failure;
+  assert.equal(receiver.ownedSessions.has("research-session"),true);
+  const stages=(await fs.readFile(path.join(output,"browser-stages.jsonl"),"utf8")).trim().split("\n").map(JSON.parse);
+  assert.equal(stages.at(-1).stage,"engine_error");
+  assert.equal(await fs.readdir(output).then(names=>names.some(name=>name.endsWith("-receipt.json"))),false);
+ } finally {await fs.rm(temp,{recursive:true,force:true});}
+});
+
+test("unowned errors and recording-stage errors do not trigger the startup abort", async t => {
+ const temp=await fs.mkdtemp(path.join(os.tmpdir(),"pixelated-native-ownership-test-"));
+ const plan=nativePlan(["--game","game","--case","normal_playback","--url","http://127.0.0.1:5173"],catalog);
+ const receiver=await serveNativeAcquisition(plan,path.join(temp,"capture"),{timeoutMs:5000});
+ const rejected=assert.rejects(receiver.completed,/cancelled/);
+ t.after(async()=>{receiver.close();await rejected;await fs.rm(temp,{recursive:true,force:true});});
+ const [port,token]=new URLSearchParams(new URL(receiver.launchUrl).hash.slice(1)).get("native").split(".");
+ const url="http://127.0.0.1:"+port;
+ const headers={Origin:plan.origin,Authorization:"Bearer "+token,"Content-Type":"application/json"};
+ const post=(stage,runId="owned",sessionId="session")=>fetch(url+"/stage",{method:"POST",headers,body:JSON.stringify({stage,runId,sessionId})});
+ assert.equal((await post("backend_session_created")).status,200);
+ assert.equal((await post("start_game_emitted")).status,200);
+ assert.equal((await post("engine_error","unowned","session")).status,200);
+ assert.equal((await fetch(url+"/ready",{headers})).status,200);
+ assert.equal((await post("research_recording_started")).status,200);
+ assert.equal((await post("engine_error")).status,200);
+ assert.equal((await fetch(url+"/ready",{headers})).status,200);
+ receiver.close();
+ await rejected;
+});
