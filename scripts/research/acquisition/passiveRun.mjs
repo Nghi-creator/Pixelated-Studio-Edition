@@ -54,10 +54,31 @@ function outputPlan(options, attemptId) {
     execute: options.execute, scientificAcceptance: "not_assessed" };
 }
 
+// Use the same normalized key exclusions as the v2 analyzer. Never echo
+// private keys or values into diagnostics.
+const privateFields = new Set(["absolutepath", "enginetoken", "hostname", "peerid",
+  "rawpeerid", "shareurl", "username"]);
+
+function verifyPrivacy(record, includeNotes = false) {
+  const pending = [record];
+  while (pending.length) {
+    for (const [key, value] of Object.entries(pending.pop())) {
+      const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, "");
+      assert(!privateFields.has(normalized) && !(includeNotes && normalized === "notes"),
+        "Private field in native export");
+      if (value !== null && typeof value === "object") pending.push(value);
+    }
+  }
+}
+
 // Fail at the native receipt boundary for the same core envelope defects
 // rejected by fixed-run ingestion. Older non-native engineering readers are
 // unchanged; this is not a substitute for the analyzer's full validation.
 function validateStrictEnvelope(manifest, metadata, summary) {
+  assert(!Object.hasOwn(manifest, "privateHealthyAcquisition"), "Private acquisition is not eligible");
+  // validateExport already requires all three named sources to be supported.
+  assert.equal(Object.keys(manifest.telemetrySources).length, 3, "Unexpected telemetry source");
+  verifyPrivacy(metadata, true);
   assert.equal(metadata.schemaVersion, 1, "Missing run metadata schema");
   assert.equal(summary.schemaVersion, 2, "Missing summary schema");
   for (const key of ["fps","bitrateKbps"]) {
@@ -146,6 +167,12 @@ export function validateExport({ manifest, metadata, summary, events, expected }
     sourceCounts = validateStrictEnvelope(manifest, metadata, summary);
     verifyNativeClock(rawEvents, { allowEqual: true, relativeTolerance: 1e-6 });
     assert(rawEvents.every(row => row.run_id === expected.runId), "Foreign event run");
+    for (const row of rawEvents) {
+      if (!row.details_json.trim()) continue;
+      const details = JSON.parse(row.details_json);
+      assert(details && typeof details === "object" && !Array.isArray(details), "Invalid event details");
+      verifyPrivacy(details);
+    }
   }
   const rows = rawEvents.map(row => ({
     capturedAt: row.captured_at, elapsed: row.elapsed_ms ? Number(row.elapsed_ms) : NaN,

@@ -52,7 +52,7 @@ test("local receiver rejects foreign origins and retains invalid evidence withou
 });
 
 
-for (const completionKind of ["automatic","preliminary_session","session_switch","engine_lead","manual","duplicate_completion","browser_count","compute_count","clock_mismatch","unsupported_metric","source_count","duration","metadata_schema","file_declaration"]) test(`native TAR requires automatic completion and matching release (${completionKind})`, async () => {
+for (const completionKind of ["automatic","preliminary_session","session_switch","extra_source","private_marker","private_metadata","private_event","bad_event","engine_lead","manual","duplicate_completion","browser_count","compute_count","clock_mismatch","unsupported_metric","source_count","duration","metadata_schema","file_declaration"]) test(`native TAR requires automatic completion and matching release (${completionKind})`, async () => {
  const temp=await fs.mkdtemp(path.join(os.tmpdir(),"pixelated-native-valid-test-"));
  try {
   const plan=nativePlan(["--game","game","--case","normal_playback","--url","http://127.0.0.1:5173"],catalog);
@@ -66,6 +66,9 @@ for (const completionKind of ["automatic","preliminary_session","session_switch"
   const summary={schemaVersion:2,runId,sessionId,eventCount:4,validity:{isValid:true,reasons:[],
     sources:Object.fromEntries(["browserWebrtc","engineRuntime","encoderPipeline"].map(name=>[name,{sampleCount:60,availableSampleCount:60}]))},
     recording:{durationMs:59000,sampleCount:60}};
+  if (completionKind === "extra_source") manifest.telemetrySources.extra = "supported";
+  if (completionKind === "private_marker") manifest.privateHealthyAcquisition = true;
+  if (completionKind === "private_metadata") metadata.game.extra = [{"user_name":"fixture"}];
   if(completionKind==="unsupported_metric")manifest.measurementSupport["browser_webrtc.jitterMs"]="unsupported";
   if(completionKind==="source_count")summary.validity.sources.engineRuntime={sampleCount:61,availableSampleCount:61};
   if(completionKind==="duration")summary.recording.durationMs=59500;
@@ -96,6 +99,10 @@ for (const completionKind of ["automatic","preliminary_session","session_switch"
     const lines = events.split(/\r?\n/);
     lines.splice(early ? 1 : 4, 0, extra);
     events = lines.join("\n");
+  }
+  if (completionKind === "private_event" || completionKind === "bad_event") {
+    const cell = completionKind === "private_event" ? '"{""peerId"":""fixture""}"' : "[]";
+    events = events.replace("first_non_black_frame,", "first_non_black_frame," + cell);
   }
   if(completionKind==="duplicate_completion") {
     events=events.replace('""completionKind"":""automatic""','""completionKind"":""manual"",""completionKind"":""automatic""');

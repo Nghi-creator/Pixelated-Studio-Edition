@@ -63,3 +63,32 @@ for (const edge of ["start", "end"]) {
     });
   }
 }
+
+for (const [field, initial, changed] of [
+  ["cpuCapacityCores", 4, 2], ["logicalCpuCount", 8, 4],
+  ["runtimeKind", "libretro", "native_linux"], ["cpuUsed", 0, 1],
+  ["targetFps", 60, 30], ["targetBitrateKbps", 1400, 1000], ["maxQuantizer", 32, 30],
+]) {
+  test(`controlled engine setting ${field} must be stable when present`, () => {
+    function verify(last) {
+      const { browser, engine } = syntheticTelemetry((_, rows) => {
+        for (const row of rows) row[field] = null;
+        rows[0][field] = initial;
+        rows.at(-1)[field] = last;
+      });
+      verifyNativeTelemetry(browser, engine, identity);
+    }
+    verify(initial);
+    verify(null);
+    assert.throws(() => verify(changed), /Engine setting changed/);
+  });
+}
+
+test("controlled numeric settings must be finite and nonnegative", () => {
+  for (const value of [-1, "invalid", "Infinity"]) {
+    const { browser, engine } = syntheticTelemetry((_, rows) => {
+      for (const row of rows) row.targetFps = value;
+    });
+    assert.throws(() => verifyNativeTelemetry(browser, engine, identity), /Invalid engine setting/);
+  }
+});
