@@ -199,7 +199,13 @@ export function validateExport({ manifest, metadata, summary, events, expected }
     const recordingMs = wall("research_recording_completed") - wall("research_recording_started");
     assert(warmupMs >= WARMUP_MS && warmupMs <= 16500 && recordingMs >= RECORDING_MS && recordingMs <= RECORDING_MS + protocol.maximumFinalizeDelayMs,
       "Invalid native wall-clock duration");
-    assert.equal(summary.eventCount, rows.filter(row=>row.sessionId===metadata.sessionId).length, "Summary event count mismatch");
+    // Preliminary setup events may precede the recorded session. Once it
+    // starts, the analyzer requires an uninterrupted suffix for that session.
+    const firstSessionEvent = rows.findIndex(row => row.sessionId === metadata.sessionId);
+    assert(firstSessionEvent >= 0 && rows.slice(firstSessionEvent).every(
+      row => row.sessionId === metadata.sessionId
+    ), "Event stream switched away from the recorded session");
+    assert.equal(summary.eventCount, rows.length - firstSessionEvent, "Summary event count mismatch");
     assert.equal(summary.validity?.isValid,true,"Producer capture invalid");
   }
   assert(!rows.some(row => ["research_run_cancelled", "research_run_invalidated", "connection_failed",

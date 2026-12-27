@@ -52,7 +52,7 @@ test("local receiver rejects foreign origins and retains invalid evidence withou
 });
 
 
-for (const completionKind of ["automatic","manual","duplicate_completion","browser_count","compute_count","clock_mismatch","unsupported_metric","source_count","duration","metadata_schema","file_declaration"]) test(`native TAR requires automatic completion and matching release (${completionKind})`, async () => {
+for (const completionKind of ["automatic","preliminary_session","session_switch","manual","duplicate_completion","browser_count","compute_count","clock_mismatch","unsupported_metric","source_count","duration","metadata_schema","file_declaration"]) test(`native TAR requires automatic completion and matching release (${completionKind})`, async () => {
  const temp=await fs.mkdtemp(path.join(os.tmpdir(),"pixelated-native-valid-test-"));
  try {
   const plan=nativePlan(["--game","game","--case","normal_playback","--url","http://127.0.0.1:5173"],catalog);
@@ -78,6 +78,17 @@ for (const completionKind of ["automatic","manual","duplicate_completion","brows
     [16001,"research_recording_started",{durationMs:60000}],
     [76001,"research_recording_completed",{completionKind,sampleCount:completionKind==="browser_count"?59:60,computeSampleCount:completionKind==="compute_count"?120:60}],
   ].map(([elapsedMs,name,details])=>({elapsedMs,capturedAt:new Date(elapsedMs+(completionKind==="clock_mismatch"&&name==="research_recording_completed"?100:0)).toISOString(),name,details:completionKind!=="manual"&&name==="research_recording_completed"?{...details,completionKind:"automatic"}:details,runId,sessionId})));
+  if (completionKind === "session_switch" || completionKind === "preliminary_session") {
+    const early = completionKind === "preliminary_session";
+    const elapsedMs = early ? 500 : 17000;
+    const extra = researchRunEventsToCsv([{
+      runId, sessionId: "other-session", elapsedMs, capturedAt: new Date(elapsedMs).toISOString(),
+      name: early ? "backend_session_requested" : "retry_started", details: null,
+    }]).trimEnd().split(/\r?\n/)[1];
+    const lines = events.split(/\r?\n/);
+    lines.splice(early ? 1 : 4, 0, extra);
+    events = lines.join("\n");
+  }
   if(completionKind==="duplicate_completion") {
     events=events.replace('""completionKind"":""automatic""','""completionKind"":""manual"",""completionKind"":""automatic""');
   }
@@ -86,7 +97,7 @@ for (const completionKind of ["automatic","manual","duplicate_completion","brows
   const [port,token]=new URLSearchParams(new URL(session.launchUrl).hash.slice(1)).get("native").split(".");
   const url="http://127.0.0.1:"+port;
   const headers={Origin:plan.origin,Authorization:"Bearer "+token,"X-Research-Run-Id":runId};
-  const rejection=completionKind!=="automatic" ? assert.rejects(session.completed,/did not validate/) : null;
+  const rejection=!["automatic","preliminary_session"].includes(completionKind) ? assert.rejects(session.completed,/did not validate/) : null;
   const response=await fetch(url+"/tar",{method:"POST",headers:{...headers,"Content-Type":"application/x-tar","X-Research-Filename":"pixelated-research-bundle-fixture.tar"},body:tar});
   if(rejection){
     try {
