@@ -12,6 +12,8 @@ export function syntheticTelemetry(edit) {
       bitrateKbps:1000,jitterMs:2,roundTripTimeMs:4,framesDropped:i,decodeTimeMeanMs:3,jitterBufferDelayMeanMs:5});
     for(const source of ["engine_runtime","encoder_pipeline"]) {
       engine.push({...shared,source,runId:"fixture-run",schemaVersion:1,available:true,error:null,
+        cpuCapacityCores:null,logicalCpuCount:null,runtimeKind:null,cpuUsed:null,
+        maxQuantizer:null,targetBitrateKbps:null,targetFps:null,
         nodeCpuPercent:3,emulatorCpuPercent:11,cameraCpuPercent:8,framesDroppedTotal:i,queueLevelBuffers:0});
     }
   }

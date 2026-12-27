@@ -52,7 +52,7 @@ test("local receiver rejects foreign origins and retains invalid evidence withou
 });
 
 
-for (const completionKind of ["automatic","manual","duplicate_completion","browser_count","compute_count","clock_mismatch","unsupported_metric","source_count","duration","metadata_schema","file_declaration"]) test(`native TAR requires automatic completion and matching release (${completionKind})`, async () => {
+for (const completionKind of ["automatic","preliminary_session","session_switch","extra_source","private_marker","private_metadata","private_event","bad_event","engine_lead","manual","duplicate_completion","browser_count","compute_count","clock_mismatch","unsupported_metric","source_count","duration","metadata_schema","file_declaration"]) test(`native TAR requires automatic completion and matching release (${completionKind})`, async () => {
  const temp=await fs.mkdtemp(path.join(os.tmpdir(),"pixelated-native-valid-test-"));
  try {
   const plan=nativePlan(["--game","game","--case","normal_playback","--url","http://127.0.0.1:5173"],catalog);
@@ -66,18 +66,44 @@ for (const completionKind of ["automatic","manual","duplicate_completion","brows
   const summary={schemaVersion:2,runId,sessionId,eventCount:4,validity:{isValid:true,reasons:[],
     sources:Object.fromEntries(["browserWebrtc","engineRuntime","encoderPipeline"].map(name=>[name,{sampleCount:60,availableSampleCount:60}]))},
     recording:{durationMs:59000,sampleCount:60}};
+  if (completionKind === "extra_source") manifest.telemetrySources.extra = "supported";
+  if (completionKind === "private_marker") manifest.privateHealthyAcquisition = true;
+  if (completionKind === "private_metadata") metadata.game.extra = [{"user_name":"fixture"}];
   if(completionKind==="unsupported_metric")manifest.measurementSupport["browser_webrtc.jitterMs"]="unsupported";
   if(completionKind==="source_count")summary.validity.sources.engineRuntime={sampleCount:61,availableSampleCount:61};
   if(completionKind==="duration")summary.recording.durationMs=59500;
   if(completionKind==="metadata_schema")delete metadata.schemaVersion;
   if(completionKind==="file_declaration")manifest.files.pop();
-  const {browser,engine}=syntheticTelemetry();
+  const {browser,engine}=syntheticTelemetry((browserRows, engineRows) => {
+    if (completionKind !== "engine_lead") return;
+    summary.recording.durationMs = 58410;
+    for (const [i, row] of browserRows.entries()) {
+      row.elapsedMs = 1300 + i * 990;
+      row.capturedAt = new Date(16001 + row.elapsedMs).toISOString();
+    }
+    for (const row of engineRows) row.elapsedMs += 200;
+  });
   let events=researchRunEventsToCsv([
     [1000,"first_non_black_frame",null],
     [1001,"research_warmup_started",{durationMs:15000}],
     [16001,"research_recording_started",{durationMs:60000}],
     [76001,"research_recording_completed",{completionKind,sampleCount:completionKind==="browser_count"?59:60,computeSampleCount:completionKind==="compute_count"?120:60}],
   ].map(([elapsedMs,name,details])=>({elapsedMs,capturedAt:new Date(elapsedMs+(completionKind==="clock_mismatch"&&name==="research_recording_completed"?100:0)).toISOString(),name,details:completionKind!=="manual"&&name==="research_recording_completed"?{...details,completionKind:"automatic"}:details,runId,sessionId})));
+  if (completionKind === "session_switch" || completionKind === "preliminary_session") {
+    const early = completionKind === "preliminary_session";
+    const elapsedMs = early ? 500 : 17000;
+    const extra = researchRunEventsToCsv([{
+      runId, sessionId: "other-session", elapsedMs, capturedAt: new Date(elapsedMs).toISOString(),
+      name: early ? "backend_session_requested" : "retry_started", details: null,
+    }]).trimEnd().split(/\r?\n/)[1];
+    const lines = events.split(/\r?\n/);
+    lines.splice(early ? 1 : 4, 0, extra);
+    events = lines.join("\n");
+  }
+  if (completionKind === "private_event" || completionKind === "bad_event") {
+    const cell = completionKind === "private_event" ? '"{""peerId"":""fixture""}"' : "[]";
+    events = events.replace("first_non_black_frame,", "first_non_black_frame," + cell);
+  }
   if(completionKind==="duplicate_completion") {
     events=events.replace('""completionKind"":""automatic""','""completionKind"":""manual"",""completionKind"":""automatic""');
   }
@@ -86,7 +112,7 @@ for (const completionKind of ["automatic","manual","duplicate_completion","brows
   const [port,token]=new URLSearchParams(new URL(session.launchUrl).hash.slice(1)).get("native").split(".");
   const url="http://127.0.0.1:"+port;
   const headers={Origin:plan.origin,Authorization:"Bearer "+token,"X-Research-Run-Id":runId};
-  const rejection=completionKind!=="automatic" ? assert.rejects(session.completed,/did not validate/) : null;
+  const rejection=!["automatic","preliminary_session"].includes(completionKind) ? assert.rejects(session.completed,/did not validate/) : null;
   const response=await fetch(url+"/tar",{method:"POST",headers:{...headers,"Content-Type":"application/x-tar","X-Research-Filename":"pixelated-research-bundle-fixture.tar"},body:tar});
   if(rejection){
     try {

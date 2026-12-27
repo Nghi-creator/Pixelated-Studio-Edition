@@ -18,6 +18,7 @@ export function checkResearchContract(consumerProtocol, consumerConditions, prof
   };
   // Scheduling order is deliberately independent of the analyzer's catalogue.
   assert.deepEqual(ids(producer.cases),ids(consumerConditions.conditions),"Condition IDs differ");
+  assert(Number.isSafeInteger(consumerProtocol.window_count) && consumerProtocol.window_count > 0, "Invalid consumer window count");
   for (const [label,actual,expected] of [
     ["warmup",producer.warmupMs,consumerProtocol.warmup_ms],
     ["window duration",producer.windowMs,consumerProtocol.window_duration_ms],

@@ -87,6 +87,43 @@ function coverage(samples, identity, fields, relativeTolerance = 0) {
     counts.every(n => n >= protocol.minimumWindowSamples && n <= protocol.maximumWindowSamples), "Incomplete fixed windows");
 }
 
+// Mirror the analyzer's validate_engine_window_alignment. This margin
+// relates different sources and is separate from the within-source gap.
+function verifyEngineSpan(browser, engine) {
+  const marginMs = 1000;
+  const first = browser[0];
+  const last = browser.at(-1);
+  const wallStart = Date.parse(first.captured_at) - marginMs;
+  const wallEnd = Date.parse(last.captured_at) + marginMs;
+  const elapsedStart = Number(first.elapsed_ms) - marginMs;
+  const elapsedEnd = Number(last.elapsed_ms) + marginMs;
+  for (const row of engine) {
+    const wall = Date.parse(row.captured_at);
+    const elapsed = Number(row.elapsed_ms);
+    assert(wall >= wallStart && wall <= wallEnd, "Engine timestamp outside browser sample span");
+    assert(elapsed >= elapsedStart && elapsed <= elapsedEnd, "Engine elapsed time outside browser sample span");
+  }
+}
+
+// Match engine_effective_settings in the analyzer. Nullable settings may be
+// absent from either source. Compare observed CSV values before conversion.
+function verifyEngineSettings(rows) {
+  for (const field of ["cpu_capacity_cores", "logical_cpu_count", "runtime_kind",
+    "cpu_used", "max_quantizer", "target_bitrate_kbps", "target_fps"]) {
+    let observed;
+    for (const row of rows) {
+      const value = row[field]?.trim();
+      if (!value) continue;
+      if (field !== "runtime_kind") {
+        assert(/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(value) &&
+          Number.isFinite(Number(value)) && Number(value) >= 0, "Invalid engine setting: " + field);
+      }
+      assert(observed === undefined || observed === value, "Engine setting changed: " + field);
+      observed = value;
+    }
+  }
+}
+
 export function verifyNativeTelemetry(browserCsv, engineCsv, identity) {
   const browser = nativeCsvRows(browserCsv, 66);
   assert.equal(browser.length, identity.sampleCount, "Browser count mismatch");
@@ -120,6 +157,8 @@ export function verifyNativeTelemetry(browserCsv, engineCsv, identity) {
   const encoder = engine.filter(row => row.source === "encoder_pipeline");
   coverage(runtime, identity, ["emulator_cpu_percent","camera_cpu_percent","node_cpu_percent"]);
   coverage(encoder, identity, ["queue_level_buffers","frames_dropped_total"]);
+  verifyEngineSpan(browser, engine);
+  verifyEngineSettings(engine);
   verifyMonotonicCounter(encoder, "frames_dropped_total");
   if (identity.sourceCounts !== undefined) {
     for (const [name, rows] of [["browserWebrtc",browser],["engineRuntime",runtime],["encoderPipeline",encoder]]) {

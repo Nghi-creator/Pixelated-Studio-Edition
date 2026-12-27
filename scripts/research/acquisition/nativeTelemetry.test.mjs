@@ -36,3 +36,59 @@ for (const [label,edit] of Object.entries({
     assert.throws(()=>verifyNativeTelemetry(browser,engine,identity));
   });
 }
+
+// Both streams pass their own gap and window checks. The analyzer also
+// requires engine samples to stay within 1 s of the browser sample span.
+for (const edge of ["start", "end"]) {
+  for (const clock of ["wall", "elapsed"]) {
+    test(`native engine ${clock} alignment at browser ${edge}`, () => {
+      function verify(offset) {
+        const { browser, engine } = syntheticTelemetry((browserRows, engineRows) => {
+          for (const [i, row] of browserRows.entries()) {
+            const t = (edge === "start" ? 1200 : 200) + i * 990;
+            row.elapsedMs = t;
+            row.capturedAt = new Date(identity.recordingStart + t).toISOString();
+          }
+          for (const [i, row] of engineRows.entries()) {
+            const t = (edge === "start" ? 200 : 1200) + Math.floor(i / 2) * 990;
+            const delta = edge === "start" ? -offset : offset;
+            row.elapsedMs = t + (clock === "elapsed" ? delta : 0);
+            row.capturedAt = new Date(identity.recordingStart + t + (clock === "wall" ? delta : 0)).toISOString();
+          }
+        });
+        verifyNativeTelemetry(browser, engine, { ...identity, summaryDurationMs: 58410 });
+      }
+      verify(0);
+      assert.throws(() => verify(1), /outside browser sample span/);
+    });
+  }
+}
+
+for (const [field, initial, changed] of [
+  ["cpuCapacityCores", 4, 2], ["logicalCpuCount", 8, 4],
+  ["runtimeKind", "libretro", "native_linux"], ["cpuUsed", 0, 1],
+  ["targetFps", 60, 30], ["targetBitrateKbps", 1400, 1000], ["maxQuantizer", 32, 30],
+]) {
+  test(`controlled engine setting ${field} must be stable when present`, () => {
+    function verify(last) {
+      const { browser, engine } = syntheticTelemetry((_, rows) => {
+        for (const row of rows) row[field] = null;
+        rows[0][field] = initial;
+        rows.at(-1)[field] = last;
+      });
+      verifyNativeTelemetry(browser, engine, identity);
+    }
+    verify(initial);
+    verify(null);
+    assert.throws(() => verify(changed), /Engine setting changed/);
+  });
+}
+
+test("controlled numeric settings must be finite and nonnegative", () => {
+  for (const value of [-1, "invalid", "Infinity"]) {
+    const { browser, engine } = syntheticTelemetry((_, rows) => {
+      for (const row of rows) row.targetFps = value;
+    });
+    assert.throws(() => verifyNativeTelemetry(browser, engine, identity), /Invalid engine setting/);
+  }
+});

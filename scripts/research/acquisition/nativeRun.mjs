@@ -12,7 +12,7 @@ import { verifyRelaySelection, verifyRelayWindows } from "../../../research/shar
 import { verifyHostPublicationWindows } from "../../../research/cases/host-frame-production/verifyPublication.mjs";
 import { verifyCaptureDelayWindows } from "../../../research/cases/capture-pre-encode/verifyDelay.mjs";
 export { verifyHostPublicationWindows, verifyCaptureDelayWindows };
-import { dockerExecutable, hostEngineStatus, requireIdleEngine } from "../../../research/shared/runtime/engineStatus.mjs";
+import { requireResearchSampler, dockerExecutable, hostEngineStatus, requireIdleEngine } from "../../../research/shared/runtime/engineStatus.mjs";
 import { hostCondition, hostImage, verifyHostRuntime } from "../../../research/cases/host-frame-production/runtime.mjs";
 import { captureCondition, captureImage, verifyCaptureRuntime } from "../../../research/cases/capture-pre-encode/runtime.mjs";
 import { qualificationCases, caseAdapters } from "../../../research/cases/registry.mjs";
@@ -470,7 +470,7 @@ export function desktopResearchRuntime(condition) {
   const available=selectorOptions().find(option=>option.condition===condition);
   if (available?.available) {
     try {
-      execFileSync(dockerExecutable(),["exec","pixelated-node","grep","-Fq","RESEARCH_TELEMETRY_SAMPLE_INTERVAL_MS = 950","/app/dist/src/telemetry/researchTelemetrySnapshot.js"],{timeout:5000});
+      requireResearchSampler();
       return {ready:true};
     } catch { /* switch to the corrected sampler before qualification */ }
   }
@@ -512,7 +512,7 @@ export async function prepareBackgroundResearch({game,condition,outputRoot,repea
       "A one-use desktop launch ticket is required");
     const available=selectorOptions().find(option=>option.condition===condition);
     assert(available?.available,available?.reason||"Actuator unavailable");
-    execFileSync(dockerExecutable(),["exec","pixelated-node","grep","-Fq","RESEARCH_TELEMETRY_SAMPLE_INTERVAL_MS = 950","/app/dist/src/telemetry/researchTelemetrySnapshot.js"],{timeout:5000});
+    requireResearchSampler();
     const catalog={schema_version:"condition-catalog-v1",conditions:qualificationCases.map(id=>({id}))};
     const plan=nativePlan(["--game",game,"--case",condition,"--repeat",String(repeat),"--qualify","--execute","--url",protocol.origins.localPreview],catalog);
     if(calibration) {
