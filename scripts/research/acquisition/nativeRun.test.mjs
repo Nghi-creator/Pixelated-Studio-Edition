@@ -52,7 +52,7 @@ test("local receiver rejects foreign origins and retains invalid evidence withou
 });
 
 
-for (const completionKind of ["automatic","preliminary_session","session_switch","manual","duplicate_completion","browser_count","compute_count","clock_mismatch","unsupported_metric","source_count","duration","metadata_schema","file_declaration"]) test(`native TAR requires automatic completion and matching release (${completionKind})`, async () => {
+for (const completionKind of ["automatic","preliminary_session","session_switch","engine_lead","manual","duplicate_completion","browser_count","compute_count","clock_mismatch","unsupported_metric","source_count","duration","metadata_schema","file_declaration"]) test(`native TAR requires automatic completion and matching release (${completionKind})`, async () => {
  const temp=await fs.mkdtemp(path.join(os.tmpdir(),"pixelated-native-valid-test-"));
  try {
   const plan=nativePlan(["--game","game","--case","normal_playback","--url","http://127.0.0.1:5173"],catalog);
@@ -71,7 +71,15 @@ for (const completionKind of ["automatic","preliminary_session","session_switch"
   if(completionKind==="duration")summary.recording.durationMs=59500;
   if(completionKind==="metadata_schema")delete metadata.schemaVersion;
   if(completionKind==="file_declaration")manifest.files.pop();
-  const {browser,engine}=syntheticTelemetry();
+  const {browser,engine}=syntheticTelemetry((browserRows, engineRows) => {
+    if (completionKind !== "engine_lead") return;
+    summary.recording.durationMs = 58410;
+    for (const [i, row] of browserRows.entries()) {
+      row.elapsedMs = 1300 + i * 990;
+      row.capturedAt = new Date(16001 + row.elapsedMs).toISOString();
+    }
+    for (const row of engineRows) row.elapsedMs += 200;
+  });
   let events=researchRunEventsToCsv([
     [1000,"first_non_black_frame",null],
     [1001,"research_warmup_started",{durationMs:15000}],

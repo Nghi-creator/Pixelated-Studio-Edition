@@ -36,3 +36,30 @@ for (const [label,edit] of Object.entries({
     assert.throws(()=>verifyNativeTelemetry(browser,engine,identity));
   });
 }
+
+// Both streams pass their own gap and window checks. The analyzer also
+// requires engine samples to stay within 1 s of the browser sample span.
+for (const edge of ["start", "end"]) {
+  for (const clock of ["wall", "elapsed"]) {
+    test(`native engine ${clock} alignment at browser ${edge}`, () => {
+      function verify(offset) {
+        const { browser, engine } = syntheticTelemetry((browserRows, engineRows) => {
+          for (const [i, row] of browserRows.entries()) {
+            const t = (edge === "start" ? 1200 : 200) + i * 990;
+            row.elapsedMs = t;
+            row.capturedAt = new Date(identity.recordingStart + t).toISOString();
+          }
+          for (const [i, row] of engineRows.entries()) {
+            const t = (edge === "start" ? 200 : 1200) + Math.floor(i / 2) * 990;
+            const delta = edge === "start" ? -offset : offset;
+            row.elapsedMs = t + (clock === "elapsed" ? delta : 0);
+            row.capturedAt = new Date(identity.recordingStart + t + (clock === "wall" ? delta : 0)).toISOString();
+          }
+        });
+        verifyNativeTelemetry(browser, engine, { ...identity, summaryDurationMs: 58410 });
+      }
+      verify(0);
+      assert.throws(() => verify(1), /outside browser sample span/);
+    });
+  }
+}
