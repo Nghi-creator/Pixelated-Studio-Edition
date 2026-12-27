@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { dockerExecutable, hostEngineStatus } from "../../shared/runtime/engineStatus.mjs";
+import { requireResearchSampler, dockerExecutable, hostEngineStatus } from "../../shared/runtime/engineStatus.mjs";
 import { verifyHostPublicationWindows } from "./verifyPublication.mjs";
 
 export const hostCondition = "host_frame_production_slowdown";
@@ -13,7 +13,7 @@ export function verifyHostRuntime() {
   const actual=execFileSync(dockerExecutable(),["inspect","--format","{{.Image}}","pixelated-node"],options).trim();
   assert(/^sha256:[a-f0-9]{64}$/.test(expected) && actual===expected,"Start the dedicated host-publication research image first");
   execFileSync(dockerExecutable(),["exec","pixelated-node","grep","-aFq",hostWitnessPath,"/cores/mgba_libretro.so"],options);
-  execFileSync(dockerExecutable(),["exec","pixelated-node","grep","-Fq","RESEARCH_TELEMETRY_SAMPLE_INTERVAL_MS = 950","/app/dist/src/telemetry/researchTelemetrySnapshot.js"],options);
+  requireResearchSampler();
   const state=hostEngineStatus();
   assert(!state.activeSessionId && !state.retroarchRunning && !state.cameraRunning,"Engine must be idle before host qualification");
   execFileSync(dockerExecutable(),["exec","pixelated-node","test","!","-e",hostWitnessPath],options);

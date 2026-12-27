@@ -33,3 +33,17 @@ test("missing or relative executable cannot fall through to an unfiltered PATH",
  assert(inspected.includes("/safe/docker"));
  assert(inspected.every(p=>path.isAbsolute(p)));
 });
+
+import { execFileSync as invoke } from "node:child_process";
+import { readFileSync as readSource } from "node:fs";
+import { samplerPattern } from "./engineStatus.mjs";
+
+test("research preflight recognizes only the pinned CommonJS sampler assignment", () => {
+  const source = readSource(new URL("../../../engine/runtime/src/telemetry/researchTelemetrySnapshot.ts", import.meta.url), "utf8");
+  const assignment = source.match(/^export const (RESEARCH_TELEMETRY_SAMPLE_INTERVAL_MS = \d+;)$/m)[1];
+  const check = input => invoke("grep", ["-Eq", samplerPattern], {input});
+  check("exports." + assignment);
+  for (const input of ["// exports." + assignment, "exports." + assignment.replace("950", "9500"), "exports." + assignment.replace("950", "950.5")]) {
+    assert.throws(() => check(input), {status: 1});
+  }
+});

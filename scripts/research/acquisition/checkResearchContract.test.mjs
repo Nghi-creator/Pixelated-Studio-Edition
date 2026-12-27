@@ -20,3 +20,9 @@ test("producer and consumer protocol drift fails closed",()=>{
  assert.throws(()=>checkResearchContract(protocol,{...catalogue,conditions:catalogue.conditions.slice(1)},policy),/Condition IDs/);
  assert.throws(()=>checkResearchContract(protocol,{...catalogue,conditions:[...catalogue.conditions,catalogue.conditions[0]]},policy),/Duplicate condition/);
 });
+
+test("window count cannot be coerced by multiplication", () => {
+  for (const count of ["6", [6]]) {
+    assert.throws(() => checkResearchContract({...protocol, window_count: count}, catalogue, policy), /window count/);
+  }
+});

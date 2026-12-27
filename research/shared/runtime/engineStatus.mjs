@@ -26,3 +26,15 @@ export function requireIdleEngine(state) {
     throw Error("Engine is busy or release is unverified");
   }
 }
+
+// Pin the expected research build independently of the engine under test.
+const expectedSamplerMs = 950;
+export const samplerPattern =
+  `^exports[.]RESEARCH_TELEMETRY_SAMPLE_INTERVAL_MS = ${expectedSamplerMs};[[:space:]]*$`;
+
+export function requireResearchSampler() {
+  execFileSync(dockerExecutable(), [
+    "exec", "pixelated-node", "grep", "-Eq", samplerPattern,
+    "/app/dist/src/telemetry/researchTelemetrySnapshot.js",
+  ], {timeout: 5000});
+}
