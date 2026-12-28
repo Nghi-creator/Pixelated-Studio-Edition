@@ -37,17 +37,22 @@ on:
         description: Optional GitHub release title.
         required: false
         type: string
-        default: Pixelated Studio v1.0.1
+        default: Pixelated Studio v1.1.0
       release_body_path:
         description: Markdown file to use as the GitHub release body.
         required: false
         type: string
-        default: docs/releases/v1.0.1.md
+        default: docs/releases/v1.1.0.md
       release_draft:
         description: Create the release as a draft when it does not already exist.
         required: false
         type: boolean
         default: true
+      allow_unsigned_release:
+        description: Explicit opt-in for a new public release without macOS or Windows trusted signing certificates.
+        required: false
+        type: boolean
+        default: false
       release_prerelease:
         description: Mark the release as a prerelease when it does not already exist.
         required: false
@@ -97,11 +102,11 @@ jobs:
         run: npm test --prefix apps/desktop
 
       - name: Build validation or Linux installer and run packaged smoke
-        if: github.event_name != 'workflow_dispatch' || !inputs.publish_release || inputs.release_tag == '' || inputs.release_draft || runner.os == 'Linux'
+        if: github.event_name != 'workflow_dispatch' || !inputs.publish_release || inputs.release_tag == '' || inputs.release_draft || inputs.allow_unsigned_release || runner.os == 'Linux'
         run: npm run dist:ci --prefix apps/desktop
 
       - name: Build, sign, notarize, and verify public macOS installer
-        if: github.event_name == 'workflow_dispatch' && inputs.publish_release && inputs.release_tag != '' && inputs.release_draft == false && runner.os == 'macOS'
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_release && inputs.release_tag != '' && inputs.release_draft == false && !inputs.allow_unsigned_release && runner.os == 'macOS'
         env:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -156,7 +161,7 @@ jobs:
           spctl --assess --type execute --verbose=2 "${apps[0]}"
 
       - name: Build, sign, and verify public Windows installer
-        if: github.event_name == 'workflow_dispatch' && inputs.publish_release && inputs.release_tag != '' && inputs.release_draft == false && runner.os == 'Windows'
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_release && inputs.release_tag != '' && inputs.release_draft == false && !inputs.allow_unsigned_release && runner.os == 'Windows'
         shell: pwsh
         env:
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
@@ -216,6 +221,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_DRAFT: ${{ inputs.release_draft }}
+          ALLOW_UNSIGNED_RELEASE: ${{ inputs.allow_unsigned_release }}
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
@@ -233,8 +239,8 @@ jobs:
 
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             existing_draft="$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)"
-            if [ "$existing_draft" != "true" ] && [ "$RELEASE_DRAFT" != "false" ]; then
-              printf 'Refusing to overwrite public release %s from an unsigned draft build. Rerun with release_draft=false.\n' "$RELEASE_TAG" >&2
+            if [ "$existing_draft" != "true" ] && { [ "$RELEASE_DRAFT" != "false" ] || [ "$ALLOW_UNSIGNED_RELEASE" = "true" ]; }; then
+              printf 'Refusing to overwrite public release %s from an unsigned build. Rerun with signing enabled.\n' "$RELEASE_TAG" >&2
               exit 1
             fi
           fi
