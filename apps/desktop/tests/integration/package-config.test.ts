@@ -145,7 +145,11 @@ describe("desktop package config", () => {
     assert.match(workflow, /release_tag:\n(?: +[^\n]+\n)*? +default: ''/);
     assert.match(workflow, /publish-github-release:[\s\S]*?if: github.event_name == 'workflow_dispatch' && inputs.publish_release && inputs.release_tag != ''/);
     assert.match(workflow, /release_body_path:/);
-    assert.match(workflow, /docs\/releases\/v1\.0\.1\.md/);
+    assert.match(workflow, /docs\/releases\/v1\.1\.0\.md/);
+    assert.match(workflow, /allow_unsigned_release:\n(?: +[^\n]+\n)*? +default: false/);
+    assert.match(workflow, /inputs\.release_draft == false && !inputs\.allow_unsigned_release/);
+    assert.match(workflow, /\|\| inputs\.allow_unsigned_release \|\| runner\.os/);
+    assert.match(workflow, /\[ "\$ALLOW_UNSIGNED_RELEASE" = "true" \]/);
     assert.match(workflow, /publish-github-release:/);
     assert.match(workflow, /actions\/download-artifact@[0-9a-f]{40}/);
     assert.match(workflow, /npm run dist:ci:signed --prefix apps\/desktop/);
