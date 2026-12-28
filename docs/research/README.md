@@ -45,8 +45,10 @@ retrying a failed or uncertain start. Refreshing loses the in-memory checkpoint.
 
 Review each native acquisition directory for its TAR, case receipt and physical
 witnesses. Check each TAR with the analyzer for six complete ten-second windows
-and all twelve scoring metrics. Qualification outputs are excluded from training
-and held-out evaluation. The final case leaves the capture image selected.
+and all thirteen current scoring metrics, including game process resident memory
+(RSS, in MiB). Older 12-input qualification receipts retain their original scope.
+The producer marks qualification output accordingly; inclusion in a calibration or
+held-out cohort is a separate, explicit analyzer-side provenance and label review. The final case leaves the capture image selected.
 The next baseline start requests the normal image.
 
 For an isolated UI regression, run

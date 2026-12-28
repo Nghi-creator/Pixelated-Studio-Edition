@@ -52,7 +52,7 @@ test("local receiver rejects foreign origins and retains invalid evidence withou
 });
 
 
-for (const completionKind of ["automatic","preliminary_session","session_switch","extra_source","private_marker","private_metadata","private_event","bad_event","engine_lead","manual","duplicate_completion","browser_count","compute_count","clock_mismatch","unsupported_metric","source_count","duration","metadata_schema","file_declaration"]) test(`native TAR requires automatic completion and matching release (${completionKind})`, async () => {
+for (const completionKind of ["automatic","preliminary_session","session_switch","extra_source","private_marker","private_metadata","private_event","bad_event","duplicate_metadata_key","nonfinite_metadata","deep_metadata","duplicate_event_key","nonfinite_event","engine_lead","manual","duplicate_completion","browser_count","compute_count","clock_mismatch","unsupported_metric","unsupported_rss","missing_rss","source_count","duration","metadata_schema","file_declaration"]) test(`native TAR requires automatic completion and matching release (${completionKind})`, async () => {
  const temp=await fs.mkdtemp(path.join(os.tmpdir(),"pixelated-native-valid-test-"));
  try {
   const plan=nativePlan(["--game","game","--case","normal_playback","--url","http://127.0.0.1:5173"],catalog);
@@ -70,11 +70,13 @@ for (const completionKind of ["automatic","preliminary_session","session_switch"
   if (completionKind === "private_marker") manifest.privateHealthyAcquisition = true;
   if (completionKind === "private_metadata") metadata.game.extra = [{"user_name":"fixture"}];
   if(completionKind==="unsupported_metric")manifest.measurementSupport["browser_webrtc.jitterMs"]="unsupported";
+  if(completionKind==="unsupported_rss")manifest.measurementSupport["engine_runtime.emulatorRssMb"]="unavailable";
   if(completionKind==="source_count")summary.validity.sources.engineRuntime={sampleCount:61,availableSampleCount:61};
   if(completionKind==="duration")summary.recording.durationMs=59500;
   if(completionKind==="metadata_schema")delete metadata.schemaVersion;
   if(completionKind==="file_declaration")manifest.files.pop();
   const {browser,engine}=syntheticTelemetry((browserRows, engineRows) => {
+    if (completionKind === "missing_rss") engineRows[0].emulatorRssMb = null;
     if (completionKind !== "engine_lead") return;
     summary.recording.durationMs = 58410;
     for (const [i, row] of browserRows.entries()) {
@@ -107,7 +109,19 @@ for (const completionKind of ["automatic","preliminary_session","session_switch"
   if(completionKind==="duplicate_completion") {
     events=events.replace('""completionKind"":""automatic""','""completionKind"":""manual"",""completionKind"":""automatic""');
   }
-  const tar=createResearchRunBundleTar([["bundle-manifest.json",JSON.stringify(manifest)],["run-metadata.json",JSON.stringify(metadata)],["summary.json",JSON.stringify(summary)],["stream-events.csv",events],["stream-telemetry.csv",browser],["engine-telemetry.csv",engine]].map(([name,data])=>({name,data})));
+  let metadataJson=JSON.stringify(metadata);
+  if (completionKind === "duplicate_metadata_key") {
+    metadataJson=metadataJson.replace('"id":"game"','"id":"wrong","id":"game"');
+  }
+  if (completionKind === "nonfinite_metadata") metadataJson=metadataJson.replace('"game":{','"extra":1e400,"game":{');
+  if (completionKind === "deep_metadata") {
+    metadataJson=metadataJson.replace('"game":{','"extra":'+"[".repeat(130)+"null"+"]".repeat(130)+',"game":{');
+  }
+  if (completionKind === "duplicate_event_key" || completionKind === "nonfinite_event") {
+    const cell=completionKind === "duplicate_event_key" ? '"{""nested"":{""key"":1,""key"":2}}"' : '"{""value"":1e400}"';
+    events=events.replace("first_non_black_frame,","first_non_black_frame,"+cell);
+  }
+  const tar=createResearchRunBundleTar([["bundle-manifest.json",JSON.stringify(manifest)],["run-metadata.json",metadataJson],["summary.json",JSON.stringify(summary)],["stream-events.csv",events],["stream-telemetry.csv",browser],["engine-telemetry.csv",engine]].map(([name,data])=>({name,data})));
   const session=await serveNativeAcquisition(plan,output,{timeoutMs:5000});
   const [port,token]=new URLSearchParams(new URL(session.launchUrl).hash.slice(1)).get("native").split(".");
   const url="http://127.0.0.1:"+port;

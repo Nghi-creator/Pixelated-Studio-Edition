@@ -92,3 +92,25 @@ test("controlled numeric settings must be finite and nonnegative", () => {
     assert.throws(() => verifyNativeTelemetry(browser, engine, identity), /Invalid engine setting/);
   }
 });
+
+test("new native acquisitions require valid game RSS while historical inspection retains the 12-input path", () => {
+  for (const value of [null, -1, NaN, Infinity]) {
+    const { browser, engine } = syntheticTelemetry((_, rows) => {
+      rows[0].emulatorRssMb = value;
+    });
+    verifyNativeTelemetry(browser, engine, identity, { requireGameRss: false });
+    assert.throws(() => verifyNativeTelemetry(browser, engine, identity, { requireGameRss: true }),
+      /Missing or invalid scoring input/);
+  }
+});
+
+test("native source clocks reject invalid calendar dates, not just invalid UTC suffixes", () => {
+  const { browser, engine } = syntheticTelemetry((browserRows, engineRows) => {
+    for (const row of [...browserRows, ...engineRows]) {
+      row.capturedAt = row.capturedAt.replace("1970-01-01", "2026-02-30");
+    }
+  });
+  const shifted = { ...identity, recordingStart: Date.parse("2026-02-30T00:00:16.001Z") };
+  assert.throws(() => verifyNativeTelemetry(browser, engine, shifted, { requireGameRss: true }),
+    /Invalid UTC sample timestamp/);
+});

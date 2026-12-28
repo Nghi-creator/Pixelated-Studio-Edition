@@ -3,6 +3,8 @@ import protocol from "../../../research/config/protocol.json" with { type: "json
 // Drive the existing production research player; never implement a second collector.
 import { nativeCsvRows, verifyNativeClock, verifyNativeTelemetry } from "../../../research/shared/runtime/verifyNativeTelemetry.mjs";
 import assert from "node:assert/strict";
+import { scoringInputs } from "../../../research/shared/runtime/scoringInputs.mjs";
+import { strictNativeJson } from "../../../research/shared/runtime/strictNativeJson.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
@@ -74,7 +76,7 @@ function verifyPrivacy(record, includeNotes = false) {
 // Fail at the native receipt boundary for the same core envelope defects
 // rejected by fixed-run ingestion. Older non-native engineering readers are
 // unchanged; this is not a substitute for the analyzer's full validation.
-function validateStrictEnvelope(manifest, metadata, summary) {
+function validateStrictEnvelope(manifest, metadata, summary, { requireGameRss = false } = {}) {
   assert(!Object.hasOwn(manifest, "privateHealthyAcquisition"), "Private acquisition is not eligible");
   // validateExport already requires all three named sources to be supported.
   assert.equal(Object.keys(manifest.telemetrySources).length, 3, "Unexpected telemetry source");
@@ -106,13 +108,8 @@ function validateStrictEnvelope(manifest, metadata, summary) {
   assert(support && typeof support === "object" && !Array.isArray(support) &&
     Object.values(support).every(state=>["supported","unsupported","unavailable"].includes(state)),
     "Invalid measurement support declarations");
-  for (const key of [
-    "browser_webrtc.bitrateKbps","browser_webrtc.jitterMs","browser_webrtc.packetsLostTotal",
-    "browser_webrtc.roundTripTimeMs","browser_webrtc.framesDropped","browser_webrtc.decodeTimeMeanMs",
-    "browser_webrtc.jitterBufferDelayMeanMs","engine_runtime.nodeCpuPercent",
-    "engine_runtime.emulatorCpuPercent","engine_runtime.cameraCpuPercent",
-    "encoder_pipeline.framesDroppedTotal","encoder_pipeline.queueLevelBuffers",
-  ]) {
+  for (const input of scoringInputs({ requireGameRss })) {
+    const key = `${input.source}.${input.sampleField}`;
     // The analyzer permits older absent declarations if all raw samples exist,
     // but an explicit negative declaration invalidates a scoring input.
     assert(!Object.hasOwn(support,key) || support[key] === "supported", "Unavailable scoring declaration: " + key);
@@ -124,7 +121,7 @@ function validateStrictEnvelope(manifest, metadata, summary) {
   assert(counts && Object.keys(counts).length === sourceNames.length, "Invalid summary source declarations");
   for (const name of sourceNames) {
     const source = counts[name];
-    assert(Number.isSafeInteger(source?.sampleCount) && source.sampleCount >= 60 &&
+    assert(Number.isSafeInteger(source?.sampleCount) && source.sampleCount >= protocol.minimumRunSamples &&
       source.availableSampleCount === source.sampleCount, "Invalid declared source counts");
   }
   return counts;
@@ -164,12 +161,12 @@ export function validateExport({ manifest, metadata, summary, events, expected }
   const rawEvents = nativeCsvRows(events, 10000);
   let sourceCounts;
   if (expected.strictNative) {
-    sourceCounts = validateStrictEnvelope(manifest, metadata, summary);
+    sourceCounts = validateStrictEnvelope(manifest, metadata, summary, expected);
     verifyNativeClock(rawEvents, { allowEqual: true, relativeTolerance: 1e-6 });
     assert(rawEvents.every(row => row.run_id === expected.runId), "Foreign event run");
     for (const row of rawEvents) {
       if (!row.details_json.trim()) continue;
-      const details = JSON.parse(row.details_json);
+      const details = strictNativeJson(row.details_json);
       assert(details && typeof details === "object" && !Array.isArray(details), "Invalid event details");
       verifyPrivacy(details);
     }
@@ -199,13 +196,10 @@ export function validateExport({ manifest, metadata, summary, events, expected }
       "Native playback must be muted");
     const details = name => {
       const raw = rows.find(row => row.name === name).details;
-      const value = JSON.parse(raw);
-      // Producer event details are flat. Count keys before JSON.parse's
-      // last-value-wins behavior can hide duplicate completion evidence.
-      const tokens = raw.match(/"(?:[^"\\]|\\.)*"|:/g);
+      const value = strictNativeJson(raw);
+      // Recording boundary details are deliberately flat.
       assert(value && typeof value === "object" && !Array.isArray(value) &&
-        Object.values(value).every(item => item === null || typeof item !== "object") &&
-        tokens?.filter(token => token === ":").length === Object.keys(value).length,
+        Object.values(value).every(item => item === null || typeof item !== "object"),
         "Ambiguous recording details");
       return value;
     };
@@ -273,10 +267,11 @@ export async function inspectTar(filename, expected) {
   const browser = read("stream-telemetry.csv");
   const engine = read("engine-telemetry.csv");
   assert([browser,engine].every(text => text.trimEnd().includes("\n")), "No telemetry rows");
-  const receipt = validateExport({ manifest: JSON.parse(read("bundle-manifest.json")),
-    metadata: JSON.parse(read("run-metadata.json")), summary: JSON.parse(read("summary.json")),
+  const parse = expected.strictNative ? strictNativeJson : JSON.parse;
+  const receipt = validateExport({ manifest: parse(read("bundle-manifest.json")),
+    metadata: parse(read("run-metadata.json")), summary: parse(read("summary.json")),
     events: read("stream-events.csv"), expected });
-  if (expected.strictNative) verifyNativeTelemetry(browser, engine, { ...receipt, game:expected.game });
+  if (expected.strictNative) verifyNativeTelemetry(browser, engine, { ...receipt, game:expected.game }, expected);
   return { ...receipt, sha256: createHash("sha256").update(snapshot).digest("hex") };
 }
 

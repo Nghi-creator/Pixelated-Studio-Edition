@@ -50,5 +50,98 @@
       "description": "Hold captured frames before encoder admission."
     }
   ],
-  "maximumFinalizeDelayMs": 7000
+  "maximumFinalizeDelayMs": 7000,
+  "scoringInputs": [
+    {
+      "featureName": "client.decode_time_mean_ms",
+      "source": "browser_webrtc",
+      "sampleField": "decodeTimeMeanMs",
+      "csvField": "decode_time_mean_ms",
+      "canonicalUnit": "ms"
+    },
+    {
+      "featureName": "client.frames_dropped_rate_fps",
+      "source": "browser_webrtc",
+      "sampleField": "framesDropped",
+      "csvField": "frames_dropped",
+      "canonicalUnit": "frames/s"
+    },
+    {
+      "featureName": "client.jitter_buffer_delay_mean_ms",
+      "source": "browser_webrtc",
+      "sampleField": "jitterBufferDelayMeanMs",
+      "csvField": "jitter_buffer_delay_mean_ms",
+      "canonicalUnit": "ms"
+    },
+    {
+      "featureName": "client.received_bitrate_kbps",
+      "source": "browser_webrtc",
+      "sampleField": "bitrateKbps",
+      "csvField": "bitrate_kbps",
+      "canonicalUnit": "kbps"
+    },
+    {
+      "featureName": "encoder.frames_dropped_rate_fps",
+      "source": "encoder_pipeline",
+      "sampleField": "framesDroppedTotal",
+      "csvField": "frames_dropped_total",
+      "canonicalUnit": "frames/s"
+    },
+    {
+      "featureName": "encoder.queue_level_buffers",
+      "source": "encoder_pipeline",
+      "sampleField": "queueLevelBuffers",
+      "csvField": "queue_level_buffers",
+      "canonicalUnit": "buffers"
+    },
+    {
+      "featureName": "host.camera_cpu_percent",
+      "source": "engine_runtime",
+      "sampleField": "cameraCpuPercent",
+      "csvField": "camera_cpu_percent",
+      "canonicalUnit": "percent"
+    },
+    {
+      "featureName": "host.game_cpu_percent",
+      "source": "engine_runtime",
+      "sampleField": "emulatorCpuPercent",
+      "csvField": "emulator_cpu_percent",
+      "canonicalUnit": "percent"
+    },
+    {
+      "featureName": "host.game_rss_mib",
+      "source": "engine_runtime",
+      "sampleField": "emulatorRssMb",
+      "csvField": "emulator_rss_mb",
+      "canonicalUnit": "MiB"
+    },
+    {
+      "featureName": "host.node_cpu_percent",
+      "source": "engine_runtime",
+      "sampleField": "nodeCpuPercent",
+      "csvField": "node_cpu_percent",
+      "canonicalUnit": "percent"
+    },
+    {
+      "featureName": "transport.jitter_ms",
+      "source": "browser_webrtc",
+      "sampleField": "jitterMs",
+      "csvField": "jitter_ms",
+      "canonicalUnit": "ms"
+    },
+    {
+      "featureName": "transport.packets_lost_rate_per_s",
+      "source": "browser_webrtc",
+      "sampleField": "packetsLostTotal",
+      "csvField": "packets_lost_total",
+      "canonicalUnit": "packets/s"
+    },
+    {
+      "featureName": "transport.round_trip_time_ms",
+      "source": "browser_webrtc",
+      "sampleField": "roundTripTimeMs",
+      "csvField": "round_trip_time_ms",
+      "canonicalUnit": "ms"
+    }
+  ]
 }

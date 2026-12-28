@@ -305,7 +305,7 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
       if (expectedRun.presentationHoldMs !== undefined) {
         const witness = JSON.parse(String(req.headers["x-research-presentation-witness"] || "null"));
         assert(witness && witness.holdMs === expectedRun.presentationHoldMs && witness.failed === false &&
-          Array.isArray(witness.windowFrames) && witness.windowFrames.length === 6 &&
+          Array.isArray(witness.windowFrames) && witness.windowFrames.length === protocol.recordingMs / protocol.windowMs &&
           witness.windowFrames.every(n => Number.isSafeInteger(n) && n >= 100 && n <= 1000) &&
           Number.isFinite(witness.shortestWaitMs) && witness.shortestWaitMs >= expectedRun.presentationHoldMs &&
           Number.isFinite(witness.longestWaitMs) && witness.longestWaitMs >= witness.shortestWaitMs && witness.longestWaitMs <= 250, "Presentation witness failed");
@@ -317,7 +317,7 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
         }, null, 2), { flag:"wx", mode:0o600 });
       }
       const result = await inspectTar(file, { attemptId: runId, runId, game: plan.game, profile: "balanced",
-        phase: expectedRun.phase, strictNative:true });
+        phase: expectedRun.phase, strictNative:true, requireGameRss:true });
       const digest = createHash("sha256").update(data).digest("hex");
       if (relay) {
         verifyRelaySelection(proof, relay);

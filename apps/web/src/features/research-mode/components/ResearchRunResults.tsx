@@ -122,7 +122,7 @@ export function ResearchRunResults({
 
       <div className="mt-5 space-y-4">
         <div>
-          <h3 className="text-sm font-bold text-white">Fingerprint metrics (12)</h3>
+          <h3 className="text-sm font-bold text-white">Fingerprint metrics ({scoring.reduce((count, group) => count + group.metrics.length, 0)})</h3>
           <p className="mt-1 text-xs text-gray-400">Last recorded observations and counter rates over the last observed interval. Final six-window fingerprints are calculated by the offline analyzer.</p>
         </div>
         {scoring.map(({ label, metrics }) => (
@@ -138,7 +138,7 @@ export function ResearchRunResults({
       </div>
 
       <details className="mt-5 rounded-lg border border-synth-border bg-synth-bg">
-        <summary className="cursor-pointer px-4 py-3 text-sm font-bold text-white">Additional diagnostics (10)</summary>
+        <summary className="cursor-pointer px-4 py-3 text-sm font-bold text-white">Additional diagnostics ({diagnostics.length})</summary>
         <div className="border-t border-synth-border p-3">
           <MetricGrid metrics={diagnostics} />
         </div>
