@@ -8,6 +8,7 @@ import { strictNativeJson } from "../../../research/shared/runtime/strictNativeJ
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -237,16 +238,19 @@ export function validateExport({ manifest, metadata, summary, events, expected }
     durationMs: end - start, sourceSupport: manifest.telemetrySources };
 }
 
-export async function inspectTar(filename, expected) {
-  // Open once, validate the opened descriptor, and take one bounded snapshot.
-  // Every TAR operation and the final hash consume these exact bytes, never a
-  // pathname that could be replaced between a check and later use.
-  const handle = await fs.open(filename, "r");
-  let snapshot;
+async function readStableArchive(filename, maximumBytes = 128 * 1024 * 1024) {
+  // A receipt identifies bytes in a regular owned archive, never a symlink or
+  // a special file. Read from one descriptor, and ensure the pathname still
+  // identifies that same file rather than a concurrent replacement.
+  const initial = await fs.lstat(filename);
+  assert(initial.isFile(), "Invalid TAR size or file type");
+  const handle = await fs.open(filename, fsConstants.O_RDONLY |
+    (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0));
   try {
     const file = await handle.stat();
-    assert(file.isFile() && file.size > 0 && file.size <= 128 * 1024 * 1024, "Invalid TAR size");
-    snapshot = Buffer.alloc(file.size);
+    assert(file.isFile() && file.size > 0 && file.size <= maximumBytes, "Invalid TAR size");
+    assert(file.dev === initial.dev && file.ino === initial.ino, "TAR changed before snapshot read");
+    const snapshot = Buffer.alloc(file.size);
     let offset = 0;
     while (offset < snapshot.length) {
       const { bytesRead } = await handle.read(snapshot, offset, snapshot.length - offset, offset);
@@ -254,9 +258,26 @@ export async function inspectTar(filename, expected) {
       offset += bytesRead;
     }
     const after = await handle.stat();
-    assert(after.size === file.size && after.mtimeMs === file.mtimeMs && after.ctimeMs === file.ctimeMs,
+    const named = await fs.lstat(filename);
+    assert(after.size === file.size && after.mtimeMs === file.mtimeMs && after.ctimeMs === file.ctimeMs &&
+      named.isFile() && named.dev === file.dev && named.ino === file.ino &&
+      named.size === file.size && named.mtimeMs === file.mtimeMs && named.ctimeMs === file.ctimeMs,
       "TAR changed during snapshot read");
+    return snapshot;
   } finally { await handle.close(); }
+}
+
+export async function nativeArchiveSha256(filename) {
+  return createHash("sha256").update(await readStableArchive(filename)).digest("hex");
+}
+export async function readNativeReceipt(filename) {
+  const bytes = await readStableArchive(filename, 64 * 1024);
+  return strictNativeJson(new TextDecoder("utf-8", {fatal:true}).decode(bytes));
+}
+
+export async function inspectTar(filename, expected) {
+  // All member validation and the final hash consume these exact bytes.
+  const snapshot = await readStableArchive(filename);
   // List/read only from stdin; never extract arbitrary paths to disk.
   const tar = (args) => execFileSync("tar", args, { input: snapshot, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
   const files = tar(["-tf", "-"]).trimEnd().split("\n");

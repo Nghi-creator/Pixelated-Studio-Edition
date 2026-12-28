@@ -52,7 +52,7 @@ test("local receiver rejects foreign origins and retains invalid evidence withou
 });
 
 
-for (const completionKind of ["automatic","preliminary_session","session_switch","extra_source","private_marker","private_metadata","private_event","bad_event","duplicate_metadata_key","nonfinite_metadata","deep_metadata","duplicate_event_key","nonfinite_event","engine_lead","manual","duplicate_completion","browser_count","compute_count","clock_mismatch","unsupported_metric","unsupported_rss","missing_rss","source_count","duration","metadata_schema","file_declaration"]) test(`native TAR requires automatic completion and matching release (${completionKind})`, async () => {
+for (const completionKind of ["automatic","preliminary_session","archive_changed_before_release","archive_replaced_with_symlink","session_switch","extra_source","private_marker","private_metadata","private_event","bad_event","duplicate_metadata_key","nonfinite_metadata","deep_metadata","duplicate_event_key","nonfinite_event","engine_lead","manual","duplicate_completion","browser_count","compute_count","clock_mismatch","unsupported_metric","unsupported_rss","missing_rss","source_count","duration","metadata_schema","file_declaration"]) test(`native TAR requires automatic completion and matching release (${completionKind})`, async () => {
  const temp=await fs.mkdtemp(path.join(os.tmpdir(),"pixelated-native-valid-test-"));
  try {
   const plan=nativePlan(["--game","game","--case","normal_playback","--url","http://127.0.0.1:5173"],catalog);
@@ -126,7 +126,7 @@ for (const completionKind of ["automatic","preliminary_session","session_switch"
   const [port,token]=new URLSearchParams(new URL(session.launchUrl).hash.slice(1)).get("native").split(".");
   const url="http://127.0.0.1:"+port;
   const headers={Origin:plan.origin,Authorization:"Bearer "+token,"X-Research-Run-Id":runId};
-  const rejection=!["automatic","preliminary_session"].includes(completionKind) ? assert.rejects(session.completed,/did not validate/) : null;
+  const rejection=!["automatic","preliminary_session","archive_changed_before_release","archive_replaced_with_symlink"].includes(completionKind) ? assert.rejects(session.completed,/did not validate/) : null;
   const response=await fetch(url+"/tar",{method:"POST",headers:{...headers,"Content-Type":"application/x-tar","X-Research-Filename":"pixelated-research-bundle-fixture.tar"},body:tar});
   if(rejection){
     try {
@@ -141,6 +141,22 @@ for (const completionKind of ["automatic","preliminary_session","session_switch"
   assert.deepEqual(await fs.readFile(path.join(output,"pixelated-research-bundle-01.tar")),Buffer.from(tar));
   const pending=await Promise.race([session.completed.then(()=>false),new Promise(resolve=>setTimeout(()=>resolve(true),30))]);
   assert.equal(pending,true);
+  if (completionKind === "archive_changed_before_release" || completionKind === "archive_replaced_with_symlink") {
+    const archive = path.join(output,"pixelated-research-bundle-01.tar");
+    if (completionKind === "archive_changed_before_release") await fs.appendFile(archive, "changed");
+    else {
+      const matching = path.join(temp,"matching.tar");
+      await fs.rename(archive, matching);
+      await fs.symlink(matching, archive);
+    }
+    const refused = assert.rejects(session.completed,/Could not verify engine session release/);
+    try {
+      assert.equal((await fetch(url+"/released",{method:"POST",headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify({released:true})})).status,400);
+      await refused;
+      assert.deepEqual(await fs.readdir(output),["pixelated-research-bundle-01.tar"]);
+    } finally { session.close(); }
+    return;
+  }
   assert.equal((await fetch(url+"/released",{method:"POST",headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify({released:true})})).status,200);
   const result=await session.completed;
   assert.equal(result.accepted,1);

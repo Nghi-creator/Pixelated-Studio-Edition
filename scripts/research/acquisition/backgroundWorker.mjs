@@ -5,7 +5,7 @@ import { prepareBackgroundResearch } from "./nativeRun.mjs";
 import protocol from "../../../research/config/protocol.json" with { type: "json" };
 import { qualificationCases } from "../../../research/cases/registry.mjs";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { nativeArchiveSha256, readNativeReceipt } from "./passiveRun.mjs";
 import path from "node:path";
 let session, disconnected=false, started=false;
 process.on("disconnect",()=>{disconnected=true;session?.cancel();});
@@ -21,12 +21,28 @@ process.once("message",async request=>{
     session=await prepareBackgroundResearch({profile:request.profile,game:request.game,condition:request.condition,repeat:request.repeat,outputRoot:request.outputRoot,createPairingTicket:()=>request.ticket,calibration});
     if(disconnected)session.cancel();else process.send?.({state:"running"});
     const result=await session.completed;
-    const receipt = JSON.parse(await readFile(path.join(result.output, "case-01-receipt.json"), "utf8"));
-    if (receipt.condition !== request.condition || receipt.released !== true || receipt.qualificationOnly !== !calibration ||
-        (calibration && (receipt.calibration?.batchId!==calibration.batchId||receipt.calibration?.sweep!==calibration.sweep||receipt.calibration?.role!=="training")) ||
-        typeof receipt.runId !== "string" || !receipt.runId || typeof receipt.sessionId !== "string" || !receipt.sessionId) {
-      throw Error("Invalid qualification receipt");
+    const receipts = [];
+    const runIds = new Set(), sessionIds = new Set();
+    for(let repetition=1;repetition<=request.repeat;repetition++) {
+      const slot=String(repetition).padStart(2,"0");
+      const filename="pixelated-research-bundle-"+slot+".tar";
+      const receipt=await readNativeReceipt(path.join(result.output,"case-"+slot+"-receipt.json"));
+      if (!receipt || typeof receipt !== "object" || Array.isArray(receipt) ||
+          receipt.repetition!==repetition || receipt.filename!==filename ||
+          receipt.condition!==request.condition || receipt.released!==true || receipt.qualificationOnly!==!calibration ||
+          (calibration ? (receipt.calibration?.batchId!==calibration.batchId||receipt.calibration?.sweep!==calibration.sweep||receipt.calibration?.role!=="training") :
+            Object.hasOwn(receipt,"calibration")) ||
+          typeof receipt.runId!=="string" || !receipt.runId || typeof receipt.sessionId!=="string" || !receipt.sessionId ||
+          runIds.has(receipt.runId) || sessionIds.has(receipt.sessionId) || typeof receipt.sha256!=="string" ||
+          !/^[a-f0-9]{64}$/.test(receipt.sha256) || await nativeArchiveSha256(path.join(result.output,filename))!==receipt.sha256) {
+        throw Error("Invalid released qualification archive");
+      }
+      runIds.add(receipt.runId);sessionIds.add(receipt.sessionId);receipts.push(receipt);
     }
+    // A completed worker reports a folder only after every requested run's
+    // released receipt still matches its owned archive. Single-case identity
+    // fields retained for the existing sweep protocol.
+    const receipt=receipts[0];
     const digest = value => createHash("sha256").update(value).digest("hex");
     if (process.connected) process.send({
       state: "saved", folder: path.basename(result.output),
