@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { acquire, inspectTar, parseRunOptions, validateExport } from "./passiveRun.mjs";
+import { acquire, inspectTar, nativeArchiveSha256, parseRunOptions, validateExport } from "./passiveRun.mjs";
 import { createResearchRunBundleTar } from "../../../apps/web/src/features/player/research/researchRunBundle.ts";
 
 const args = ["--url", "http://127.0.0.1:5173", "--game", "game", "--profile", "balanced",
@@ -115,4 +115,44 @@ test("independent acquisition uses generated run ID without legacy manual labels
   f.manifest.comparisonCaseId = f.expected.runId;
   delete f.metadata.runConfiguration.interventionLabel;
   assert.equal(validateExport(f).runId, f.expected.runId);
+});
+
+test("archive hashing verifies the opened descriptor still identifies the named file", async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "pixelated-acquisition-custody-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const filename = path.join(dir, "archive.tar");
+  const contents = Buffer.from("synthetic archive bytes");
+  await fs.writeFile(filename, contents);
+  const expectedHash = createHash("sha256").update(contents).digest("hex");
+  assert.equal(await nativeArchiveSha256(filename), expectedHash);
+  const lstat = fs.lstat.bind(fs);
+  let replaced = false;
+  t.mock.method(fs, "lstat", async (name, ...args) => {
+    if (name === filename && !replaced) {
+      replaced = true;
+      await fs.rename(filename, path.join(dir, "original.tar"));
+      // Identical bytes do not prove that the path still names the opened file.
+      await fs.writeFile(filename, contents);
+    }
+    return lstat(name, ...args);
+  });
+  await assert.rejects(nativeArchiveSha256(filename), /TAR changed before snapshot read/);
+  assert.equal(replaced, true);
+  assert.deepEqual(await fs.readFile(filename), contents);
+});
+
+test("native archive hashing refuses symlinks and nonregular files", { skip: process.platform === "win32" }, async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "pixelated-acquisition-file-type-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const filename = path.join(dir, "archive.tar");
+  const link = path.join(dir, "link.tar");
+  const fifo = path.join(dir, "fifo.tar");
+  await fs.writeFile(filename, "fixture");
+  await fs.symlink(filename, link);
+  await assert.rejects(nativeArchiveSha256(link));
+  await assert.rejects(nativeArchiveSha256(dir), /Invalid TAR size/);
+  // The receiver must reject a FIFO without waiting for a writer.
+  const { execFileSync } = await import("node:child_process");
+  execFileSync("mkfifo", [fifo]);
+  await assert.rejects(nativeArchiveSha256(fifo), /Invalid TAR size/);
 });

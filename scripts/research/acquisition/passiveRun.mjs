@@ -246,14 +246,17 @@ async function readStableArchive(filename, maximumBytes = 128 * 1024 * 1024) {
   // A receipt identifies bytes in a regular owned archive, never a symlink or
   // a special file. Read from one descriptor, and ensure the pathname still
   // identifies that same file rather than a concurrent replacement.
-  const initial = await fs.lstat(filename);
-  assert(initial.isFile(), "Invalid TAR size or file type");
+  // Open first: a pre-open pathname check is inherently racy. The
+  // non-follow/nonblocking flags protect this open where supported.
   const handle = await fs.open(filename, fsConstants.O_RDONLY |
     (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0));
   try {
     const file = await handle.stat();
     assert(file.isFile() && file.size > 0 && file.size <= maximumBytes, "Invalid TAR size");
-    assert(file.dev === initial.dev && file.ino === initial.ino, "TAR changed before snapshot read");
+    const initial = await fs.lstat(filename);
+    assert(initial.isFile() && file.dev === initial.dev && file.ino === initial.ino &&
+      file.size === initial.size && file.mtimeMs === initial.mtimeMs && file.ctimeMs === initial.ctimeMs,
+      "TAR changed before snapshot read");
     const snapshot = Buffer.alloc(file.size);
     let offset = 0;
     while (offset < snapshot.length) {
