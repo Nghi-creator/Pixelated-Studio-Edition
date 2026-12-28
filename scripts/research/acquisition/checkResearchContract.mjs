@@ -7,7 +7,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import producer from "../../../research/config/protocol.json" with { type: "json" };
 
-export function checkResearchContract(consumerProtocol, consumerConditions, profilePolicy) {
+export function checkResearchContract(consumerProtocol, consumerConditions, profilePolicy, matchPolicy, metricRegistry) {
   assert.equal(producer.schemaVersion,1,"Unknown producer protocol version");
   assert.equal(consumerConditions.schema_version,"condition-catalog-v1","Unknown consumer condition catalogue");
   const ids = rows => {
@@ -33,11 +33,33 @@ export function checkResearchContract(consumerProtocol, consumerConditions, prof
     assert(Number.isSafeInteger(expected) && expected>0,`Invalid consumer ${label}`);
     assert.equal(actual, expected, `Producer/consumer ${label} differs`);
   }
+  assert.equal(matchPolicy?.schema_version, "profile-match-policy-v2", "Unknown consumer match policy");
+  assert.equal(metricRegistry?.schemaVersion, "metric-registry-v1", "Unknown consumer metric registry");
+  const features = producer.scoringInputs.map(input => input.featureName);
+  assert(Array.isArray(matchPolicy.scoring_feature_names), "Invalid scoring feature names");
+  assert(Array.isArray(profilePolicy.feature_names) && features.every(name => profilePolicy.feature_names.includes(name)),
+    "Producer scoring features missing from consumer profile policy");
+  assert.equal(new Set(features).size, features.length, "Duplicate producer scoring feature");
+  assert.deepEqual([...matchPolicy.scoring_feature_names].sort(), [...features].sort(),
+    "Producer/consumer scoring features differ");
+  assert.equal(matchPolicy.gates?.minimum_common_features, features.length,
+    "Consumer minimum common scoring features differ");
+  assert(Array.isArray(metricRegistry.definitions), "Invalid consumer metric registry definitions");
+  for (const input of producer.scoringInputs) {
+    const matches = metricRegistry.definitions.filter(metric => metric?.name === input.featureName);
+    assert.equal(matches.length, 1, `Missing or duplicate metric definition: ${input.featureName}`);
+    const [metric] = matches;
+    assert.equal(metric.source, input.source, `Metric source differs: ${input.featureName}`);
+    assert.deepEqual(metric.rawFields, [input.csvField], `Metric raw fields differ: ${input.featureName}`);
+    assert.equal(metric.canonicalUnit, input.canonicalUnit, `Metric unit differs: ${input.featureName}`);
+  }
+
 }
 
 export async function checkConsumerConfigDirectory(directory) {
   const read = async name => JSON.parse(await fs.readFile(path.join(directory,name),"utf8"));
-  checkResearchContract(await read("passive_protocol.json"),await read("conditions.json"),await read("passive_profile_policy.json"));
+  checkResearchContract(await read("passive_protocol.json"),await read("conditions.json"),await read("passive_profile_policy.json"),
+    await read("passive_match_policy.json"), await read("metric_registry.json"));
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href) {

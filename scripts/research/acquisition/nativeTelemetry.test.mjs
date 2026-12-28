@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { syntheticTelemetry } from "./telemetryFixture.mjs";
-import { verifyNativeTelemetry } from "../../../research/shared/runtime/verifyNativeTelemetry.mjs";
+import { nativeCsvRows, verifyNativeTelemetry } from "../../../research/shared/runtime/verifyNativeTelemetry.mjs";
 
 const identity = {sessionId:"fixture-session",game:"game",runId:"fixture-run",recordingStart:16001,sampleCount:60};
 test("synthetic real CSV exporters preserve all three sources across fixed windows", () => {
@@ -91,4 +91,51 @@ test("controlled numeric settings must be finite and nonnegative", () => {
     });
     assert.throws(() => verifyNativeTelemetry(browser, engine, identity), /Invalid engine setting/);
   }
+});
+
+test("new native acquisitions require valid game RSS while historical inspection retains the 12-input path", () => {
+  for (const value of [null, -1, NaN, Infinity]) {
+    const { browser, engine } = syntheticTelemetry((_, rows) => {
+      rows[0].emulatorRssMb = value;
+    });
+    verifyNativeTelemetry(browser, engine, identity, { requireGameRss: false });
+    assert.throws(() => verifyNativeTelemetry(browser, engine, identity, { requireGameRss: true }),
+      /Missing or invalid scoring input/);
+  }
+});
+
+test("native source clocks reject invalid calendar dates, not just invalid UTC suffixes", () => {
+  const { browser, engine } = syntheticTelemetry((browserRows, engineRows) => {
+    for (const row of [...browserRows, ...engineRows]) {
+      row.capturedAt = row.capturedAt.replace("1970-01-01", "2026-02-30");
+    }
+  });
+  const shifted = { ...identity, recordingStart: Date.parse("2026-02-30T00:00:16.001Z") };
+  assert.throws(() => verifyNativeTelemetry(browser, engine, shifted, { requireGameRss: true }),
+    /Invalid UTC sample timestamp/);
+});
+
+test("native captures require the complete v2 structural schema even when diagnostics are blank", () => {
+  const { browser, engine } = syntheticTelemetry();
+  const omitColumn = (csv, column) => {
+    const rows = nativeCsvRows(csv, 150);
+    const names = Object.keys(rows[0]).filter(name => name !== column);
+    return [names.join(","), ...rows.map(row => names.map(name =>
+      '"' + row[name].replaceAll('"', '""') + '"').join(","))].join("\n");
+  };
+  for (const [source, fields] of [["browser", ["fps", "packets_lost_delta"]],
+    ["engine", ["node_rss_mb", "node_running", "sample_interval_ms", "frames_in_total"]]]) {
+    for (const field of fields) {
+      // Extra fields added after the v2 contract remain optional.
+      if (field === "sample_interval_ms") {
+        verifyNativeTelemetry(browser, omitColumn(engine, field), identity, { requireGameRss: true });
+        continue;
+      }
+      const args = source === "browser" ? [omitColumn(browser, field), engine] : [browser, omitColumn(engine, field)];
+      assert.throws(() => verifyNativeTelemetry(...args, identity, { requireGameRss: true }),
+        new RegExp("Missing required telemetry columns: " + field));
+    }
+  }
+  // Blank diagnostics are not promoted to scoring inputs.
+  verifyNativeTelemetry(browser, engine, identity, { requireGameRss: true });
 });

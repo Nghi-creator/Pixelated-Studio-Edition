@@ -1,3 +1,4 @@
+import protocol from "../../../../../../research/config/protocol.json" with { type: "json" };
 import type { StreamTelemetryCsvSample } from "../../player/telemetry/streamTelemetryExport";
 import type { EngineResearchTelemetrySample } from "../../player/telemetry/engineResearchTelemetry";
 
@@ -26,7 +27,7 @@ export function recordedCounterRate<T extends Observation>(
   const before = read(previous);
   const after = read(current);
   if (
-    !Number.isFinite(deltaMs) || deltaMs <= 0 || deltaMs > 1500 ||
+    !Number.isFinite(deltaMs) || deltaMs <= 0 || deltaMs > protocol.maximumSampleGapMs ||
     typeof before !== "number" || typeof after !== "number" ||
     !Number.isFinite(before) || !Number.isFinite(after) || before < 0 || after < before
   ) return null;
@@ -59,6 +60,7 @@ export function recordedMetricGroups(
   const scoring: { label: string; metrics: Metric[] }[] = [
     { label: "Host", metrics: [
       ["Game CPU", f(h?.emulatorCpuPercent, "%")],
+      ["Game memory", f(h?.emulatorRssMb, " MiB")],
       ["Camera/GStreamer CPU", f(h?.cameraCpuPercent, "%")],
       ["Node CPU", f(h?.nodeCpuPercent, "%")],
     ] },
@@ -86,7 +88,6 @@ export function recordedMetricGroups(
     ["Freeze duration", f(browserRate((s) => s.freezeDurationTotalMs), " ms/s")],
     ["Encoder input", f(encoderRate((s) => s.framesInTotal), " frames/s")],
     ["Encoder output", f(encoderRate((s) => s.framesOutTotal), " frames/s")],
-    ["Game memory", f(h?.emulatorRssMb, " MiB")],
     ["Camera memory", f(h?.cameraRssMb, " MiB")],
     ["Node memory", f(h?.nodeRssMb, " MiB")],
   ];
@@ -98,25 +99,22 @@ export function recordedMetricGroups(
 export function missingScoringInput(
   browser: readonly StreamTelemetryCsvSample[],
   compute: readonly Pick<EngineResearchTelemetrySample,
-    "source" | "emulatorCpuPercent" | "cameraCpuPercent" | "nodeCpuPercent" | "queueLevelBuffers" | "framesDroppedTotal">[],
+    "source" | "emulatorCpuPercent" | "emulatorRssMb" | "cameraCpuPercent" | "nodeCpuPercent" | "queueLevelBuffers" | "framesDroppedTotal">[],
 ): string | null {
-  function check<T>(rows: readonly T[], keys: readonly (keyof T)[]) {
+  function check(rows: readonly object[], source: string) {
+    const keys = protocol.scoringInputs.filter(input => input.source === source)
+      .map(input => input.sampleField);
     for (const row of rows) {
       for (const key of keys) {
-        const value = row[key];
+        const value = Object.getOwnPropertyDescriptor(row, key)?.value;
         if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
-          return `Missing or invalid scoring input: ${String(key)}`;
+          return `Missing or invalid scoring input: ${key}`;
         }
       }
     }
     return null;
   }
-  return check(browser, [
-    "roundTripTimeMs", "jitterMs", "packetsLostTotal", "decodeTimeMeanMs",
-    "jitterBufferDelayMeanMs", "framesDropped", "bitrateKbps",
-  ]) ?? check(compute.filter(row => row.source === "engine_runtime"), [
-    "emulatorCpuPercent", "cameraCpuPercent", "nodeCpuPercent",
-  ]) ?? check(compute.filter(row => row.source === "encoder_pipeline"), [
-    "queueLevelBuffers", "framesDroppedTotal",
-  ]);
+  return check(browser, "browser_webrtc") ??
+    check(compute.filter(row => row.source === "engine_runtime"), "engine_runtime") ??
+    check(compute.filter(row => row.source === "encoder_pipeline"), "encoder_pipeline");
 }

@@ -144,3 +144,24 @@ test("an explicitly retried calibration slot can recover the same saved worker a
   await runQualificationSweep("game",progress,()=>{},async()=>{},undefined,batchId);
   assert.equal(launched.size,35);assert.equal(progress.folders.length,35);
 });
+
+test("qualification never credits a training slot or duplicate run/session identity",async t=>{
+  Object.assign(globalThis,{location:{origin:"http://127.0.0.1:5173"},window:{localStorage:{getItem:()=>null},setTimeout,clearTimeout}});
+  let status:Record<string,unknown>;
+  let starts=0;
+  t.mock.method(globalThis,"fetch",async (_url:string,init:RequestInit)=>{
+    if(init.method==="POST"){starts++;return Response.json({backgroundRunId:"f".repeat(32)});}
+    return Response.json({state:"saved",condition:NATIVE_RESEARCH_CASES[0]!.id,folder:"native-fixture",...status});
+  });
+  for(const malformed of [
+    {runHash:"a".repeat(64),sessionHash:"b".repeat(64),calibration:{batchId:"c".repeat(32),sweep:1}},
+    {runHash:"a".repeat(64),sessionHash:"a".repeat(64)},
+  ]) {
+    status=malformed;
+    const progress={folders:[],active:"",identities:new Set<string>()};
+    await assert.rejects(runQualificationSweep("game",progress,()=>{},async()=>{}),/Missing unique validated export/);
+    assert.equal(progress.folders.length,0);
+    assert.equal(progress.identities.size,0);
+  }
+  assert.equal(starts,2);
+});

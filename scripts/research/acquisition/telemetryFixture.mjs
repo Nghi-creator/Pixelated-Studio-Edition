@@ -14,7 +14,7 @@ export function syntheticTelemetry(edit) {
       engine.push({...shared,source,runId:"fixture-run",schemaVersion:1,available:true,error:null,
         cpuCapacityCores:null,logicalCpuCount:null,runtimeKind:null,cpuUsed:null,
         maxQuantizer:null,targetBitrateKbps:null,targetFps:null,
-        nodeCpuPercent:3,emulatorCpuPercent:11,cameraCpuPercent:8,framesDroppedTotal:i,queueLevelBuffers:0});
+        nodeCpuPercent:3,emulatorCpuPercent:11,emulatorRssMb:148.5,cameraCpuPercent:8,framesDroppedTotal:i,queueLevelBuffers:0});
     }
   }
   edit?.(browser,engine);

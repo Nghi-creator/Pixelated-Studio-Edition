@@ -17,7 +17,7 @@ import { hostCondition, hostImage, verifyHostRuntime } from "../../../research/c
 import { captureCondition, captureImage, verifyCaptureRuntime } from "../../../research/cases/capture-pre-encode/runtime.mjs";
 import { qualificationCases, caseAdapters } from "../../../research/cases/registry.mjs";
 import { launchResearchChrome, defaultResearchChromeProfile } from "../../../research/shared/browser/researchChrome.mjs";
-import { inspectTar } from "./passiveRun.mjs";
+import { inspectTar, nativeArchiveSha256 } from "./passiveRun.mjs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -245,6 +245,11 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
           finish.reject(new Error("TAR saved, but previous engine session release could not be verified."));
           return;
         }
+        // The browser's release can arrive much later than the validated upload.
+        // Do not issue a released receipt for bytes changed in that interval.
+        assert(pendingRecord && await nativeArchiveSha256(path.join(outputRoot,pendingRecord.filename)) === pendingRecord.sha256,
+          "Saved native archive changed before release");
+        assert(!stopped, "Release after cancellation");
         const receiptFile = path.join(outputRoot, "case-" + slot(releasedCount) + "-receipt.json");
         await fs.writeFile(receiptFile, JSON.stringify({...pendingRecord,released:true},null,2), {flag:"wx",mode:0o600});
         releasedCount++;
@@ -305,7 +310,7 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
       if (expectedRun.presentationHoldMs !== undefined) {
         const witness = JSON.parse(String(req.headers["x-research-presentation-witness"] || "null"));
         assert(witness && witness.holdMs === expectedRun.presentationHoldMs && witness.failed === false &&
-          Array.isArray(witness.windowFrames) && witness.windowFrames.length === 6 &&
+          Array.isArray(witness.windowFrames) && witness.windowFrames.length === protocol.recordingMs / protocol.windowMs &&
           witness.windowFrames.every(n => Number.isSafeInteger(n) && n >= 100 && n <= 1000) &&
           Number.isFinite(witness.shortestWaitMs) && witness.shortestWaitMs >= expectedRun.presentationHoldMs &&
           Number.isFinite(witness.longestWaitMs) && witness.longestWaitMs >= witness.shortestWaitMs && witness.longestWaitMs <= 250, "Presentation witness failed");
@@ -317,7 +322,7 @@ export async function serveNativeAcquisition(plan, output, { timeoutMs = 180000 
         }, null, 2), { flag:"wx", mode:0o600 });
       }
       const result = await inspectTar(file, { attemptId: runId, runId, game: plan.game, profile: "balanced",
-        phase: expectedRun.phase, strictNative:true });
+        phase: expectedRun.phase, strictNative:true, requireGameRss:true });
       const digest = createHash("sha256").update(data).digest("hex");
       if (relay) {
         verifyRelaySelection(proof, relay);

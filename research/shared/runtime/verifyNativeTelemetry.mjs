@@ -1,15 +1,35 @@
 import protocol from "../../config/protocol.json" with { type: "json" };
 import assert from "node:assert/strict";
+import { scoringCsvFields } from "./scoringInputs.mjs";
+
+// Required v2 structural columns accepted by the independent analyzer. A
+// diagnostic cell may be unavailable, but its column must still be present.
+const browserRequiredColumns = [
+  "captured_at", "elapsed_ms", "session_id", "game_id", "player_mode", "status",
+  "fps", "bitrate_kbps", "packets_lost_total", "packets_lost_delta", "jitter_ms",
+  "ice_connection_state", "connection_state", "last_engine_error",
+];
+const engineRequiredColumns = [
+  "captured_at", "elapsed_ms", "schema_version", "run_id", "session_id", "game_id",
+  "source", "available", "error", "node_cpu_percent", "node_rss_mb", "emulator_cpu_percent",
+  "emulator_rss_mb", "camera_cpu_percent", "camera_rss_mb", "logical_cpu_count",
+  "cpu_capacity_cores", "runtime_kind", "node_running", "emulator_running", "camera_running",
+  "peer_count", "frames_in_total", "frames_out_total", "frames_dropped_total",
+  "queue_level_buffers", "pipeline_delay_proxy_ms", "target_bitrate_kbps", "target_fps",
+  "cpu_used", "max_quantizer",
+];
 
 // Native v2 success rows are single-line CSV. Handle quoted cells (including
 // commas in stream IDs) without treating arbitrary error text as observations.
-export function nativeCsvRows(text, limit) {
+export function nativeCsvRows(text, limit, requiredColumns = []) {
   assert(text.length <= 2_000_000, "Oversized fixed-run telemetry");
   const lines = text.trimEnd().split(/\r?\n/);
   assert(lines.length > 1 && lines.length <= limit + 1, "Invalid telemetry length");
   const names = lines.shift().split(",");
   assert(names.length <= 128 && new Set(names).size === names.length &&
     names.every(name => /^[a-z][a-z0-9_]*$/.test(name)), "Invalid telemetry columns");
+  const missingColumns = requiredColumns.filter(name => !names.includes(name));
+  assert(missingColumns.length === 0, "Missing required telemetry columns: " + missingColumns.join(", "));
   return lines.map(line => {
     const cell = /(?:"((?:[^"]|"")*)"|([^",]*)),/y;
     const input = line + ",";
@@ -30,15 +50,25 @@ function number(value) {
   return Number(value);
 }
 
+// Date.parse accepts and normalizes impossible calendar dates such as February
+// 30. The independent analyzer rejects them rather than changing the instant.
+function verifiedUtc(value) {
+  const match = typeof value === "string" &&
+    /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d{1,6})?(?:Z|\+00:00)$/.exec(value);
+  assert(match && !match[1].startsWith("0000"), "Invalid UTC sample timestamp");
+  const wall = Date.parse(value);
+  assert(Number.isFinite(wall) && new Date(wall).toISOString().slice(0, 19) ===
+    `${match[1]}T${match[2]}`, "Invalid UTC sample timestamp");
+  return wall;
+}
+
 // Compare source-local elapsed clocks against UTC without requiring their offsets
 // to match the recording clock. The analyzer uses the same 1ms tolerance.
 export function verifyNativeClock(rows, { allowEqual = false, relativeTolerance = 0 } = {}) {
   let firstWall, firstElapsed, previousWall, previousElapsed;
   for (const row of rows) {
-    assert(typeof row.captured_at === "string" && /(?:Z|\+00:00)$/.test(row.captured_at), "Invalid UTC sample timestamp");
-    const wall = Date.parse(row.captured_at);
+    const wall = verifiedUtc(row.captured_at);
     const elapsed = number(row.elapsed_ms);
-    assert(Number.isFinite(wall), "Invalid UTC sample timestamp");
     if (firstWall === undefined) {
       firstWall = wall;
       firstElapsed = elapsed;
@@ -124,15 +154,17 @@ function verifyEngineSettings(rows) {
   }
 }
 
-export function verifyNativeTelemetry(browserCsv, engineCsv, identity) {
-  const browser = nativeCsvRows(browserCsv, 66);
+// Existing 12-input qualification archives remain inspectable; new receipts
+// opt into the current 13-input gate before declaring a capture saved.
+export function verifyNativeTelemetry(browserCsv, engineCsv, identity, { requireGameRss = false } = {}) {
+  const maximumSourceRows = protocol.recordingMs / protocol.windowMs * protocol.maximumWindowSamples;
+  const browser = nativeCsvRows(browserCsv, maximumSourceRows, browserRequiredColumns);
   assert.equal(browser.length, identity.sampleCount, "Browser count mismatch");
   if (identity.summaryDurationMs !== undefined) {
     assert(Math.abs(Date.parse(browser.at(-1).captured_at)-Date.parse(browser[0].captured_at)-
       identity.summaryDurationMs) <= 1, "Summary recording duration disagrees with telemetry");
   }
-  coverage(browser, identity, ["round_trip_time_ms", "jitter_ms", "packets_lost_total",
-    "decode_time_mean_ms", "jitter_buffer_delay_mean_ms", "frames_dropped", "bitrate_kbps"], 1e-6);
+  coverage(browser, identity, scoringCsvFields("browser_webrtc", { requireGameRss }), 1e-6);
   verifyMonotonicCounter(browser, "frames_dropped");
   let previous;
   for (const row of browser) {
@@ -147,7 +179,7 @@ export function verifyNativeTelemetry(browserCsv, engineCsv, identity) {
       previous.lost - lost <= received - previous.received, "Packet continuity failed");
     previous = { stream, received, lost };
   }
-  const engine = nativeCsvRows(engineCsv, 132);
+  const engine = nativeCsvRows(engineCsv, maximumSourceRows * 2, engineRequiredColumns);
   for (const row of engine) {
     assert(row.schema_version === "1" && row.run_id === identity.runId &&
       ["engine_runtime","encoder_pipeline"].includes(row.source) &&
@@ -155,8 +187,8 @@ export function verifyNativeTelemetry(browserCsv, engineCsv, identity) {
   }
   const runtime = engine.filter(row => row.source === "engine_runtime");
   const encoder = engine.filter(row => row.source === "encoder_pipeline");
-  coverage(runtime, identity, ["emulator_cpu_percent","camera_cpu_percent","node_cpu_percent"]);
-  coverage(encoder, identity, ["queue_level_buffers","frames_dropped_total"]);
+  coverage(runtime, identity, scoringCsvFields("engine_runtime", { requireGameRss }));
+  coverage(encoder, identity, scoringCsvFields("encoder_pipeline", { requireGameRss }));
   verifyEngineSpan(browser, engine);
   verifyEngineSettings(engine);
   verifyMonotonicCounter(encoder, "frames_dropped_total");

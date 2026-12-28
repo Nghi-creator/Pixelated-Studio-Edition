@@ -52,7 +52,7 @@ test("local receiver rejects foreign origins and retains invalid evidence withou
 });
 
 
-for (const completionKind of ["automatic","preliminary_session","session_switch","extra_source","private_marker","private_metadata","private_event","bad_event","engine_lead","manual","duplicate_completion","browser_count","compute_count","clock_mismatch","unsupported_metric","source_count","duration","metadata_schema","file_declaration"]) test(`native TAR requires automatic completion and matching release (${completionKind})`, async () => {
+for (const completionKind of ["automatic","preliminary_session","archive_changed_before_release","archive_replaced_with_symlink","session_switch","extra_source","private_marker","private_metadata","private_manifest","private_summary","private_event","bad_event","duplicate_metadata_key","nonfinite_metadata","deep_metadata","duplicate_event_key","nonfinite_event","engine_lead","manual","duplicate_completion","browser_count","compute_count","clock_mismatch","unsupported_metric","unsupported_rss","missing_rss","source_count","duration","metadata_schema","file_declaration"]) test(`native TAR requires automatic completion and matching release (${completionKind})`, async () => {
  const temp=await fs.mkdtemp(path.join(os.tmpdir(),"pixelated-native-valid-test-"));
  try {
   const plan=nativePlan(["--game","game","--case","normal_playback","--url","http://127.0.0.1:5173"],catalog);
@@ -69,12 +69,16 @@ for (const completionKind of ["automatic","preliminary_session","session_switch"
   if (completionKind === "extra_source") manifest.telemetrySources.extra = "supported";
   if (completionKind === "private_marker") manifest.privateHealthyAcquisition = true;
   if (completionKind === "private_metadata") metadata.game.extra = [{"user_name":"fixture"}];
+  if (completionKind === "private_manifest") manifest.extra = [{"user_name":"synthetic"}];
+  if (completionKind === "private_summary") summary.extra = [{"notes":"synthetic"}];
   if(completionKind==="unsupported_metric")manifest.measurementSupport["browser_webrtc.jitterMs"]="unsupported";
+  if(completionKind==="unsupported_rss")manifest.measurementSupport["engine_runtime.emulatorRssMb"]="unavailable";
   if(completionKind==="source_count")summary.validity.sources.engineRuntime={sampleCount:61,availableSampleCount:61};
   if(completionKind==="duration")summary.recording.durationMs=59500;
   if(completionKind==="metadata_schema")delete metadata.schemaVersion;
   if(completionKind==="file_declaration")manifest.files.pop();
   const {browser,engine}=syntheticTelemetry((browserRows, engineRows) => {
+    if (completionKind === "missing_rss") engineRows[0].emulatorRssMb = null;
     if (completionKind !== "engine_lead") return;
     summary.recording.durationMs = 58410;
     for (const [i, row] of browserRows.entries()) {
@@ -107,12 +111,24 @@ for (const completionKind of ["automatic","preliminary_session","session_switch"
   if(completionKind==="duplicate_completion") {
     events=events.replace('""completionKind"":""automatic""','""completionKind"":""manual"",""completionKind"":""automatic""');
   }
-  const tar=createResearchRunBundleTar([["bundle-manifest.json",JSON.stringify(manifest)],["run-metadata.json",JSON.stringify(metadata)],["summary.json",JSON.stringify(summary)],["stream-events.csv",events],["stream-telemetry.csv",browser],["engine-telemetry.csv",engine]].map(([name,data])=>({name,data})));
+  let metadataJson=JSON.stringify(metadata);
+  if (completionKind === "duplicate_metadata_key") {
+    metadataJson=metadataJson.replace('"id":"game"','"id":"wrong","id":"game"');
+  }
+  if (completionKind === "nonfinite_metadata") metadataJson=metadataJson.replace('"game":{','"extra":1e400,"game":{');
+  if (completionKind === "deep_metadata") {
+    metadataJson=metadataJson.replace('"game":{','"extra":'+"[".repeat(130)+"null"+"]".repeat(130)+',"game":{');
+  }
+  if (completionKind === "duplicate_event_key" || completionKind === "nonfinite_event") {
+    const cell=completionKind === "duplicate_event_key" ? '"{""nested"":{""key"":1,""key"":2}}"' : '"{""value"":1e400}"';
+    events=events.replace("first_non_black_frame,","first_non_black_frame,"+cell);
+  }
+  const tar=createResearchRunBundleTar([["bundle-manifest.json",JSON.stringify(manifest)],["run-metadata.json",metadataJson],["summary.json",JSON.stringify(summary)],["stream-events.csv",events],["stream-telemetry.csv",browser],["engine-telemetry.csv",engine]].map(([name,data])=>({name,data})));
   const session=await serveNativeAcquisition(plan,output,{timeoutMs:5000});
   const [port,token]=new URLSearchParams(new URL(session.launchUrl).hash.slice(1)).get("native").split(".");
   const url="http://127.0.0.1:"+port;
   const headers={Origin:plan.origin,Authorization:"Bearer "+token,"X-Research-Run-Id":runId};
-  const rejection=!["automatic","preliminary_session"].includes(completionKind) ? assert.rejects(session.completed,/did not validate/) : null;
+  const rejection=!["automatic","preliminary_session","archive_changed_before_release","archive_replaced_with_symlink"].includes(completionKind) ? assert.rejects(session.completed,/did not validate/) : null;
   const response=await fetch(url+"/tar",{method:"POST",headers:{...headers,"Content-Type":"application/x-tar","X-Research-Filename":"pixelated-research-bundle-fixture.tar"},body:tar});
   if(rejection){
     try {
@@ -127,6 +143,22 @@ for (const completionKind of ["automatic","preliminary_session","session_switch"
   assert.deepEqual(await fs.readFile(path.join(output,"pixelated-research-bundle-01.tar")),Buffer.from(tar));
   const pending=await Promise.race([session.completed.then(()=>false),new Promise(resolve=>setTimeout(()=>resolve(true),30))]);
   assert.equal(pending,true);
+  if (completionKind === "archive_changed_before_release" || completionKind === "archive_replaced_with_symlink") {
+    const archive = path.join(output,"pixelated-research-bundle-01.tar");
+    if (completionKind === "archive_changed_before_release") await fs.appendFile(archive, "changed");
+    else {
+      const matching = path.join(temp,"matching.tar");
+      await fs.rename(archive, matching);
+      await fs.symlink(matching, archive);
+    }
+    const refused = assert.rejects(session.completed,/Could not verify engine session release/);
+    try {
+      assert.equal((await fetch(url+"/released",{method:"POST",headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify({released:true})})).status,400);
+      await refused;
+      assert.deepEqual(await fs.readdir(output),["pixelated-research-bundle-01.tar"]);
+    } finally { session.close(); }
+    return;
+  }
   assert.equal((await fetch(url+"/released",{method:"POST",headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify({released:true})})).status,200);
   const result=await session.completed;
   assert.equal(result.accepted,1);
@@ -208,6 +240,12 @@ test("host qualification is local, single-case, explicit and physically witnesse
  assert.equal(verifyHostPublicationWindows(witness(33333334n,1801),start).length,6);
  assert.throws(()=>verifyHostPublicationWindows(witness(16666667n,3601),start),/cadence/);
  assert.throws(()=>verifyHostPublicationWindows(witness(33333334n,1200),start));
+ // Each adjacent window still has normal cadence and boundary coverage, but
+ // the publication gap straddling the boundary exceeds the existing limit.
+ const times=Array.from({length:1500},(_,i)=>i*40).filter(t=>t<9800||t>10160);
+ const interrupted=times.map((t,i)=>[BigInt(start+t)*1000000n,
+   100000000000n+BigInt(t)*1000000n,i+1].join(",")).join("\n");
+ assert.throws(()=>verifyHostPublicationWindows(interrupted,start),/publication gap/);
 });
 
 test("capture hold requires a local qualified runtime and measured pre-encode delay", () => {

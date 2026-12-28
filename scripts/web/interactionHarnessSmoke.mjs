@@ -181,7 +181,7 @@ async function run() {
     const builtHarnessSource = await readBuiltHarnessContract(outDir);
     assertBuiltHarnessContract(builtHarnessSource);
     server = await startWebServer(outDir);
-    browser = await chromium.launch({ headless: true });
+    browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH });
     const page = await browser.newPage();
     const errors = [];
     const badResponses = [];
@@ -317,14 +317,14 @@ async function run() {
 
     const result = page.getByRole("region", { name: "Research result harness" });
     await result.getByText("CSV ready - 2 rows", { exact: true }).waitFor();
-    await result.getByText("Fingerprint metrics (12)", { exact: true }).waitFor();
+    await result.getByText("Fingerprint metrics (13)", { exact: true }).waitFor();
     for (const heading of ["Host", "Encoder", "Network", "Client"]) {
       await result.getByRole("heading", { name: heading, exact: true }).waitFor();
     }
     await result.getByRole("img", { name: "Performance history" }).waitFor();
     await result.getByRole("img", { name: "Network history" }).waitFor();
     assert.equal(await result.getByText("Received FPS", { exact: true }).isVisible(), false);
-    await result.getByText("Additional diagnostics (10)", { exact: true }).click();
+    await result.getByText("Additional diagnostics (9)", { exact: true }).click();
     await result.getByText("Received FPS", { exact: true }).waitFor();
     await result.getByRole("button", { name: "Download TAR" }).waitFor();
 
@@ -480,7 +480,7 @@ async function run() {
       .getByText("The saved pairing token was rejected. Enter the current desktop token to reconnect.")
       .waitFor();
 
-    assert.deepEqual(errors, []);
+    assert.deepEqual(errors, [], `Browser console errors; HTTP responses: ${badResponses.join(", ")}`);
     assert.deepEqual(pageErrors, [], "Uncaught browser exceptions");
   } finally {
     try {
