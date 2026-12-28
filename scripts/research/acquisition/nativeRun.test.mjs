@@ -240,6 +240,12 @@ test("host qualification is local, single-case, explicit and physically witnesse
  assert.equal(verifyHostPublicationWindows(witness(33333334n,1801),start).length,6);
  assert.throws(()=>verifyHostPublicationWindows(witness(16666667n,3601),start),/cadence/);
  assert.throws(()=>verifyHostPublicationWindows(witness(33333334n,1200),start));
+ // Each adjacent window still has normal cadence and boundary coverage, but
+ // the publication gap straddling the boundary exceeds the existing limit.
+ const times=Array.from({length:1500},(_,i)=>i*40).filter(t=>t<9800||t>10160);
+ const interrupted=times.map((t,i)=>[BigInt(start+t)*1000000n,
+   100000000000n+BigInt(t)*1000000n,i+1].join(",")).join("\n");
+ assert.throws(()=>verifyHostPublicationWindows(interrupted,start),/publication gap/);
 });
 
 test("capture hold requires a local qualified runtime and measured pre-encode delay", () => {

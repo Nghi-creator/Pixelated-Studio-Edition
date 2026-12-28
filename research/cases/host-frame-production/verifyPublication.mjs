@@ -15,6 +15,12 @@ export function verifyHostPublicationWindows(csv, recordingStart) {
   for (let i=1;i<frames.length;i++) {
     assert(frames[i].wall >= frames[i-1].wall && frames[i].mono > frames[i-1].mono, "Non-monotonic publication witness");
   }
+  // A publication gap crossing adjacent windows is not visible to either
+  // window's within-window gaps. Keep the same 250ms continuity limit.
+  const recorded = frames.filter(frame=>frame.wall>=recordingStart && frame.wall<recordingStart+protocol.recordingMs);
+  for (let i=1;i<recorded.length;i++) {
+    assert(recorded[i].mono-recorded[i-1].mono<=250000000n, "Host publication gap exceeds 250ms");
+  }
   return Array.from({length:protocol.recordingMs / protocol.windowMs},(_,index)=>{
     const start = recordingStart + index * protocol.windowMs;
     const selected = frames.filter(frame=>frame.wall>=start && frame.wall<start+protocol.windowMs);
