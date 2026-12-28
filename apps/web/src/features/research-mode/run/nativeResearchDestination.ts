@@ -27,7 +27,24 @@ export async function connectNativeResearchDestination(launch: { port: number; t
   const ready = await fetch(base + "/ready", { headers, credentials: "omit", redirect:"error", cache: "no-store", signal: AbortSignal.timeout(5000) });
   if (!ready.ok) throw new Error("Local acquisition receiver not available.");
   const proof = await ready.json() as { relayPort?:number; ok?: boolean; repeat?: number; game?: string; runs?: NativeCaseRun[] };
-  if (proof.ok !== true || !Number.isInteger(proof.repeat) || !proof.game || (!Array.isArray(proof.runs) || !proof.runs.length || proof.runs.length > 56 || !proof.runs.every(isNativeCaseRun))) throw new Error("Invalid local acquisition plan.");
+  if (proof?.ok !== true || !Number.isInteger(proof.repeat) || proof.repeat! < 1 || proof.repeat! > 8 ||
+      typeof proof.game !== "string" || !proof.game ||
+      !Array.isArray(proof.runs) || !proof.runs.length || proof.runs.length > 56 || !proof.runs.every(isNativeCaseRun)) {
+    throw new Error("Invalid local acquisition plan.");
+  }
+  // Native CLI plans contain a contiguous, complete block of repetitions for
+  // each distinct condition. Do not start a mislabeled or incomplete plan.
+  const repeat = proof.repeat!;
+  const seen = new Set<string>();
+  for (let index = 0; index < proof.runs.length; index += repeat) {
+    const block = proof.runs.slice(index, index + repeat);
+    const condition = block[0]!.condition;
+    if (seen.has(condition) || block.length !== repeat ||
+        block.some((run, offset) => run.condition !== condition || run.repetition !== offset + 1)) {
+      throw new Error("Invalid local acquisition plan.");
+    }
+    seen.add(condition);
+  }
   if (proof.runs.some(run=>["host_frame_production_slowdown","capture_pre_encode_delay"].includes(run.condition)) &&
       (location.origin !== protocol.origins.localPreview || proof.runs.length !== 1)) throw Error("Invalid local engine qualification");
   const port = proof.relayPort;
@@ -219,7 +236,9 @@ export async function runQualificationSweep(
         throw Error("Capture failed");
       }
       const { runHash, sessionHash } = status;
-      if (status.condition !== item.id || (calibration && (status.calibration?.batchId!==calibration.batchId||status.calibration?.sweep!==calibration.sweep)) || !runHash || !sessionHash ||
+      if (status.condition !== item.id ||
+          (calibration ? status.calibration?.batchId!==calibration.batchId||status.calibration?.sweep!==calibration.sweep : Object.hasOwn(status,"calibration")) ||
+          !runHash || !sessionHash || runHash===sessionHash ||
           !/^[a-f0-9]{64}$/.test(runHash) || !/^[a-f0-9]{64}$/.test(sessionHash) ||
           progress.identities.has(runHash) || progress.identities.has(sessionHash) ||
           status.state !== "saved" || !status.folder ||
