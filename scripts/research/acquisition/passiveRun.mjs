@@ -81,7 +81,11 @@ function validateStrictEnvelope(manifest, metadata, summary, { requireGameRss = 
   assert(!Object.hasOwn(manifest, "privateHealthyAcquisition"), "Private acquisition is not eligible");
   // validateExport already requires all three named sources to be supported.
   assert.equal(Object.keys(manifest.telemetrySources).length, 3, "Unexpected telemetry source");
+  // The sanitized v2 envelope includes all three JSON documents, not
+  // just run metadata. Reject the same private keys as the analyzer.
+  verifyPrivacy(manifest, true);
   verifyPrivacy(metadata, true);
+  verifyPrivacy(summary, true);
   assert.equal(metadata.schemaVersion, 1, "Missing run metadata schema");
   assert.equal(summary.schemaVersion, 2, "Missing summary schema");
   for (const key of ["fps","bitrateKbps"]) {

@@ -2,15 +2,34 @@ import protocol from "../../config/protocol.json" with { type: "json" };
 import assert from "node:assert/strict";
 import { scoringCsvFields } from "./scoringInputs.mjs";
 
+// Required v2 structural columns accepted by the independent analyzer. A
+// diagnostic cell may be unavailable, but its column must still be present.
+const browserRequiredColumns = [
+  "captured_at", "elapsed_ms", "session_id", "game_id", "player_mode", "status",
+  "fps", "bitrate_kbps", "packets_lost_total", "packets_lost_delta", "jitter_ms",
+  "ice_connection_state", "connection_state", "last_engine_error",
+];
+const engineRequiredColumns = [
+  "captured_at", "elapsed_ms", "schema_version", "run_id", "session_id", "game_id",
+  "source", "available", "error", "node_cpu_percent", "node_rss_mb", "emulator_cpu_percent",
+  "emulator_rss_mb", "camera_cpu_percent", "camera_rss_mb", "logical_cpu_count",
+  "cpu_capacity_cores", "runtime_kind", "node_running", "emulator_running", "camera_running",
+  "peer_count", "frames_in_total", "frames_out_total", "frames_dropped_total",
+  "queue_level_buffers", "pipeline_delay_proxy_ms", "target_bitrate_kbps", "target_fps",
+  "cpu_used", "max_quantizer",
+];
+
 // Native v2 success rows are single-line CSV. Handle quoted cells (including
 // commas in stream IDs) without treating arbitrary error text as observations.
-export function nativeCsvRows(text, limit) {
+export function nativeCsvRows(text, limit, requiredColumns = []) {
   assert(text.length <= 2_000_000, "Oversized fixed-run telemetry");
   const lines = text.trimEnd().split(/\r?\n/);
   assert(lines.length > 1 && lines.length <= limit + 1, "Invalid telemetry length");
   const names = lines.shift().split(",");
   assert(names.length <= 128 && new Set(names).size === names.length &&
     names.every(name => /^[a-z][a-z0-9_]*$/.test(name)), "Invalid telemetry columns");
+  const missingColumns = requiredColumns.filter(name => !names.includes(name));
+  assert(missingColumns.length === 0, "Missing required telemetry columns: " + missingColumns.join(", "));
   return lines.map(line => {
     const cell = /(?:"((?:[^"]|"")*)"|([^",]*)),/y;
     const input = line + ",";
@@ -139,7 +158,7 @@ function verifyEngineSettings(rows) {
 // opt into the current 13-input gate before declaring a capture saved.
 export function verifyNativeTelemetry(browserCsv, engineCsv, identity, { requireGameRss = false } = {}) {
   const maximumSourceRows = protocol.recordingMs / protocol.windowMs * protocol.maximumWindowSamples;
-  const browser = nativeCsvRows(browserCsv, maximumSourceRows);
+  const browser = nativeCsvRows(browserCsv, maximumSourceRows, browserRequiredColumns);
   assert.equal(browser.length, identity.sampleCount, "Browser count mismatch");
   if (identity.summaryDurationMs !== undefined) {
     assert(Math.abs(Date.parse(browser.at(-1).captured_at)-Date.parse(browser[0].captured_at)-
@@ -160,7 +179,7 @@ export function verifyNativeTelemetry(browserCsv, engineCsv, identity, { require
       previous.lost - lost <= received - previous.received, "Packet continuity failed");
     previous = { stream, received, lost };
   }
-  const engine = nativeCsvRows(engineCsv, maximumSourceRows * 2);
+  const engine = nativeCsvRows(engineCsv, maximumSourceRows * 2, engineRequiredColumns);
   for (const row of engine) {
     assert(row.schema_version === "1" && row.run_id === identity.runId &&
       ["engine_runtime","encoder_pipeline"].includes(row.source) &&
